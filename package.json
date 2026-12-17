@@ -1,0 +1,47 @@
+{
+  "name": "mailora",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mailora: a lightweight multi-tenant email marketing platform",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "packageManager": "npm@10.9.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:api": "npm run dev -w @mailora/api",
+    "dev:web": "npm run dev -w @mailora/web",
+    "build": "npm run build -w @mailora/shared && npm run build -w @mailora/api && npm run build -w @mailora/web",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p e2e/tsconfig.json",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test --workspaces --if-present",
+    "db:migrate": "npm run db:migrate -w @mailora/api",
+    "db:generate": "npm run db:generate -w @mailora/api",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
+    "e2e": "playwright test -c e2e/playwright.config.ts --project=desktop --project=mobile",
+    "e2e:screenshots": "playwright test -c e2e/playwright.config.ts --project=screenshots",
+    "dev:worker": "npm run dev:worker -w @mailora/api"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "pg": "^8.23.1",
+    "prettier": "^3.10.3",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}

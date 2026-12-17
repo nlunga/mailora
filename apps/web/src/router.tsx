@@ -1,0 +1,65 @@
+import { lazy, Suspense, type ComponentType } from 'react';
+import { createBrowserRouter, Navigate } from 'react-router';
+import { FullPageLoading, FullPageMessage } from './components/ui/FullPageState';
+import { PublicOnly, RequireAuth } from './features/auth/guards';
+import { AppShell } from './features/shell/AppShell';
+
+/** Route-level code splitting: each page loads only when first visited. */
+function page(load: () => Promise<{ default: ComponentType }>) {
+  const Component = lazy(load);
+  return (
+    <Suspense fallback={<FullPageLoading />}>
+      <Component />
+    </Suspense>
+  );
+}
+
+function RouteError() {
+  return (
+    <FullPageMessage title="Something went wrong">
+      <p>
+        Try reloading the page. If the problem continues, contact support.{' '}
+        <a href="/app" className="font-medium text-brand-700 hover:underline">
+          Back to Mailora
+        </a>
+      </p>
+    </FullPageMessage>
+  );
+}
+
+export const router = createBrowserRouter([
+  { path: '/', element: <Navigate to="/app" replace /> },
+  {
+    element: <PublicOnly />,
+    errorElement: <RouteError />,
+    children: [
+      { path: '/login', element: page(() => import('./features/auth/LoginPage')) },
+      { path: '/register', element: page(() => import('./features/auth/RegisterPage')) },
+    ],
+  },
+  {
+    element: <RequireAuth />,
+    errorElement: <RouteError />,
+    children: [
+      {
+        path: '/app',
+        element: <AppShell />,
+        children: [
+          { index: true, element: page(() => import('./features/shell/OverviewPage')) },
+          {
+            path: 'settings/team',
+            element: page(() => import('./features/organisations/TeamPage')),
+          },
+          {
+            path: 'organisations/new',
+            element: page(() => import('./features/organisations/NewOrganisationPage')),
+          },
+        ],
+      },
+    ],
+  },
+  {
+    path: '*',
+    element: <FullPageMessage title="Page not found">That page doesn't exist.</FullPageMessage>,
+  },
+]);

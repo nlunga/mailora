@@ -1,0 +1,6 @@
+node_modules
+dist
+coverage
+apps/api/drizzle/meta
+package-lock.json
+Mailora_Master_Development_Prompt.md

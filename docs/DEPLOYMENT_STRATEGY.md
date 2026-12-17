@@ -1,0 +1,57 @@
+# Deployment Strategy
+
+> **Status: strategy, not yet verified.** No production deployment, Dockerfile or Nginx config has
+> been built or tested. Full step-by-step guides (`docs/deployment/`) come in the deployment phase
+> and will be verified on a real 2 GB VPS before being called complete.
+
+## Target: single VPS
+
+- Ubuntu LTS, 2 vCPU / 2–4 GB RAM / 40+ GB SSD, firewall allowing 22/80/443 only.
+- Nginx: TLS termination, serves `apps/web/dist` as static files, proxies `/api/` to the API on `127.0.0.1:3000`.
+- PostgreSQL on the same host initially; movable later (see `SYSTEM_ARCHITECTURE.md`).
+- API (`node apps/api/dist/server.js`) and worker (`node apps/api/dist/worker.js`) as two processes under systemd or Docker Compose with memory limits. The worker needs only `DATABASE_URL` (app role); its tuning variables are in `apps/api/src/jobs/config.ts`. The packaging decision will be recorded as an ADR in the deployment phase.
+
+## Database roles in production
+
+Run once as a PostgreSQL superuser, with strong generated passwords stored in a secrets manager or
+root-only env file:
+
+```sql
+CREATE ROLE mailora_owner LOGIN BYPASSRLS PASSWORD '<generated>';
+CREATE ROLE mailora_app LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD '<generated>';
+CREATE DATABASE mailora OWNER mailora_owner;
+\c mailora
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+ALTER SCHEMA public OWNER TO mailora_owner;
+GRANT USAGE ON SCHEMA public TO mailora_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE mailora_owner IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO mailora_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE mailora_owner IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO mailora_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE mailora_owner IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO mailora_app;
+```
+
+Migration `0003_job_queue` grants the app role access to the `pgboss` schema automatically when the
+role is named `mailora_app`. For a differently named role, run the same `GRANT` statements by hand.
+
+The API process receives only `DATABASE_URL` (app role). `DATABASE_MIGRATION_URL` (owner role) is
+used only by the migration step and backups. The API exits at startup in production if its role
+can bypass RLS.
+
+## Release procedure (planned)
+
+1. Back up: `pg_dump -Fc` as `mailora_owner`.
+2. `npm ci && npm run build`.
+3. `npm run db:migrate` (owner role). Migrations must be backward compatible with the running version.
+4. Restart the API (graceful: SIGTERM drains in-flight requests, 10 s hard limit) and the worker (SIGTERM lets running jobs finish within `WORKER_SHUTDOWN_TIMEOUT_SECONDS`, default 30 s).
+5. Check `GET /api/health/ready`.
+6. Roll back by redeploying the previous build. Schema rollback only via the expand/contract discipline, never down-migrations against live data.
+
+## Environment variables
+
+See `.env.example`. Production additionally requires:
+
+- `NODE_ENV=production` and an HTTPS `APP_ORIGIN`.
+- `TRUST_PROXY=1` when exactly one Nginx sits in front of the API (or the proxy's address).
+  Never trust every hop: clients could then forge their IP and evade rate limits (AUD-013).
+  Nginx must use `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` so the real
+  client address is the rightmost entry.
+- `UV_THREADPOOL_SIZE=2` on 2 GB hosts (bounds concurrent Argon2 memory).

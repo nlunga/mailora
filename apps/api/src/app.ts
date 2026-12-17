@@ -1,0 +1,110 @@
+import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import type pg from 'pg';
+import type { ApiErrorBody } from '@mailora/shared';
+import type { AppConfig } from './config.js';
+import type { Database } from './db/client.js';
+import { AppError } from './lib/errors.js';
+import { registerOriginCheck } from './lib/csrf.js';
+import { LoginThrottle } from './lib/login-throttle.js';
+import { serializeError } from './lib/log-serializers.js';
+import { authRoutes } from './modules/auth/routes.js';
+import { healthRoutes } from './modules/health/routes.js';
+import { organisationRoutes } from './modules/organisations/routes.js';
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    config: AppConfig;
+    db: Database;
+    pg: pg.Pool;
+    loginThrottle: LoginThrottle;
+  }
+}
+
+export interface AppDependencies {
+  config: AppConfig;
+  db: Database;
+  pool: pg.Pool;
+}
+
+export async function buildApp({ config, db, pool }: AppDependencies): Promise<FastifyInstance> {
+  const app = Fastify({
+    logger: {
+      level: config.LOG_LEVEL,
+      redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
+      serializers: { err: serializeError },
+    },
+    trustProxy: toTrustProxy(config.TRUST_PROXY),
+    bodyLimit: 256 * 1024,
+  });
+
+  app.decorate('config', config);
+  app.decorate('db', db);
+  app.decorate('pg', pool);
+  app.decorate('loginThrottle', new LoginThrottle(config.LOGIN_FAILURES_PER_ACCOUNT));
+
+  await app.register(helmet);
+  await app.register(cookie);
+  // In-memory store: correct for the single API process this deployment runs.
+  // Move to a shared store before running more than one API instance (ADR-0001).
+  await app.register(rateLimit, {
+    global: false,
+    errorResponseBuilder: (_request, context) =>
+      new AppError(
+        429,
+        'RATE_LIMITED',
+        `Too many attempts. Try again in ${Math.ceil(context.ttl / 1000)} seconds.`,
+      ),
+  });
+
+  registerOriginCheck(app);
+
+  app.setErrorHandler((error: FastifyError | AppError, request, reply) => {
+    if (error instanceof AppError) {
+      const body: ApiErrorBody = {
+        error: { code: error.code, message: error.message, fieldErrors: error.fieldErrors },
+      };
+      return reply.code(error.statusCode).send(body);
+    }
+    const status = error.statusCode ?? 500;
+    if (status >= 400 && status < 500) {
+      // Fastify's own client errors (bad JSON, wrong content type, body too
+      // large) have safe messages; anything else gets a generic one.
+      const isFastifyError = typeof error.code === 'string' && error.code.startsWith('FST_');
+      return reply.code(status).send({
+        error: isFastifyError
+          ? { code: error.code, message: error.message }
+          : { code: 'BAD_REQUEST', message: 'The request could not be processed.' },
+      } satisfies ApiErrorBody);
+    }
+    request.log.error({ err: error }, 'unhandled error');
+    return reply.code(500).send({
+      error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Please try again.' },
+    } satisfies ApiErrorBody);
+  });
+
+  app.setNotFoundHandler((_request, reply) =>
+    reply.code(404).send({
+      error: { code: 'NOT_FOUND', message: 'Not found.' },
+    } satisfies ApiErrorBody),
+  );
+
+  await app.register(healthRoutes);
+  await app.register(authRoutes);
+  await app.register(organisationRoutes);
+
+  return app;
+}
+
+/**
+ * Fastify's types omit the numeric form; a hop count is equivalent to trusting
+ * the `hops` nearest addresses (how proxy-addr compiles a number).
+ */
+function toTrustProxy(
+  value: AppConfig['TRUST_PROXY'],
+): boolean | string[] | ((address: string, hop: number) => boolean) {
+  if (typeof value === 'number') return (_address, hop) => hop < value;
+  return value;
+}

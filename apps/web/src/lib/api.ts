@@ -1,0 +1,48 @@
+import type { ApiErrorBody } from '@mailora/shared';
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly fieldErrors: Record<string, string[]> = {},
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+/**
+ * JSON fetch against the Mailora API. Same-origin only: the session cookie is
+ * sent automatically and the browser adds the Origin header the API checks.
+ */
+export async function api<T>(
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: init.method ?? 'GET',
+      credentials: 'same-origin',
+      headers: init.body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', 'Could not reach Mailora. Check your connection.');
+  }
+
+  if (response.status === 204) return undefined as T;
+
+  const data: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const body = data as Partial<ApiErrorBody> | null;
+    throw new ApiError(
+      response.status,
+      body?.error?.code ?? 'UNKNOWN_ERROR',
+      body?.error?.message ?? 'Something went wrong. Please try again.',
+      body?.error?.fieldErrors ?? {},
+    );
+  }
+  return data as T;
+}

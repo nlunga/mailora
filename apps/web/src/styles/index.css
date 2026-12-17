@@ -1,0 +1,79 @@
+@import 'tailwindcss';
+
+/*
+ * Mailora design tokens. Every colour, radius and shadow used in the UI comes
+ * from here; components reference tokens, never raw values.
+ * See docs/technical/DESIGN_SYSTEM.md.
+ */
+@theme {
+  --font-sans:
+    'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Neutral ink scale (cool grey). */
+  --color-ink-50: #f7f8fa;
+  --color-ink-100: #eef0f4;
+  --color-ink-200: #dfe3ea;
+  --color-ink-300: #c5ccd8;
+  --color-ink-400: #98a2b3;
+  --color-ink-500: #6b7588;
+  --color-ink-600: #4d5668;
+  --color-ink-700: #363e4e;
+  --color-ink-800: #222935;
+  --color-ink-900: #141922;
+
+  /* Brand: a calm indigo. 600 is the primary action colour (AA on white). */
+  --color-brand-50: #f0f1fe;
+  --color-brand-100: #e2e4fd;
+  --color-brand-200: #c8ccfb;
+  --color-brand-300: #a3a8f7;
+  --color-brand-400: #7a7ff0;
+  --color-brand-500: #5a5ee6;
+  --color-brand-600: #3b3fd8;
+  --color-brand-700: #3033b4;
+  --color-brand-800: #2a2d8f;
+  --color-brand-900: #262a70;
+
+  /* Semantic status colours. */
+  --color-success-50: #ecfdf3;
+  --color-success-600: #087443;
+  --color-success-700: #05603a;
+  --color-warning-50: #fffaeb;
+  --color-warning-600: #b54708;
+  --color-warning-700: #93370d;
+  --color-danger-50: #fef3f2;
+  --color-danger-200: #fecdca;
+  --color-danger-600: #d92d20;
+  --color-danger-700: #b42318;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+
+  --shadow-xs: 0 1px 2px rgb(20 25 34 / 0.05);
+  --shadow-sm: 0 1px 3px rgb(20 25 34 / 0.08), 0 1px 2px rgb(20 25 34 / 0.04);
+  --shadow-md: 0 4px 12px -2px rgb(20 25 34 / 0.08), 0 2px 4px -2px rgb(20 25 34 / 0.04);
+  --shadow-lg: 0 12px 24px -4px rgb(20 25 34 / 0.1), 0 4px 8px -4px rgb(20 25 34 / 0.05);
+}
+
+@layer base {
+  html {
+    @apply bg-ink-50 text-ink-900 antialiased;
+    font-family: var(--font-sans);
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-600;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

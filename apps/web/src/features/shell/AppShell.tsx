@@ -1,0 +1,248 @@
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, useNavigate } from 'react-router';
+import { ROLE_LABELS } from '@mailora/shared';
+import { Button } from '../../components/ui/Button';
+import { Logo } from '../../components/ui/Logo';
+import { cn } from '../../lib/cn';
+import { useLogout, useSession, useSwitchOrganisation } from '../auth/session';
+
+interface NavItem {
+  to: string;
+  label: string;
+  icon: ReactNode;
+  end?: boolean;
+}
+
+const iconClass = 'size-4.5 shrink-0';
+const NAV: NavItem[] = [
+  {
+    to: '/app',
+    label: 'Overview',
+    end: true,
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path
+          d="M3 10.5 10 4l7 6.5M5 9v7h10V9"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+      </svg>
+    ),
+  },
+  {
+    to: '/app/settings/team',
+    label: 'Team',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <circle cx="8" cy="7" r="3" stroke="currentColor" strokeWidth="1.6" />
+        <path
+          d="M2.5 16c.8-2.6 3-4 5.5-4s4.7 1.4 5.5 4M13 4.3a3 3 0 0 1 0 5.4M15.5 12.5c1 .7 1.6 1.9 2 3.5"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    ),
+  },
+];
+
+function OrganisationSwitcher({ onNavigate }: { onNavigate?: () => void }) {
+  const id = useId();
+  const me = useSession();
+  const switchOrganisation = useSwitchOrganisation();
+  const navigate = useNavigate();
+  const active = me.activeOrganisation;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="px-1 text-xs font-medium tracking-wide text-ink-500 uppercase">
+        Organisation
+      </label>
+      <select
+        id={id}
+        value={active?.id ?? ''}
+        disabled={switchOrganisation.isPending}
+        onChange={(e) => {
+          if (e.target.value === '__new') {
+            onNavigate?.();
+            navigate('/app/organisations/new');
+            return;
+          }
+          switchOrganisation.mutate(e.target.value, {
+            onSuccess: () => {
+              onNavigate?.();
+              navigate('/app');
+            },
+          });
+        }}
+        className="h-9 w-full truncate rounded-md border border-ink-200 bg-white px-2.5 text-sm font-medium text-ink-900 shadow-xs hover:border-ink-300 focus:border-brand-500 focus:ring-4 focus:ring-brand-100 focus:outline-none"
+      >
+        {!active && <option value="">Choose an organisation</option>}
+        {me.organisations.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.name}
+          </option>
+        ))}
+        <option value="__new">+ New organisation…</option>
+      </select>
+      {switchOrganisation.isError && (
+        <p role="alert" className="px-1 text-xs text-danger-700">
+          {switchOrganisation.error.message}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
+  const me = useSession();
+  const logout = useLogout();
+
+  return (
+    <div className="flex h-full flex-col gap-6 px-4 py-5">
+      <Link to="/app" className="px-1" onClick={onNavigate}>
+        <Logo />
+      </Link>
+      <OrganisationSwitcher onNavigate={onNavigate} />
+      <nav aria-label="Main" className="flex flex-col gap-0.5">
+        {NAV.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            onClick={onNavigate}
+            className={({ isActive }) =>
+              cn(
+                'flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors',
+                isActive
+                  ? 'bg-brand-50 text-brand-700'
+                  : 'text-ink-600 hover:bg-ink-100 hover:text-ink-900',
+              )
+            }
+          >
+            {item.icon}
+            {item.label}
+          </NavLink>
+        ))}
+      </nav>
+      <div className="mt-auto border-t border-ink-200 pt-4">
+        <div className="px-1">
+          <p className="truncate text-sm font-medium text-ink-900">{me.user.name}</p>
+          <p className="truncate text-xs text-ink-500">{me.user.email}</p>
+          {me.activeOrganisation && (
+            <p className="mt-0.5 text-xs text-ink-500">{ROLE_LABELS[me.activeOrganisation.role]}</p>
+          )}
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-3 w-full justify-start"
+          loading={logout.isPending}
+          onClick={() => logout.mutate()}
+        >
+          Sign out
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function AppShell() {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const drawerRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    // Move focus into the drawer, close on Escape, restore focus on close.
+    drawerRef.current?.focus();
+    const toggle = toggleRef.current;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMobileOpen(false);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      toggle?.focus();
+    };
+  }, [mobileOpen]);
+
+  return (
+    <div className="min-h-screen lg:pl-64">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2 focus:shadow-md"
+      >
+        Skip to content
+      </a>
+
+      <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-ink-200 bg-white lg:block">
+        <Sidebar />
+      </aside>
+
+      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-ink-200 bg-white/95 px-4 backdrop-blur lg:hidden">
+        <Button
+          ref={toggleRef}
+          variant="ghost"
+          size="sm"
+          aria-label="Open navigation"
+          aria-expanded={mobileOpen}
+          aria-controls="mobile-nav"
+          onClick={() => setMobileOpen(true)}
+        >
+          <svg className="size-5" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path
+              d="M3 5h14M3 10h14M3 15h14"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+        </Button>
+        <Logo />
+      </header>
+
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Navigation"
+        >
+          <div
+            className="absolute inset-0 bg-ink-900/40"
+            onClick={() => setMobileOpen(false)}
+            aria-hidden="true"
+          />
+          <div
+            id="mobile-nav"
+            ref={drawerRef}
+            tabIndex={-1}
+            className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-white shadow-lg focus:outline-none"
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-label="Close navigation"
+              className="absolute top-4 right-3"
+              onClick={() => setMobileOpen(false)}
+            >
+              <svg className="size-5" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path
+                  d="m5 5 10 10M15 5 5 15"
+                  stroke="currentColor"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </Button>
+            <Sidebar onNavigate={() => setMobileOpen(false)} />
+          </div>
+        </div>
+      )}
+
+      <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
+        <Outlet />
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,199 @@
+import type { FastifyInstance } from 'fastify';
+import { asc, eq } from 'drizzle-orm';
+import { loginSchema, permissionsFor, registerSchema, type MeResponse } from '@mailora/shared';
+import { memberships, users } from '../../db/schema/index.js';
+import { withTenant } from '../../db/tenant.js';
+import { recordAudit } from '../../lib/audit.js';
+import { AppError, isUniqueViolation, parseInput } from '../../lib/errors.js';
+import {
+  clearSessionCookie,
+  clientMeta,
+  getAuth,
+  requireAuth,
+  setSessionCookie,
+} from '../../lib/http.js';
+import { createOrganisationWithOwner, listOrganisationsForUser } from '../organisations/service.js';
+import { hashPassword, verifyAgainstDummy, verifyPassword } from './password.js';
+import { createSession, deleteSession, resolveSession, type AuthContext } from './sessions.js';
+
+export async function buildMeResponse(
+  app: FastifyInstance,
+  auth: AuthContext,
+): Promise<MeResponse> {
+  // User-only context: the session's stored organisation may be stale (the
+  // membership could have been removed), so it must not widen RLS visibility.
+  const organisations = await withTenant(
+    app.db,
+    { organisationId: null, userId: auth.user.id },
+    (tx) => listOrganisationsForUser(tx, auth.user.id),
+  );
+  const active = organisations.find((o) => o.id === auth.activeOrganisationId);
+  return {
+    user: auth.user,
+    organisations,
+    activeOrganisation: active ? { ...active, permissions: permissionsFor(active.role) } : null,
+  };
+}
+
+export async function authRoutes(app: FastifyInstance): Promise<void> {
+  const authRateLimit = {
+    rateLimit: { max: app.config.AUTH_RATE_LIMIT_PER_MINUTE, timeWindow: '1 minute' },
+  };
+
+  app.post('/api/auth/register', { config: authRateLimit }, async (request, reply) => {
+    const input = parseInput(registerSchema, request.body);
+    const meta = clientMeta(request);
+    const passwordHash = await hashPassword(input.password);
+    const previous = await getAuth(request);
+
+    let result: { userId: string; session: { token: string; expiresAt: Date } };
+    try {
+      result = await app.db.transaction(async (tx) => {
+        // Registering while signed in replaces that session; do not leave it valid.
+        if (previous) await deleteSession(tx, previous.sessionId);
+        const [user] = await tx
+          .insert(users)
+          .values({ email: input.email, name: input.name, passwordHash })
+          .returning({ id: users.id });
+        if (!user) throw new Error('User insert returned no row');
+        const organisation = await createOrganisationWithOwner(tx, {
+          name: input.organisationName,
+          userId: user.id,
+          ipAddress: meta.ipAddress,
+        });
+        await recordAudit(tx, {
+          organisationId: organisation.id,
+          actorUserId: user.id,
+          action: 'auth.registered',
+          targetType: 'user',
+          targetId: user.id,
+          ipAddress: meta.ipAddress,
+        });
+        const session = await createSession(tx, {
+          userId: user.id,
+          activeOrganisationId: organisation.id,
+          ttlDays: app.config.SESSION_TTL_DAYS,
+          absoluteTtlDays: app.config.SESSION_ABSOLUTE_TTL_DAYS,
+          ...meta,
+        });
+        return { userId: user.id, session };
+      });
+    } catch (err) {
+      if (isUniqueViolation(err, 'users_email_key')) {
+        throw new AppError(409, 'EMAIL_TAKEN', 'An account with this email already exists.', {
+          email: ['An account with this email already exists.'],
+        });
+      }
+      throw err;
+    }
+
+    setSessionCookie(reply, result.session.token, result.session.expiresAt);
+    reply.code(201);
+    return buildMeResponse(app, await sessionFromToken(app, result.session.token));
+  });
+
+  app.post('/api/auth/login', { config: authRateLimit }, async (request, reply) => {
+    const input = parseInput(loginSchema, request.body);
+    const meta = clientMeta(request);
+
+    // Per-account throttle (per-IP limits alone are defeated by rotating IPs).
+    // Checked before any lookup so the response does not depend on whether
+    // the account exists.
+    const retryAfter = app.loginThrottle.retryAfterSeconds(input.email);
+    if (retryAfter > 0) {
+      reply.header('retry-after', String(retryAfter));
+      throw new AppError(
+        429,
+        'RATE_LIMITED',
+        `Too many failed attempts for this account. Try again in ${Math.ceil(retryAfter / 60)} minutes.`,
+      );
+    }
+
+    const [user] = await app.db
+      .select({ id: users.id, passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.email, input.email))
+      .limit(1);
+
+    const valid = user
+      ? await verifyPassword(user.passwordHash, input.password)
+      : await verifyAgainstDummy(input.password);
+
+    if (!user || !valid) {
+      app.loginThrottle.recordFailure(input.email);
+      if (user) {
+        await recordAudit(app.db, {
+          organisationId: null,
+          actorUserId: user.id,
+          action: 'auth.login_failed',
+          ipAddress: meta.ipAddress,
+        });
+      }
+      throw new AppError(401, 'INVALID_CREDENTIALS', 'Email or password is incorrect.');
+    }
+
+    app.loginThrottle.reset(input.email);
+
+    // Rotate: never reuse a session that existed before authentication.
+    const previous = await getAuth(request);
+    const session = await withTenant(
+      app.db,
+      { organisationId: null, userId: user.id },
+      async (tx) => {
+        if (previous) await deleteSession(tx, previous.sessionId);
+        const [first] = await tx
+          .select({ organisationId: memberships.organisationId })
+          .from(memberships)
+          .where(eq(memberships.userId, user.id))
+          .orderBy(asc(memberships.createdAt))
+          .limit(1);
+        await recordAudit(tx, {
+          organisationId: null,
+          actorUserId: user.id,
+          action: 'auth.login',
+          ipAddress: meta.ipAddress,
+        });
+        return createSession(tx, {
+          userId: user.id,
+          activeOrganisationId: first?.organisationId ?? null,
+          ttlDays: app.config.SESSION_TTL_DAYS,
+          absoluteTtlDays: app.config.SESSION_ABSOLUTE_TTL_DAYS,
+          ...meta,
+        });
+      },
+    );
+
+    setSessionCookie(reply, session.token, session.expiresAt);
+    return buildMeResponse(app, await sessionFromToken(app, session.token));
+  });
+
+  app.post('/api/auth/logout', async (request, reply) => {
+    const auth = await getAuth(request);
+    if (auth) {
+      await app.db.transaction(async (tx) => {
+        await deleteSession(tx, auth.sessionId);
+        await recordAudit(tx, {
+          organisationId: null,
+          actorUserId: auth.user.id,
+          action: 'auth.logout',
+          ipAddress: clientMeta(request).ipAddress,
+        });
+      });
+    }
+    clearSessionCookie(reply);
+    reply.code(204);
+    return reply.send();
+  });
+
+  app.get('/api/auth/me', async (request) => {
+    const auth = await requireAuth(request);
+    return buildMeResponse(app, auth);
+  });
+}
+
+/** Load the session just created so the response reflects exactly what was stored. */
+async function sessionFromToken(app: FastifyInstance, token: string): Promise<AuthContext> {
+  const auth = await resolveSession(app.db, token, app.config.SESSION_TTL_DAYS);
+  if (!auth) throw new Error('Session not found immediately after creation');
+  return auth;
+}
