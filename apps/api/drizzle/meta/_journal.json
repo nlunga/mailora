@@ -29,6 +29,20 @@
       "when": 1797521261075,
       "tag": "0003_job_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797521743898,
+      "tag": "0004_tokens_and_invitations",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797521779039,
+      "tag": "0005_invitations_rls_and_credential_access",
+      "breakpoints": true
     }
   ]
 }

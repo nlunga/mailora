@@ -1,5 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { LoginInput, MeResponse, Permission, RegisterInput } from '@mailora/shared';
+import type {
+  LoginInput,
+  MeResponse,
+  PasswordResetConfirmInput,
+  PasswordResetRequestInput,
+  Permission,
+  RegisterInput,
+} from '@mailora/shared';
 import { ApiError, api } from '../../lib/api';
 
 export const meQueryKey = ['me'] as const;
@@ -32,13 +39,26 @@ export function useCan(permission: Permission): boolean {
   return data?.activeOrganisation?.permissions.includes(permission) ?? false;
 }
 
-function useSetSession() {
+export function useSetSession() {
   const queryClient = useQueryClient();
-  return (me: MeResponse | null) => {
+  return async (me: MeResponse | null) => {
+    // A `me` request still in flight (e.g. the page's first load) would
+    // otherwise resolve after this and overwrite the new session with old data.
+    await queryClient.cancelQueries({ queryKey: meQueryKey });
     // Organisation-scoped caches must never survive a change of user or tenant.
     queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== meQueryKey[0] });
     queryClient.setQueryData(meQueryKey, me);
   };
+}
+
+/**
+ * Re-read the session after a server-side change. Cancels any in-flight `me`
+ * request first: TanStack Query joins a pending first fetch rather than
+ * restarting it, and that response may predate the change.
+ */
+async function refreshSession(queryClient: ReturnType<typeof useQueryClient>) {
+  await queryClient.cancelQueries({ queryKey: meQueryKey });
+  await queryClient.invalidateQueries({ queryKey: meQueryKey });
 }
 
 export function useLogin() {
@@ -64,10 +84,10 @@ export function useRegister() {
  * every in-memory cache (no tenant data survives sign-out) and avoids the auth
  * guard racing the navigation.
  */
-export function useLogout() {
+export function useLogout(redirectTo = '/login') {
   return useMutation({
     mutationFn: () => api<void>('/api/auth/logout', { method: 'POST' }),
-    onSettled: () => window.location.replace('/login'),
+    onSettled: () => window.location.replace(redirectTo),
   });
 }
 
@@ -86,5 +106,49 @@ export function useCreateOrganisation() {
     mutationFn: (name: string) =>
       api<MeResponse>('/api/organisations', { method: 'POST', body: { name } }),
     onSuccess: setSession,
+  });
+}
+
+// ---- Account recovery and verification -------------------------------------
+
+export function useVerifyEmail() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (token: string) =>
+      api<{ status: 'verified' }>('/api/auth/verify-email', { method: 'POST', body: { token } }),
+    onSuccess: () => refreshSession(queryClient),
+  });
+}
+
+export function useResendVerification() {
+  return useMutation({
+    mutationFn: () =>
+      api<{ status: 'sent' | 'already_verified' }>('/api/auth/verify-email/resend', {
+        method: 'POST',
+      }),
+  });
+}
+
+export function useRequestPasswordReset() {
+  return useMutation({
+    mutationFn: (input: PasswordResetRequestInput) =>
+      api<{ status: 'sent' }>('/api/auth/password-reset/request', { method: 'POST', body: input }),
+  });
+}
+
+export function useConfirmPasswordReset() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: PasswordResetConfirmInput) =>
+      api<{ status: 'password_changed' }>('/api/auth/password-reset/confirm', {
+        method: 'POST',
+        body: input,
+      }),
+    // Every session was revoked server-side, including this browser's.
+    onSuccess: async () => {
+      await queryClient.cancelQueries();
+      queryClient.clear();
+      queryClient.setQueryData(meQueryKey, null);
+    },
   });
 }

@@ -29,8 +29,17 @@ ALTER DEFAULT PRIVILEGES FOR ROLE mailora_owner IN SCHEMA public GRANT USAGE, SE
 ALTER DEFAULT PRIVILEGES FOR ROLE mailora_owner IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO mailora_app;
 ```
 
-Migration `0003_job_queue` grants the app role access to the `pgboss` schema automatically when the
-role is named `mailora_app`. For a differently named role, run the same `GRANT` statements by hand.
+Migrations `0003_job_queue` and `0005_invitations_rls_and_credential_access` set up the app role's
+`pgboss` access, its column-level `SELECT` on `users` (no `password_hash`) and `EXECUTE` on the
+credential and invitation lookups. They do this automatically when the role is named
+`mailora_app`; for a differently named role, run the same statements by hand. **Never** run
+`GRANT SELECT ON ALL TABLES …` afterwards without re-applying the `users` column grant (see
+`scripts/setup-local-db.sh`). The API and worker refuse to start in production if the app role can
+read `password_hash`.
+
+**Worker email settings.** In production, set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
+`SMTP_PASSWORD` and `MAIL_FROM` to a provider's SMTP endpoint. Use `SMTP_SECURE=true` for port 465;
+otherwise STARTTLS is required. `APP_ORIGIN` must be https. `MAIL_TRANSPORT=log` is refused.
 
 The API process receives only `DATABASE_URL` (app role). `DATABASE_MIGRATION_URL` (owner role) is
 used only by the migration step and backups. The API exits at startup in production if its role

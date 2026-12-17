@@ -1,8 +1,16 @@
 import type { Logger } from 'pino';
 import type { PgBoss } from 'pg-boss';
 import type { Database } from '../db/client.js';
-import { QUEUES, SESSION_CLEANUP_CRON, createQueueClient, ensureQueues } from './queue.js';
-import { purgeExpiredSessions } from './session-cleanup.js';
+import type { Mailer } from '../mail/mailer.js';
+import { handlePlatformEmail } from './platform-email.js';
+import {
+  QUEUES,
+  SESSION_CLEANUP_CRON,
+  createQueueClient,
+  ensureQueues,
+  type PlatformEmailJob,
+} from './queue.js';
+import { purgeExpiredSessions, purgeStaleUserTokens } from './session-cleanup.js';
 
 export interface WorkerOptions {
   connectionString: string;
@@ -10,6 +18,9 @@ export interface WorkerOptions {
   pollingIntervalSeconds: number;
   db: Database;
   logger: Logger;
+  mailer: Mailer;
+  /** Public origin of the web app, for links in emails. */
+  appOrigin: string;
   /** Register recurring schedules (off in tests that drive jobs directly). */
   schedule?: boolean;
 }
@@ -44,9 +55,25 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
     async ([job]) => {
       if (!job) return;
-      const result = await purgeExpiredSessions(options.db);
-      logger.info({ jobId: job.id, ...result }, 'expired sessions purged');
-      return result;
+      const sessions = await purgeExpiredSessions(options.db);
+      const tokens = await purgeStaleUserTokens(options.db);
+      logger.info({ jobId: job.id, sessions, tokens }, 'expired sessions and tokens purged');
+      return { sessions, tokens };
+    },
+  );
+
+  await boss.work<PlatformEmailJob>(
+    QUEUES.platformEmail.name,
+    { localConcurrency: 2, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      const outcome = await handlePlatformEmail(
+        { db: options.db, mailer: options.mailer, appOrigin: options.appOrigin },
+        job.data,
+      );
+      // Log the kind and outcome only: never addresses or links.
+      logger.info({ jobId: job.id, kind: job.data.kind, ...outcome }, 'platform email processed');
+      return outcome;
     },
   );
 

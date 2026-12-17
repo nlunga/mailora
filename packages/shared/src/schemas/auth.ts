@@ -15,17 +15,22 @@ export const passwordSchema = z
   .min(PASSWORD_MIN_LENGTH, `Use at least ${PASSWORD_MIN_LENGTH} characters`)
   .max(PASSWORD_MAX_LENGTH, `Use at most ${PASSWORD_MAX_LENGTH} characters`);
 
+/** Names appear in email subjects and bodies: no line breaks or control characters. */
+const NO_CONTROL_CHARACTERS = /^[^\p{Cc}\p{Zl}\p{Zp}]*$/u;
+
 export const personNameSchema = z
   .string()
   .trim()
   .min(1, 'Enter your name')
-  .max(120, 'Name is too long');
+  .max(120, 'Name is too long')
+  .regex(NO_CONTROL_CHARACTERS, 'Use letters, numbers and punctuation only');
 
 export const organisationNameSchema = z
   .string()
   .trim()
   .min(2, 'Use at least 2 characters')
-  .max(120, 'Organisation name is too long');
+  .max(120, 'Organisation name is too long')
+  .regex(NO_CONTROL_CHARACTERS, 'Use letters, numbers and punctuation only');
 
 export const registerSchema = z.object({
   name: personNameSchema,

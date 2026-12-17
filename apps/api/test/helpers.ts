@@ -4,6 +4,15 @@ import type { MeResponse } from '@mailora/shared';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { createDatabase, type DatabaseHandle } from '../src/db/client.js';
+import { handlePlatformEmail } from '../src/jobs/platform-email.js';
+import {
+  QUEUES,
+  createQueueClient,
+  ensureQueues,
+  type PlatformEmailJob,
+} from '../src/jobs/queue.js';
+import type { Mailer, OutgoingEmail } from '../src/mail/mailer.js';
+import type { PgBoss } from 'pg-boss';
 
 export const ORIGIN = 'http://localhost:5173';
 export const COOKIE = 'mailora_session';
@@ -13,6 +22,8 @@ export interface TestContext {
   database: DatabaseHandle;
   /** Schema-owner connection for fixtures and assertions that bypass the API. */
   owner: pg.Pool;
+  /** Real pg-boss client the app enqueues through (send-only; no worker). */
+  jobs: PgBoss;
   close: () => Promise<void>;
 }
 
@@ -24,14 +35,25 @@ export async function createTestContext(env: Record<string, string> = {}): Promi
     max: 4,
     statementTimeoutMs: 5_000,
   });
-  const app = await buildApp({ config, db: database.db, pool: database.pool });
+  const jobs = createQueueClient({
+    connectionString: config.DATABASE_URL,
+    max: 1,
+    instanceName: 'test-api',
+    schedule: false,
+    supervise: false,
+  });
+  await jobs.start();
+  await ensureQueues(jobs);
+  const app = await buildApp({ config, db: database.db, pool: database.pool, jobs });
   const owner = new pg.Pool({ connectionString: process.env.DATABASE_MIGRATION_URL, max: 2 });
   return {
     app,
     database,
     owner,
+    jobs,
     close: async () => {
       await app.close();
+      await jobs.stop({ graceful: false, close: true });
       await database.close();
       await owner.end();
     },
@@ -42,6 +64,8 @@ export async function resetDatabase(owner: pg.Pool): Promise<void> {
   await owner.query(
     'TRUNCATE audit_logs, sessions, memberships, organisations, users RESTART IDENTITY CASCADE',
   );
+  // Queued jobs from earlier tests (pgboss.job is partitioned per queue; TRUNCATE covers all).
+  await owner.query('TRUNCATE pgboss.job');
 }
 
 let counter = 0;
@@ -85,7 +109,7 @@ export async function register(
 
 /** Authenticated request helper; adds the session cookie and same-origin header. */
 export function as(app: FastifyInstance, cookie: string) {
-  return (method: 'GET' | 'POST', url: string, payload?: unknown) =>
+  return (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: unknown) =>
     app.inject({
       method,
       url,
@@ -93,4 +117,57 @@ export function as(app: FastifyInstance, cookie: string) {
       cookies: { [COOKIE]: cookie },
       ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }),
     });
+}
+
+/** In-memory mailer for tests that only need the rendered message. */
+export class MemoryMailer implements Mailer {
+  readonly sent: OutgoingEmail[] = [];
+  async send(email: OutgoingEmail) {
+    this.sent.push(email);
+    return { messageId: `mem-${this.sent.length}` };
+  }
+  close() {}
+  /** Token from the newest email to `address` that links to `path`. */
+  token(address: string, path: string): string {
+    const email = this.to(address)
+      .reverse()
+      .find((m) => m.text.includes(`${path}?token=`));
+    if (!email) throw new Error(`No email to ${address} links to ${path}`);
+    return linkToken(email, path);
+  }
+  to(address: string): OutgoingEmail[] {
+    return this.sent.filter((m) => m.to === address);
+  }
+  last(address: string): OutgoingEmail {
+    const list = this.to(address);
+    const email = list[list.length - 1];
+    if (!email) throw new Error(`No email sent to ${address}`);
+    return email;
+  }
+}
+
+/**
+ * Process every queued platform email job synchronously with the real handler,
+ * the way the worker would. Returns the number of jobs processed.
+ */
+export async function deliverQueuedEmails(ctx: TestContext, mailer: Mailer): Promise<number> {
+  let processed = 0;
+  for (;;) {
+    const jobs = await ctx.jobs.fetch<PlatformEmailJob>(QUEUES.platformEmail.name, {
+      batchSize: 20,
+    });
+    if (jobs.length === 0) return processed;
+    for (const job of jobs) {
+      await handlePlatformEmail({ db: ctx.database.db, mailer, appOrigin: ORIGIN }, job.data);
+      await ctx.jobs.complete(QUEUES.platformEmail.name, job.id);
+      processed += 1;
+    }
+  }
+}
+
+/** The `token` query parameter of the first link to `path` in an email's text part. */
+export function linkToken(email: { text: string }, path: string): string {
+  const match = email.text.match(new RegExp(`https?://\\S+${path}\\?token=([A-Za-z0-9_%-]+)`));
+  if (!match?.[1]) throw new Error(`No ${path} link in email`);
+  return decodeURIComponent(match[1]);
 }

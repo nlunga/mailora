@@ -11,7 +11,7 @@ test('register, manage organisations, sign out and back in', async ({ page }) =>
   // Team page lists the owner.
   await openNav(page);
   await page.getByRole('link', { name: 'Team' }).click();
-  await expect(page.getByRole('heading', { name: 'Team' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Team', exact: true })).toBeVisible();
   const table = page.getByRole('table', { name: 'Team members' });
   await expect(table.getByText(email)).toBeVisible();
   await expect(table.getByText('Organisation Owner')).toBeVisible();
@@ -46,7 +46,7 @@ test('register, manage organisations, sign out and back in', async ({ page }) =>
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page).toHaveURL(/\/app\/settings\/team$/);
-  await expect(page.getByRole('heading', { name: 'Team' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Team', exact: true })).toBeVisible();
 });
 
 test('registration shows field errors and rejects duplicate emails', async ({ page }) => {
@@ -92,5 +92,5 @@ test('mobile navigation drawer opens, closes and restores focus', async ({ page,
   await toggle.click();
   await drawer.getByRole('link', { name: 'Team' }).click();
   await expect(drawer).toBeHidden();
-  await expect(page.getByRole('heading', { name: 'Team' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Team', exact: true })).toBeVisible();
 });

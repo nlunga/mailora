@@ -37,3 +37,13 @@ percentage gate is enforced, to avoid assertion-free tests.
 
 Visual regression baselines once the design stabilises; load tests for imports and sending
 (k6 or autocannon) in the performance phase; webhook signature tests with provider fixtures.
+
+## Email in tests (slice 5)
+
+- **API integration tests:**
+  - Most tests run queued jobs through the real handler into an in-memory mailer (`deliverQueuedEmails`).
+  - One test runs the real worker against an in-process SMTP server (`test/mail-catcher.ts`, built on `smtp-server`).
+- **E2E:**
+  - Playwright starts the worker and `e2e/mail-sink.ts`, an SMTP sink bound to 127.0.0.1 with JSON over HTTP.
+  - Tests read the emailed links from the sink. Nothing is ever relayed.
+- **Guard test:** `apps/api/src/shared-resolution.test.ts` fails if the API tests ever resolve `@mailora/shared` to its built `dist/` instead of its sources.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loginSchema, registerSchema } from './auth.js';
+import { loginSchema, organisationNameSchema, personNameSchema, registerSchema } from './auth.js';
 
 const valid = {
   name: 'Ada Lovelace',
@@ -36,5 +36,16 @@ describe('loginSchema', () => {
     expect(loginSchema.safeParse({ email: 'a@b.co', password: 'x'.repeat(129) }).success).toBe(
       false,
     );
+  });
+});
+
+describe('name schemas', () => {
+  it('rejects line breaks and control characters (names go into email subjects)', () => {
+    for (const bad of ['Acme\r\nBcc: x@evil.test', 'Tab\there', 'Null\u0000', 'Sep\u2028x']) {
+      expect(personNameSchema.safeParse(bad).success).toBe(false);
+      expect(organisationNameSchema.safeParse(bad).success).toBe(false);
+    }
+    expect(personNameSchema.safeParse('Zoë O’Brien-Smith').success).toBe(true);
+    expect(organisationNameSchema.safeParse('Acme & Co. (UK)').success).toBe(true);
   });
 });

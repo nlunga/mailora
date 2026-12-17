@@ -1,7 +1,8 @@
 import { pino } from 'pino';
 import { createDatabase } from './db/client.js';
 import { checkRestrictedRole } from './db/role-check.js';
-import { loadWorkerConfig } from './jobs/config.js';
+import { loadWorkerConfig, mailTransportConfig } from './jobs/config.js';
+import { createMailer } from './mail/mailer.js';
 import { startWorker } from './jobs/worker.js';
 import { serializeError } from './lib/log-serializers.js';
 
@@ -30,12 +31,16 @@ if (roleProblem) {
   logger.warn(roleProblem);
 }
 
+const mailer = createMailer(mailTransportConfig(config), logger);
+
 const worker = await startWorker({
   connectionString: config.DATABASE_URL,
   queuePoolMax: config.WORKER_QUEUE_POOL_MAX,
   pollingIntervalSeconds: config.WORKER_POLL_INTERVAL_SECONDS,
   db: database.db,
   logger,
+  mailer,
+  appOrigin: new URL(config.APP_ORIGIN).origin,
 });
 
 let shuttingDown = false;
@@ -50,6 +55,7 @@ async function shutdown(signal: string): Promise<void> {
   force.unref();
   try {
     await worker.stop(config.WORKER_SHUTDOWN_TIMEOUT_SECONDS);
+    mailer.close();
     await database.close();
     process.exit(0);
   } catch (err) {

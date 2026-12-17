@@ -2,9 +2,9 @@
 
 A lightweight, multi-tenant email marketing platform designed to run on a modest VPS.
 
-> **Status:** early development. Identity, organisations, role-based access and database-enforced
-> tenant isolation are implemented and tested. Campaigns, the email builder and sending are not yet
-> built. See [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md) and the
+> **Status:** early development. Identity, organisations, role-based access, database-enforced
+> tenant isolation, email verification, password reset and team invitations are implemented and
+> tested. Campaigns, the email builder and campaign sending are not yet built. See [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md) and the
 > [roadmap](docs/DEVELOPMENT_ROADMAP.md).
 
 ## Stack
@@ -26,9 +26,13 @@ cp .env.example .env
 npm run db:migrate
 npm run dev:api        # http://127.0.0.1:3000
 npm run dev:web        # http://localhost:5173 (proxies /api to the API)
+npm run dev:worker     # background jobs: platform email, cleanup
+mailhog                # local SMTP catcher (or Mailpit): SMTP :1025, inbox at http://localhost:8025
 ```
 
-Open http://localhost:5173 and create an account.
+Open http://localhost:5173 and create an account. Verification, password-reset and invitation
+emails appear in the MailHog/Mailpit inbox; nothing is sent to real addresses. Without a catcher,
+set `MAIL_TRANSPORT=log` in `.env` and the worker prints each message instead.
 
 ## Quality checks
 

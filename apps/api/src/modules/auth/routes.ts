@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { loginSchema, permissionsFor, registerSchema, type MeResponse } from '@mailora/shared';
 import { memberships, users } from '../../db/schema/index.js';
 import { withTenant } from '../../db/tenant.js';
 import { recordAudit } from '../../lib/audit.js';
+import { enqueuePlatformEmailAfterCommit } from '../../jobs/queue.js';
 import { AppError, isUniqueViolation, parseInput } from '../../lib/errors.js';
 import {
   clearSessionCookie,
@@ -87,6 +88,13 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       throw err;
     }
 
+    // After commit: the worker mints the token and sends the verification email.
+    await enqueuePlatformEmailAfterCommit(
+      app.jobs,
+      { kind: 'verify-email', userId: result.userId },
+      request.log,
+    );
+
     setSessionCookie(reply, result.session.token, result.session.expiresAt);
     reply.code(201);
     return buildMeResponse(app, await sessionFromToken(app, result.session.token));
@@ -109,11 +117,12 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       );
     }
 
-    const [user] = await app.db
-      .select({ id: users.id, passwordHash: users.passwordHash })
-      .from(users)
-      .where(eq(users.email, input.email))
-      .limit(1);
+    // The app role cannot read password hashes in bulk (AUD-022); fetch exactly one.
+    const credentials = await app.db.execute<{ user_id: string; password_hash: string }>(
+      sql`select user_id, password_hash from app_credentials_for_email(${input.email})`,
+    );
+    const row = credentials.rows[0];
+    const user = row ? { id: row.user_id, passwordHash: row.password_hash } : undefined;
 
     const valid = user
       ? await verifyPassword(user.passwordHash, input.password)

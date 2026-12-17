@@ -31,3 +31,31 @@ export async function openNav(page: Page): Promise<void> {
 export function orgSwitcher(page: Page) {
   return page.getByLabel('Organisation', { exact: true }).filter({ visible: true });
 }
+
+const SINK = 'http://127.0.0.1:8126';
+
+/** Wait for an email to `to` (optionally matching `subject`) to reach the SMTP sink. */
+export async function waitForEmail(
+  to: string,
+  subject?: RegExp,
+  timeoutMs = 20_000,
+): Promise<{ subject: string; text: string }> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const res = await fetch(`${SINK}/messages?to=${encodeURIComponent(to)}`);
+    const list = (await res.json()) as Array<{ subject: string; text: string }>;
+    const match = list.reverse().find((m) => !subject || subject.test(m.subject));
+    if (match) return match;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(
+    `No email to ${to}${subject ? ` matching ${subject}` : ''} within ${timeoutMs} ms`,
+  );
+}
+
+/** The path and query of the first link to `path` in an email, for page.goto(). */
+export function linkPath(email: { text: string }, path: string): string {
+  const match = email.text.match(new RegExp(`https?://[^\\s/]+(${path}\\?token=[A-Za-z0-9_%-]+)`));
+  if (!match?.[1]) throw new Error(`No ${path} link in email`);
+  return match[1];
+}

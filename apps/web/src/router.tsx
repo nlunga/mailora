@@ -35,6 +35,22 @@ export const router = createBrowserRouter([
     children: [
       { path: '/login', element: page(() => import('./features/auth/LoginPage')) },
       { path: '/register', element: page(() => import('./features/auth/RegisterPage')) },
+      {
+        path: '/forgot-password',
+        element: page(() => import('./features/auth/ForgotPasswordPage')),
+      },
+    ],
+  },
+  // Emailed links: these work whether or not someone is signed in.
+  {
+    errorElement: <RouteError />,
+    children: [
+      { path: '/verify-email', element: page(() => import('./features/auth/VerifyEmailPage')) },
+      {
+        path: '/reset-password',
+        element: page(() => import('./features/auth/ResetPasswordPage')),
+      },
+      { path: '/invite', element: page(() => import('./features/invitations/InvitePage')) },
     ],
   },
   {

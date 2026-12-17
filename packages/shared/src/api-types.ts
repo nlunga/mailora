@@ -37,3 +37,24 @@ export interface MemberSummary {
   role: OrganisationRole;
   joinedAt: string;
 }
+
+export interface InvitationSummary {
+  id: string;
+  email: string;
+  role: OrganisationRole;
+  invitedByName: string | null;
+  createdAt: string;
+  expiresAt: string;
+  lastSentAt: string | null;
+  expired: boolean;
+}
+
+export interface InvitationPreview {
+  organisationName: string;
+  email: string;
+  role: OrganisationRole;
+  inviterName: string | null;
+  expiresAt: string;
+  /** Whether an account with the invited email already exists (shown only to token holders). */
+  accountExists: boolean;
+}

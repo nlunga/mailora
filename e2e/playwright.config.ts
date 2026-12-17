@@ -7,6 +7,9 @@ import { defineConfig, devices } from '@playwright/test';
 const API_PORT = 3100;
 const WEB_PORT = 5174;
 const WEB_ORIGIN = `http://localhost:${WEB_PORT}`;
+/** Local SMTP sink (e2e/mail-sink.ts); tests read delivered mail over HTTP. */
+export const SINK_SMTP_PORT = 1126;
+export const SINK_HTTP_PORT = 8126;
 const E2E_DB =
   process.env.E2E_DATABASE_URL ?? 'postgres://mailora_app:mailora_app@localhost:5432/mailora_e2e';
 const E2E_OWNER_DB =
@@ -46,6 +49,32 @@ export default defineConfig({
         DATABASE_URL: E2E_DB,
         APP_ORIGIN: WEB_ORIGIN,
         AUTH_RATE_LIMIT_PER_MINUTE: '1000',
+      },
+    },
+    {
+      command: 'npx tsx e2e/mail-sink.ts',
+      cwd: '..',
+      url: `http://127.0.0.1:${SINK_HTTP_PORT}/health`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+      env: { SINK_SMTP_PORT: String(SINK_SMTP_PORT), SINK_HTTP_PORT: String(SINK_HTTP_PORT) },
+    },
+    {
+      // The job worker: delivers platform email to the sink. No HTTP port, so
+      // Playwright starts it without waiting; tests poll the sink for mail.
+      command: 'npm run dev:worker -w @mailora/api',
+      cwd: '..',
+      reuseExistingServer: false,
+      env: {
+        NODE_ENV: 'development',
+        LOG_LEVEL: 'warn',
+        DATABASE_URL: E2E_DB,
+        APP_ORIGIN: WEB_ORIGIN,
+        MAIL_TRANSPORT: 'smtp',
+        SMTP_HOST: '127.0.0.1',
+        SMTP_PORT: String(SINK_SMTP_PORT),
+        SMTP_SECURE: 'false',
+        WORKER_POLL_INTERVAL_SECONDS: '1',
       },
     },
     {

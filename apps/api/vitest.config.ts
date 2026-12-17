@@ -10,7 +10,10 @@ const testMigrationDb =
 process.env.DATABASE_MIGRATION_URL = testMigrationDb;
 
 export default defineConfig({
+  // Resolve the workspace package to its TypeScript sources. Tests run in
+  // Vite's SSR environment, which ignores the top-level resolve.conditions.
   resolve: { conditions: ['source'] },
+  ssr: { resolve: { conditions: ['source'], externalConditions: ['source'] } },
   test: {
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
     globalSetup: ['test/global-setup.ts'],
@@ -18,7 +21,7 @@ export default defineConfig({
     fileParallelism: false,
     env: {
       NODE_ENV: 'test',
-      LOG_LEVEL: 'silent',
+      LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? 'silent',
       DATABASE_URL: testDb,
       DATABASE_MIGRATION_URL: testMigrationDb,
       APP_ORIGIN: 'http://localhost:5173',

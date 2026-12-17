@@ -4,6 +4,7 @@ import type { PgBoss } from 'pg-boss';
 import { createDatabase, type DatabaseHandle } from '../src/db/client.js';
 import { QUEUES, createQueueClient } from '../src/jobs/queue.js';
 import { purgeExpiredSessions } from '../src/jobs/session-cleanup.js';
+import { createMailer } from '../src/mail/mailer.js';
 import { startWorker, type WorkerHandle } from '../src/jobs/worker.js';
 import { createTestContext, register, resetDatabase, type TestContext } from './helpers.js';
 
@@ -113,6 +114,8 @@ describe('worker', () => {
       pollingIntervalSeconds: 0.5,
       db: jobsDb.db,
       logger: pino({ level: 'silent' }),
+      mailer: createMailer({ kind: 'log', from: 'test@localhost' }, pino({ level: 'silent' })),
+      appOrigin: 'http://localhost:5173',
       schedule: false,
     });
   });

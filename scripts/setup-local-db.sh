@@ -47,6 +47,17 @@ ALTER DEFAULT PRIVILEGES FOR ROLE mailora_owner IN SCHEMA public
 -- Cover objects created before default privileges were set (re-runs).
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO mailora_app;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO mailora_app;
+-- AUD-022: the blanket grant above includes users.password_hash; take it back.
+-- Hashes are read only through app_credentials_for_email() (migration 0005).
+-- Keep this column list in step with the users table (docs/DATABASE_DESIGN.md).
+DO $$
+BEGIN
+  IF to_regclass('public.users') IS NOT NULL THEN
+    REVOKE SELECT ON users FROM mailora_app;
+    GRANT SELECT (id, email, name, email_verified_at, created_at, updated_at) ON users TO mailora_app;
+  END IF;
+END
+$$;
 SQL
   echo "Configured database $db"
 done

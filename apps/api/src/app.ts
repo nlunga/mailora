@@ -6,13 +6,17 @@ import type pg from 'pg';
 import type { ApiErrorBody } from '@mailora/shared';
 import type { AppConfig } from './config.js';
 import type { Database } from './db/client.js';
+import type { JobSender } from './jobs/queue.js';
 import { AppError } from './lib/errors.js';
 import { registerOriginCheck } from './lib/csrf.js';
 import { LoginThrottle } from './lib/login-throttle.js';
 import { serializeError } from './lib/log-serializers.js';
+import { accountRoutes } from './modules/auth/account-routes.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
+import { invitationRoutes } from './modules/invitations/routes.js';
 import { organisationRoutes } from './modules/organisations/routes.js';
+import { teamRoutes } from './modules/organisations/team-routes.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -20,6 +24,8 @@ declare module 'fastify' {
     db: Database;
     pg: pg.Pool;
     loginThrottle: LoginThrottle;
+    resetThrottle: { perRequester: LoginThrottle; perAccount: LoginThrottle };
+    jobs: JobSender;
   }
 }
 
@@ -27,9 +33,16 @@ export interface AppDependencies {
   config: AppConfig;
   db: Database;
   pool: pg.Pool;
+  /** Enqueues background jobs (pg-boss in production and tests). */
+  jobs: JobSender;
 }
 
-export async function buildApp({ config, db, pool }: AppDependencies): Promise<FastifyInstance> {
+export async function buildApp({
+  config,
+  db,
+  pool,
+  jobs,
+}: AppDependencies): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
       level: config.LOG_LEVEL,
@@ -44,6 +57,14 @@ export async function buildApp({ config, db, pool }: AppDependencies): Promise<F
   app.decorate('db', db);
   app.decorate('pg', pool);
   app.decorate('loginThrottle', new LoginThrottle(config.LOGIN_FAILURES_PER_ACCOUNT));
+  // Password-reset emails. Per (email, IP): 3 an hour, so a third party cannot
+  // use up the account owner's own quota. Per email: 10 an hour, so the form
+  // cannot be used to flood an inbox from many addresses.
+  app.decorate('resetThrottle', {
+    perRequester: new LoginThrottle(3, 60 * 60 * 1000),
+    perAccount: new LoginThrottle(10, 60 * 60 * 1000),
+  });
+  app.decorate('jobs', jobs);
 
   await app.register(helmet);
   await app.register(cookie);
@@ -93,7 +114,10 @@ export async function buildApp({ config, db, pool }: AppDependencies): Promise<F
 
   await app.register(healthRoutes);
   await app.register(authRoutes);
+  await app.register(accountRoutes);
   await app.register(organisationRoutes);
+  await app.register(teamRoutes);
+  await app.register(invitationRoutes);
 
   return app;
 }

@@ -2,6 +2,7 @@ import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDatabase } from './db/client.js';
 import { checkRestrictedRole } from './db/role-check.js';
+import { createQueueClient, ensureQueues } from './jobs/queue.js';
 
 const config = loadConfig();
 const database = createDatabase({
@@ -9,7 +10,18 @@ const database = createDatabase({
   max: config.DB_POOL_MAX,
   statementTimeoutMs: config.DB_STATEMENT_TIMEOUT_MS,
 });
-const app = await buildApp({ config, db: database.db, pool: database.pool });
+// Send-only queue client: the API enqueues, the worker process consumes.
+const queue = createQueueClient({
+  connectionString: config.DATABASE_URL,
+  max: 2,
+  instanceName: 'api',
+  schedule: false,
+  supervise: false,
+});
+await queue.start();
+// Idempotent; lets the API enqueue even if the worker has never started.
+await ensureQueues(queue);
+const app = await buildApp({ config, db: database.db, pool: database.pool, jobs: queue });
 
 const roleProblem = await checkRestrictedRole(database.pool);
 if (roleProblem) {
@@ -30,6 +42,7 @@ async function shutdown(signal: string): Promise<void> {
   force.unref();
   try {
     await app.close();
+    await queue.stop({ graceful: true, timeout: 5_000, close: true });
     await database.close();
     process.exit(0);
   } catch (err) {

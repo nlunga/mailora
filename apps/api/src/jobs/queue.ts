@@ -16,6 +16,17 @@ export const QUEUES = {
       deleteAfterSeconds: 7 * 24 * 3600,
     },
   },
+  platformEmail: {
+    name: 'email.platform',
+    options: {
+      retryLimit: 5,
+      retryDelay: 30,
+      retryBackoff: true,
+      retryDelayMax: 30 * 60,
+      expireInSeconds: 2 * 60,
+      deleteAfterSeconds: 7 * 24 * 3600,
+    },
+  },
 } as const satisfies Record<string, { name: string; options: Omit<Queue, 'name'> }>;
 
 /** Hourly, at a minute chosen to avoid the top-of-hour cron rush. */
@@ -56,5 +67,47 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
     } else {
       await boss.updateQueue(queue.name, queue.options);
     }
+  }
+}
+
+/**
+ * Platform email jobs. Payloads carry ids only: never addresses, names or
+ * tokens. The handler re-reads data and mints any token itself, so no secret
+ * or personal data sits in the queue tables.
+ */
+export type PlatformEmailJob =
+  | { kind: 'verify-email'; userId: string }
+  | { kind: 'password-reset'; userId: string }
+  | { kind: 'password-changed'; userId: string }
+  | { kind: 'invitation'; organisationId: string; invitationId: string };
+
+/** The only queue operation the API needs. */
+export interface JobSender {
+  send(name: string, data: object, options?: { singletonKey?: string }): Promise<string | null>;
+}
+
+export function enqueuePlatformEmail(
+  jobs: JobSender,
+  job: PlatformEmailJob,
+): Promise<string | null> {
+  return jobs.send(QUEUES.platformEmail.name, job);
+}
+
+/**
+ * Enqueue an email after the business change has committed. A queue failure
+ * must not turn a completed change into an error response, so it is logged
+ * (kind only) and swallowed; every flow offers a "send again" action.
+ */
+export async function enqueuePlatformEmailAfterCommit(
+  jobs: JobSender,
+  job: PlatformEmailJob,
+  log: { error: (obj: object, msg: string) => void },
+): Promise<boolean> {
+  try {
+    await enqueuePlatformEmail(jobs, job);
+    return true;
+  } catch (err) {
+    log.error({ err, kind: job.kind }, 'failed to enqueue platform email');
+    return false;
   }
 }

@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { Logo } from '../../components/ui/Logo';
 import { cn } from '../../lib/cn';
 import { useLogout, useSession, useSwitchOrganisation } from '../auth/session';
+import { VerificationBanner } from './VerificationBanner';
 
 interface NavItem {
   to: string;
@@ -240,6 +241,7 @@ export function AppShell() {
         </div>
       )}
 
+      <VerificationBanner />
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
         <Outlet />
       </main>

@@ -65,3 +65,12 @@ export function clientMeta(request: FastifyRequest): {
   const ua = request.headers['user-agent'];
   return { ipAddress: request.ip || null, userAgent: typeof ua === 'string' ? ua : null };
 }
+
+/**
+ * Rate-limit key for authenticated actions: per user, so colleagues behind one
+ * NAT do not share a quota, falling back to the client IP without a session.
+ */
+export async function userRateLimitKey(request: FastifyRequest): Promise<string> {
+  const auth = await getAuth(request);
+  return auth ? `user:${auth.user.id}` : `ip:${request.ip}`;
+}

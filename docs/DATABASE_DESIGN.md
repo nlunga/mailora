@@ -5,10 +5,10 @@ PostgreSQL (developed on 18, CI on 17). Schema in `apps/api/src/db/schema/index.
 
 ## Roles
 
-| Role            | Used by                          | Rights                                                                                 |
-| --------------- | -------------------------------- | -------------------------------------------------------------------------------------- |
-| `mailora_owner` | migrations, backups, maintenance | owns schema; `BYPASSRLS`                                                               |
-| `mailora_app`   | API (and future worker)          | `SELECT/INSERT/UPDATE/DELETE`, sequences, functions; **no** `BYPASSRLS`, not superuser |
+| Role            | Used by                          | Rights                                                                                                                                                               |
+| --------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mailora_owner` | migrations, backups, maintenance | owns schema; `BYPASSRLS`                                                                                                                                             |
+| `mailora_app`   | API and worker                   | `SELECT/INSERT/UPDATE/DELETE`, sequences, functions; **no** `BYPASSRLS`, not superuser. On `users`, `SELECT` is column-level and excludes `password_hash` (AUD-022). |
 
 Created by `scripts/setup-local-db.sh` (local/CI). Production steps are in `DEPLOYMENT_STRATEGY.md`.
 
@@ -48,13 +48,22 @@ erDiagram
     jsonb metadata }
 ```
 
-| Table           | Tenant-owned                                | RLS                                                               | Key constraints / indexes                               |
-| --------------- | ------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------- |
-| `users`         | no (global identity)                        | no                                                                | `users_email_key` unique; `users_email_lowercase_check` |
-| `organisations` | yes (is the tenant)                         | enabled + forced                                                  | `organisations_slug_key` unique; no DELETE policy       |
-| `memberships`   | yes                                         | enabled + forced                                                  | unique `(organisation_id, user_id)`; index `user_id`    |
-| `sessions`      | no (user-owned, accessed by hashed id only) | no                                                                | index `user_id`, `expires_at`                           |
-| `audit_logs`    | yes (nullable for user-level events)        | enabled + forced; no UPDATE/DELETE policies (append-only for app) | index `(organisation_id, created_at)`, `actor_user_id`  |
+| Table           | Tenant-owned                                | RLS                                                               | Key constraints / indexes                                                                                         |
+| --------------- | ------------------------------------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `users`         | no (global identity)                        | no                                                                | `users_email_key` unique; `users_email_lowercase_check`                                                           |
+| `organisations` | yes (is the tenant)                         | enabled + forced                                                  | `organisations_slug_key` unique; no DELETE policy                                                                 |
+| `memberships`   | yes                                         | enabled + forced                                                  | unique `(organisation_id, user_id)`; index `user_id`                                                              |
+| `sessions`      | no (user-owned, accessed by hashed id only) | no                                                                | index `user_id`, `expires_at`                                                                                     |
+| `audit_logs`    | yes (nullable for user-level events)        | enabled + forced; no UPDATE/DELETE policies (append-only for app) | index `(organisation_id, created_at)`, `actor_user_id`                                                            |
+| `user_tokens`   | no (user-owned, looked up by hash only)     | no                                                                | unique `token_hash`; index `(user_id, purpose)`, `expires_at`; purpose enum `email_verification`/`password_reset` |
+| `invitations`   | yes                                         | enabled + forced (select/insert/update/delete by `app.org_id`)    | unique `token_hash`; partial unique `(organisation_id, email)` while pending; lowercase email check               |
+
+**Credential and token functions (migration 0005).** Both are `SECURITY DEFINER`, owned by `mailora_owner`, with `search_path = public, pg_temp`. EXECUTE is revoked from PUBLIC and granted to `mailora_app`.
+
+- `app_credentials_for_email(email)` returns one `(user_id, password_hash)` row for an exact email. It is used only by login.
+- `app_invitation_by_token_hash(hash)` returns one invitation with its organisation and inviter names. It lets an invitee who has no organisation context reach the invitation.
+
+When adding a column to `users`, also add it to the column grant in `scripts/setup-local-db.sh` and in a migration. The startup check refuses production if `password_hash` becomes selectable.
 
 ## RLS policies
 

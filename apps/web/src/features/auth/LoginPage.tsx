@@ -71,6 +71,12 @@ export default function LoginPage() {
           required
           error={fields.password}
         />
+        <Link
+          to="/forgot-password"
+          className="-mt-1 self-end text-sm font-medium text-brand-700 hover:underline"
+        >
+          Forgot password?
+        </Link>
         <Button type="submit" size="lg" loading={login.isPending} className="mt-2 w-full">
           Sign in
         </Button>

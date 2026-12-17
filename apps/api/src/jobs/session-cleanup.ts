@@ -33,3 +33,29 @@ export async function purgeExpiredSessions(
   }
   return { deleted, batches, truncated: true };
 }
+
+/**
+ * Delete one-time user tokens that are used or expired: they can never be
+ * redeemed again and only identify the account. Same bounded batching.
+ */
+export async function purgeStaleUserTokens(
+  db: Database,
+  { batchSize = 5_000, maxBatches = 100 }: { batchSize?: number; maxBatches?: number } = {},
+): Promise<SessionCleanupResult> {
+  let deleted = 0;
+  let batches = 0;
+  while (batches < maxBatches) {
+    const result = await db.execute(sql`
+      DELETE FROM user_tokens
+      WHERE id IN (
+        SELECT id FROM user_tokens
+        WHERE expires_at <= now() OR used_at IS NOT NULL
+        LIMIT ${batchSize}
+      )`);
+    const count = result.rowCount ?? 0;
+    batches += 1;
+    deleted += count;
+    if (count < batchSize) return { deleted, batches, truncated: false };
+  }
+  return { deleted, batches, truncated: true };
+}
