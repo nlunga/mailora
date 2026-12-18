@@ -2,12 +2,12 @@
 
 _Last updated: 2026-12-18_
 
-|                               |                                                                                                         |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                 |
-| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                 |
-| Branch / last verified commit | `main` / `3d2224d` (slices 1–5, pushed). Slices 6 and 7 are **uncommitted**; committing awaits approval |
-| Current phase                 | Slices 1–7 delivered (… contacts and audiences, CSV import/export). Next: 8 (segments)                  |
+|                               |                                                                                                 |
+| ----------------------------- | ----------------------------------------------------------------------------------------------- |
+| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                         |
+| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                         |
+| Branch / last verified commit | `main` / `ce75324` (slices 1–7, pushed). Slice 8 is **uncommitted**; committing awaits approval |
+| Current phase                 | Slices 1–8 delivered (… CSV import/export, segments). Next: 9 (email document model + renderer) |
 
 ## Implemented and verified
 
@@ -28,6 +28,7 @@ _Last updated: 2026-12-18_
   - Import rules: existing memberships are never changed, listed addresses come back suppressed, and subscribed imports need consent attestation.
   - Retention: raw rows are cleared on import and purged after 7 days; stalled imports are failed hourly.
   - Export: streamed CSV of the filtered contact list, with formula neutralising, audited.
+- Segments (slice 8): saved filters (groups of conditions on email, names, email status, audience and status, tags, date added and custom fields), compiled to parameterised SQL at each use (ADR-0005); builder with a live count and sample; the Contacts list and export filter by segment; segments naming deleted audiences, tags or fields are refused, never widened.
 - Tooling: npm workspaces, ESLint, Prettier, Vitest, Playwright (desktop + mobile), CI workflow.
 
 ## Partially implemented
@@ -37,7 +38,7 @@ _Last updated: 2026-12-18_
 
 ## Outstanding (see roadmap)
 
-Everything else in the brief: MFA, provider-specific (API) transports for platform email, background (asynchronous) exports, segments, email builder and renderer, templates, brand kits,
+Everything else in the brief: MFA, provider-specific (API) transports for platform email, background (asynchronous) exports, email builder and renderer, templates, brand kits,
 campaigns, delivery providers and webhooks, deliverability, analytics/dashboard, automations,
 forms, public API, billing, super-admin portal, resource monitoring, HTML docs site, user manual,
 deployment guides and verification.
@@ -49,15 +50,15 @@ Accepted: AUD-001, AUD-004 (product decision pending), AUD-024, AUD-039, AUD-040
 
 ## Quality gates (last run 2026-12-18)
 
-`npm run check` passed (format, lint, typecheck, 298 tests, build). `npm run e2e` passed: 15 tests,
-1 skip by design. Slice 6: 17 mutation checks, 16 caught (the survivor is covered by a second layer). Slice 7: 24 mutation checks, all caught. `npm audit --omit=dev`: 0 vulnerabilities. Known baseline: 4 moderate
+`npm run check` passed (format, lint, typecheck, 334 tests, build). `npm run e2e` passed: 17 tests,
+1 skip by design. Slice 6: 17 mutation checks, 16 caught (the survivor is covered by a second layer). Slice 7: 24 mutation checks, all caught. Slice 8: 18 mutation checks, all caught. `npm audit --omit=dev`: 0 vulnerabilities. Known baseline: 4 moderate
 dev-only advisories (AUD-001); local Node 22.12 is below ESLint's stated engine floor, but lint
 runs (AUD-002).
 
 ## Resource observations
 
 API RSS ~81 MB idle, ~170 MB after Argon2 login bursts (macOS, production build; measured in slice 3,
-not re-measured with the API's new send-only queue client). Web entry chunk 115 KB gzip; contacts pages load on demand at 2–3.5 KB gzip each (slice 6). Contact search speed on large lists is unmeasured (AUD-058). Slice 7, measured on the dev servers on this Mac (not the target host): 100,000-row import, upload 4.5 s + 20.7 s background, worker peak about 97 MB; export of 132,500 contacts 4.6–7.4 s, API peak about 108 MB. Worker ~22–29 MB RSS idle with 3 DB connections. See [`PERFORMANCE_STRATEGY.md`](PERFORMANCE_STRATEGY.md).
+not re-measured with the API's new send-only queue client). Web entry chunk 115 KB gzip; contacts pages load on demand at 2–3.5 KB gzip each (slice 6). Contact search speed on large lists is unmeasured (AUD-058). Slice 7, measured on the dev servers on this Mac (not the target host): 100,000-row import, upload 4.5 s + 20.7 s background, worker peak about 97 MB; export of 132,500 contacts 4.6–7.4 s, API peak about 108 MB. Slice 8: segment count + sample over 232,500 contacts 54–168 ms. Worker ~22–29 MB RSS idle with 3 DB connections. See [`PERFORMANCE_STRATEGY.md`](PERFORMANCE_STRATEGY.md).
 
 ## Architectural decisions
 
@@ -71,6 +72,7 @@ isolation · ADR-0004 server-side sessions.
 2026-12-17 slice 5: self-review + independent review. Approved with follow-ups.
 2026-12-17 slice 6: self-review + independent review. Approved with follow-ups.
 2026-12-18 slice 7: self-review + independent review. Approved with follow-ups.
+2026-12-18 slice 8: self-review + independent review. Approved with follow-ups.
 
 ## Local environment notes
 
@@ -81,7 +83,7 @@ isolation · ADR-0004 server-side sessions.
 
 ## Next specific tasks
 
-1. Owner decisions: approve committing and pushing slices 6 and 7; decide AUD-004 (defer sign-in on registration until the email is verified, or keep the current behaviour).
+1. Owner decisions: approve committing and pushing slice 8; decide AUD-004 (defer sign-in on registration until the email is verified, or keep the current behaviour).
 2. Confirm CI passes on GitHub.
-3. Slice 8: segments (filter DSL → SQL), reusing `contacts/filters.ts`.
+3. Slice 9: email document model + MJML renderer package. Campaigns (slice 12) must freeze segment recipients at send time.
 4. Deployment phase: Nginx `client_max_body_size` ≥ `IMPORT_MAX_BYTES`; measure import/export on the target host.

@@ -19,6 +19,7 @@
 | `apps/api/src/jobs`, `worker.ts`, `drizzle/0003_job_queue.sql`                                                                                                                                                 | Yes                                  | Self-review (slice 4); pg-boss DDL behaviour checked in its source                                              |
 | Slice 5: `mail/`, `jobs/platform-email.ts`, `modules/auth/{tokens,account-routes}.ts`, `modules/invitations`, `modules/organisations/team-routes.ts`, `drizzle/0004`–`0005`, web account/invitation/team pages | Yes                                  | Self-review + **independent review agent** (read-only, `psql` grant/policy probes); mutation checks             |
 | Slice 6: `modules/contacts`, `lib/pagination.ts`, `drizzle/0006`–`0008`, shared contact schemas, web contacts pages                                                                                            | Yes                                  | Self-review + **independent review agent** (read-only; vitest probes, `psql EXPLAIN`); mutation checks          |
+| Slice 8: `modules/segments`, segment filters in `contact-routes.ts` / `export-routes.ts`, `drizzle/0010`, `shared/segments.ts`, web segments pages                                                             | Yes                                  | Self-review + **independent review agent** (read-only; vitest and `psql` probes); 18 mutation checks            |
 | Slice 7: `modules/imports`, `contacts/export-routes.ts`, `contacts/filters.ts`, `drizzle/0009`, `shared/imports.ts`, web import pages                                                                          | Yes                                  | Self-review + **independent review agent** (read-only; vitest and `psql` probes); 24 mutation checks; load runs |
 
 Severity scale: P0 critical · P1 high · P2 medium · P3 low · P4 informational (brief §3.3).
@@ -105,7 +106,22 @@ Severity scale: P0 critical · P1 high · P2 medium · P3 low · P4 informationa
 | AUD-075 | P4 | Code claimed `singletonKey` prevented duplicate import jobs; the standard pg-boss policy does not deduplicate | `jobs/queue.ts` | Fixed: claim removed; double start is blocked by the status check under the row lock (tested) |
 | AUD-076 | P4 | Export is a synchronous streamed download: not a point-in-time snapshot, and very large lists mean a long request | `modules/contacts/export-routes.ts` | Accepted for now; a background export with a download link is a later option |
 
-Counts (76 findings): P0 0 · P1 2 (fixed) · P2 12 (all fixed) · P3 32 (28 fixed, 1 mitigated, 1 accepted, 2 open) · P4 30 (15 fixed, 1 mitigated, 10 accepted, 4 open).
+| AUD-077 | P2 | A year-0000 date passed validation but PostgreSQL rejects it: a saved segment then returned 500 for everyone (and a misleading bad-cursor error in the contact list) | `shared/segments.ts` | Fixed: dates must be year 0001 or later |
+| AUD-078 | P3 | Text matching lower-cased the value in JavaScript and the column in PostgreSQL, which disagree for characters such as İ (also in the existing contact search) | `modules/segments/compile.ts`, `contacts/filters.ts` | Fixed: both sides lower-cased by PostgreSQL |
+| AUD-079 | P3 | Segment-filtered contact pages had no rate limit, and the 15 s segment timeout equalled the pool default (and could raise a lower one) | `contact-routes.ts`, `segments/service.ts` | Fixed: 60 per minute per user when a segment is applied; timeout is the smaller of 10 s and the current limit |
+| AUD-080 | P3 | Errors on audience and tag conditions were not linked to their select for screen readers | `SegmentBuilder.tsx` | Fixed: `aria-describedby` and `aria-invalid` on the selects |
+| AUD-081 | P4 | The cached-count update ran after the timeout wrapper, so a long lock wait surfaced as a 500 | `segments/routes.ts` | Fixed: update inside the wrapper (503) |
+| AUD-082 | P4 | An API client could send "not in audience" with a status, which was stored and silently ignored | `shared/segments.ts` | Fixed: rejected with an explanation |
+| AUD-083 | P4 | Segment errors lower-cased custom field labels | `segments/service.ts` | Fixed |
+| AUD-084 | P4 | Fractional day counts got a generic "Invalid input" message | `shared/segments.ts` | Fixed: same message as other day errors |
+| AUD-085 | P4 | Orphaned doc comment left after moving `tagsFor` | `contact-routes.ts` | Fixed |
+| AUD-086 | P4 | A deleted segment in the Contacts address showed as "No segment" while still applied, and could not be cleared from the select | `ContactsPage.tsx` | Fixed: shown as "Deleted segment" |
+| AUD-087 | P4 | Stored definitions were used without re-validation; a row from an older schema would cause 500s | `segments/service.ts`, `routes.ts` | Fixed: re-parsed on read; unreadable ones are a problem to fix |
+| AUD-088 | P4 | A tag or audience deleted between the reference check and the query would make a "does not have" or "not in" condition match everyone | `segments/service.ts` | Fixed: referenced rows locked `FOR SHARE` for the evaluation (by inspection; no deterministic test). Campaigns must still freeze recipients at send time |
+| AUD-089 | P3 | Condition rows overflowed their card on desktop and were cramped on mobile | `SegmentBuilder.tsx` | Fixed (found in screenshots) |
+| AUD-090 | P4 | The stale-count guard compared a millisecond JavaScript date with a microsecond timestamp, so counts were never cached | `segments/routes.ts` | Fixed (found by test): compares `updated_at::text` |
+
+Counts (90 findings): P0 0 · P1 2 (fixed) · P2 13 (all fixed) · P3 36 (32 fixed, 1 mitigated, 1 accepted, 2 open) · P4 39 (24 fixed, 1 mitigated, 10 accepted, 4 open).
 
 **AUD-004 note.** Registration signs the user in at once, so a duplicate email cannot get the same response without deferring sign-in until the address is verified. That is a product decision (it changes onboarding), so it is left to the owner. Password reset and invitations, added in slice 5, do not reveal whether an account exists to anyone without the emailed token.
 
@@ -156,6 +172,8 @@ Counts (76 findings): P0 0 · P1 2 (fixed) · P2 12 (all fixed) · P3 32 (28 fix
 | AUD-071          | `ImportDetailPage.test.tsx` (behaviour); invalidation change by inspection                                                                                             |
 | AUD-073          | `EXPLAIN ANALYZE` as `mailora_app`: 5,437 ms → 25 ms; end-to-end 5,000 rows 5.2 s → 0.7 s                                                                              |
 | AUD-074          | `npm run e2e` against a database missing migration 0009 now migrates it first                                                                                          |
+| AUD-077–087, 090 | `segments.test.ts` "review fixes (slice 8)" block, shared and web tests; **mutation-checked** (18 of 18 caught)                                                        |
+| AUD-088          | Inspection only: `FOR SHARE` on the lookups in `segments/service.ts`                                                                                                   |
 
 ## Hypotheses (not verified)
 

@@ -129,6 +129,12 @@ An imported row's `values` are emptied in the same transaction that records its 
 
 **Duplicates within a file.** Each batch checks its valid rows against `email_hash` (SHA-256 of the normalised address), which is recorded only on rows that imported. The first _valid_ occurrence of an address wins, and the comparison uses the same normalisation as the validator. The partial index `(import_id, email_hash)` keeps the lookup to one index probe per row. An earlier set-based SQL pre-pass picked the first occurrence even when it was invalid (AUD-062). Before that was found, it also planned as a nested loop: 5.4 s for 5,000 rows (AUD-073).
 
+### Segments (migration 0010)
+
+`segments`: `name` (unique per organisation, case-insensitive, 1–80 characters), `description`, `definition jsonb` (checked to be an object; its shape is enforced by the shared Zod schema), `created_by_user_id` (set null when the user is deleted), and `last_count` / `last_counted_at`, a display cache only. Forced RLS with all four policies; segments may be deleted. At most 100 per organisation, enforced under `lockForLimit`.
+
+Definitions are compiled to a WHERE clause on `contacts` at each use (ADR-0005). They reference audiences, tags and custom fields by id, without foreign keys, because the references live inside jsonb. Deleting a referenced row leaves the segment unusable until it is edited (400 `SEGMENT_INVALID`), never silently wider. The cached count is written only if `updated_at` still matches the definition that was counted. While a segment is evaluated, the audiences, tags and fields it names are locked `FOR SHARE`, so a concurrent delete cannot widen it mid-query.
+
 **Credential and token functions (migration 0005).** Both are `SECURITY DEFINER`, owned by `mailora_owner`, with `search_path = public, pg_temp`. EXECUTE is revoked from PUBLIC and granted to `mailora_app`.
 
 - `app_credentials_for_email(email)` returns one `(user_id, password_hash)` row for an exact email. It is used only by login.
@@ -166,7 +172,7 @@ handlers re-read data under `withTenant`.
 
 ## Planned entities
 
-Segments, campaigns,
+Campaigns,
 campaign_recipients, templates and versions, email documents, brand kits, reusable blocks,
 automations/nodes/executions, sending domains, provider configs, delivery events, analytics
 aggregates, API keys, integrations, billing, invitations, user tokens (verification/reset). Each

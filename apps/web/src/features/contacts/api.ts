@@ -26,6 +26,7 @@ export interface ContactFilters {
   search: string;
   audienceId: string;
   tagId: string;
+  segmentId: string;
   state: SubscriberState | '';
 }
 
@@ -39,6 +40,7 @@ export function useContacts(filters: ContactFilters) {
       if (filters.search) params.set('search', filters.search);
       if (filters.audienceId) params.set('audienceId', filters.audienceId);
       if (filters.tagId) params.set('tagId', filters.tagId);
+      if (filters.segmentId) params.set('segmentId', filters.segmentId);
       if (filters.state) params.set('state', filters.state);
       if (pageParam) params.set('cursor', pageParam);
       const qs = params.toString();
@@ -100,7 +102,10 @@ function useContactMutation<TInput, TResult = unknown>(fn: (input: TInput) => Pr
         predicate: (q) =>
           q.queryKey[0] === 'organisation' &&
           q.queryKey[1] === orgId &&
-          ['contacts', 'audiences', 'tags', 'custom-fields'].includes(String(q.queryKey[2])),
+          // Segments too: their problems and counts follow tags, fields and audiences.
+          ['contacts', 'audiences', 'tags', 'custom-fields', 'segments'].includes(
+            String(q.queryKey[2]),
+          ),
       }),
   });
 }

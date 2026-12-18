@@ -203,3 +203,39 @@ The self-review found AUD-059 and AUD-060 (both fixed) and three layout problems
 - AUD-068 before raising `IMPORT_MAX_ROWS`; AUD-076 if exports of very large lists become common.
 
 **Final status: Approved with follow-ups.**
+
+## 2026-12-18: Slice 8: segments
+
+- **Files/modules:**
+  - API: `modules/segments/{compile,service,routes}.ts`; segment filter on the contact list and export; `tagsFor` moved to `contacts/service.ts`; contact search case folding (`contacts/filters.ts`).
+  - Migration: `drizzle/0010_segments.sql` (forced RLS, four policies, checks).
+  - Shared: `segments.ts` (definition schema, operators, `segmentProblems`), `api-types.ts`, `segmentId` in the contact list query.
+  - Web: Segments list, segment editor with builder and live preview, Segment filter on Contacts, navigation entry; `TextField` `hideLabel`.
+  - Docs: ADR-0005.
+- **Intended behaviour:** brief §4 "create subscriber segments". Saved filters over contacts, re-evaluated at each use; never silently widened when something they name is deleted.
+- **Reviewer type:** (1) author self-review, including screenshot inspection and timing on the dev database; (2) **independent review** by a separate read-only review agent (ran the suites; probed with throwaway tests and `psql`).
+
+### Checks executed (final state)
+
+| Command                                   | Result                                                                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                           | Pass: shared 43, api 219, web 72 (334 tests); build ok; entry chunk 115.1 KB gzip; segment editor 6.5 KB gzip |
+| `npm run e2e` (desktop + Pixel 7)         | Pass: 17 passed, 1 skipped by design (new: build → save → filter contacts → count)                            |
+| `npm run e2e:screenshots`                 | Pass; three new screenshots under `docs/screenshots/segments/`                                                |
+| `npm audit --omit=dev --audit-level=high` | 0 vulnerabilities                                                                                             |
+| Mutation checks (18)                      | All caught                                                                                                    |
+| Migration 0010                            | Applied to dev; test and E2E databases migrate themselves; RLS forced, verified with `psql`                   |
+| Timing (dev servers, this Mac)            | Count + 10-contact sample over 232,500 contacts: 54–168 ms                                                    |
+
+### Findings
+
+- **Independent review:** no P0 or P1. One P2: year-0000 dates caused 500s (AUD-077). Four P3s: case folding (AUD-078), an unlimited segment-filtered list and an ineffective timeout (AUD-079), select errors not linked for screen readers (AUD-080). Eight P4s (AUD-081 to AUD-088). All are fixed, with tests except AUD-088 (a lock added; checked by inspection).
+- **Self-review:** condition-row layout problems in the screenshots (AUD-089) and a stale-count guard that never matched (AUD-090), both fixed.
+
+### Follow-ups
+
+- Campaigns (slice 12) must evaluate a segment once at send time and freeze the recipient list.
+- Measure tag, audience and custom-field conditions on the target host; substring conditions scan the organisation's rows (AUD-047).
+- No test drives the 503 path through a route; the timeout mapping and the effective limit are tested directly.
+
+**Final status: Approved with follow-ups.**

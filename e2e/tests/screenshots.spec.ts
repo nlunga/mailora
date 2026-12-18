@@ -175,6 +175,43 @@ test('capture documentation screenshots', async ({ page, browser }) => {
   await page.getByRole('link', { name: /conference-leads\.csv/ }).waitFor();
   await page.screenshot({ path: `${OUT}/contacts/imports-desktop.png`, fullPage: true });
 
+  const segment = await post('/api/segments', {
+    name: 'Engaged VIPs',
+    description: 'VIP subscribers, or anyone added this month',
+    definition: {
+      match: 'any',
+      groups: [
+        {
+          match: 'all',
+          conditions: [
+            { kind: 'tag', op: 'has', tagId: vip },
+            { kind: 'audience', op: 'in', audienceId: newsletter, state: 'subscribed' },
+          ],
+        },
+        { match: 'all', conditions: [{ kind: 'created', op: 'in_last_days', value: 30 }] },
+      ],
+    },
+  });
+  await post('/api/segments', {
+    name: 'Not yet confirmed',
+    definition: {
+      match: 'all',
+      groups: [
+        {
+          match: 'all',
+          conditions: [{ kind: 'audience', op: 'in', audienceId: newsletter, state: 'pending' }],
+        },
+      ],
+    },
+  });
+  await page.goto(`/app/segments/${segment}`);
+  await page.getByText('contacts match').waitFor();
+  await page.screenshot({ path: `${OUT}/segments/segment-editor-desktop.png`, fullPage: true });
+  await page.goto('/app/segments');
+  await page.getByRole('button', { name: 'Count contacts in Engaged VIPs' }).click();
+  await page.getByText(/just now/).waitFor();
+  await page.screenshot({ path: `${OUT}/segments/segments-desktop.png`, fullPage: true });
+
   await page.setViewportSize({ width: 390, height: 844 });
   const mobileUpload = await page.request.post('/api/imports?fileName=more-leads.csv', {
     data: Buffer.from(csv),
@@ -190,6 +227,9 @@ test('capture documentation screenshots', async ({ page, browser }) => {
   await page.goto(`/app/contacts/${featured}`);
   await page.getByRole('heading', { name: 'Ada Lovelace' }).waitFor();
   await page.screenshot({ path: `${OUT}/contacts/contact-detail-mobile.png`, fullPage: true });
+  await page.goto(`/app/segments/${segment}`);
+  await page.getByText('contacts match').waitFor();
+  await page.screenshot({ path: `${OUT}/segments/segment-editor-mobile.png`, fullPage: true });
 
   await page.goto('/app');
   await page.getByRole('heading', { name: 'Welcome, Ada' }).waitFor();

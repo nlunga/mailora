@@ -13,6 +13,7 @@ import { TextField } from '../../components/ui/TextField';
 import { useDebounced } from '../../lib/use-debounced';
 import { useCan } from '../auth/session';
 import { useAudiences, useContacts, useTags, type ContactFilters } from './api';
+import { useSegments } from '../segments/api';
 import { BulkActionBar } from './BulkActionBar';
 import { StateBadge, contactName } from './StateBadge';
 
@@ -49,6 +50,7 @@ export default function ContactsPage() {
     search,
     audienceId: params.get('audienceId') ?? '',
     tagId: params.get('tagId') ?? '',
+    segmentId: params.get('segmentId') ?? '',
     state: (params.get('state') ?? '') as SubscriberState | '',
   };
   const setFilter = (key: keyof ContactFilters, value: string) => {
@@ -61,6 +63,7 @@ export default function ContactsPage() {
 
   const audiences = useAudiences();
   const tags = useTags();
+  const segments = useSegments();
   const contacts = useContacts(filters);
   const items = useMemo(() => contacts.data?.pages.flatMap((p) => p.items) ?? [], [contacts.data]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -76,7 +79,9 @@ export default function ContactsPage() {
     });
   };
   const audienceName = audiences.data?.find((a) => a.id === filters.audienceId)?.name;
-  const filtered = Boolean(filters.search || filters.audienceId || filters.tagId || filters.state);
+  const filtered = Boolean(
+    filters.search || filters.audienceId || filters.tagId || filters.segmentId || filters.state,
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -110,7 +115,7 @@ export default function ContactsPage() {
         }
       />
 
-      <div role="search" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div role="search" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <TextField
           label="Search"
           type="search"
@@ -146,6 +151,22 @@ export default function ContactsPage() {
           options={[
             { value: '', label: 'Any tag' },
             ...(tags.data ?? []).map((t) => ({ value: t.id, label: t.name })),
+          ]}
+        />
+        <SelectField
+          label="Segment"
+          value={filters.segmentId}
+          onChange={(e) => setFilter('segmentId', e.target.value)}
+          options={[
+            { value: '', label: 'No segment' },
+            // A segment named in the address but since deleted stays visible,
+            // so the filter (and its error) can be seen and cleared.
+            ...(filters.segmentId &&
+            segments.data &&
+            !segments.data.some((g) => g.id === filters.segmentId)
+              ? [{ value: filters.segmentId, label: 'Deleted segment' }]
+              : []),
+            ...(segments.data ?? []).map((g) => ({ value: g.id, label: g.name })),
           ]}
         />
       </div>

@@ -44,6 +44,12 @@ import {
 } from '../../lib/pagination.js';
 import { contactFilterConditions } from './filters.js';
 import {
+  savedDefinition,
+  segmentTimeoutError,
+  segmentWhere,
+  setSegmentTimeout,
+} from '../segments/service.js';
+import {
   addressOnSuppressionList,
   consentRequired,
   isOnSuppressionList,
@@ -53,6 +59,7 @@ import {
   recordContactEvents,
   requireOwned,
   resubscribeRefused,
+  tagsFor,
   type EventContext,
 } from './service.js';
 
@@ -79,27 +86,6 @@ async function lockContact(tx: Transaction, organisationId: string, id: string) 
     .for('update');
   if (!row) throw contactNotFound();
   return row;
-}
-
-/** Tags for a page of contacts, in one query. */
-async function tagsFor(tx: Transaction, organisationId: string, ids: string[]) {
-  const map = new Map<string, Array<{ id: string; name: string }>>();
-  if (ids.length === 0) return map;
-  const rows = await tx
-    .select({ contactId: contactTags.contactId, id: tags.id, name: tags.name })
-    .from(contactTags)
-    .innerJoin(
-      tags,
-      and(eq(tags.organisationId, contactTags.organisationId), eq(tags.id, contactTags.tagId)),
-    )
-    .where(and(eq(contactTags.organisationId, organisationId), inArray(contactTags.contactId, ids)))
-    .orderBy(sql`lower(${tags.name})`);
-  for (const r of rows) {
-    const list = map.get(r.contactId) ?? [];
-    list.push({ id: r.id, name: r.name });
-    map.set(r.contactId, list);
-  }
-  return map;
 }
 
 /**
@@ -178,87 +164,107 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
 
   // ---- List -----------------------------------------------------------------
 
-  app.get('/api/contacts', async (request) => {
-    const auth = await requireAuth(request);
-    const query = parseInput(contactListQuerySchema, request.query);
-    const page = await inActiveOrganisation(
-      app.db,
-      auth,
-      'contacts:read',
-      async ({ tx, organisationId }): Promise<Page<ContactSummary>> => {
-        if (query.audienceId)
-          await requireOwned(tx, organisationId, 'audience', [query.audienceId], 'audienceId');
-        const where = contactFilterConditions(organisationId, query);
-        if (query.cursor) {
-          const { key, id } = decodeCursor(query.cursor, TIMESTAMPTZ_TEXT);
-          where.push(
-            sql`(${contacts.createdAt}, ${contacts.id}) < (${key}::timestamptz, ${id}::uuid)`,
-          );
-        }
-
-        const rows = await tx
-          .select({
-            id: contacts.id,
-            email: contacts.email,
-            firstName: contacts.firstName,
-            lastName: contacts.lastName,
-            emailStatus: contacts.emailStatus,
-            createdAt: contacts.createdAt,
-            sortKey: sql<string>`${contacts.createdAt}::text`,
-          })
-          .from(contacts)
-          .where(and(...where))
-          .orderBy(desc(contacts.createdAt), desc(contacts.id))
-          .limit(query.limit + 1)
-          .catch((err: unknown) => {
-            // A well-formed but impossible date (e.g. 31 February) in a tampered cursor.
-            const code = findPgError(err)?.code;
-            if (code === '22007' || code === '22008') throw invalidCursor();
-            throw err;
-          });
-
-        const pageRows = rows.slice(0, query.limit);
-        const ids = pageRows.map((r) => r.id);
-        const tagMap = await tagsFor(tx, organisationId, ids);
-        const statusMap = new Map<string, SubscriptionStatus>();
-        if (query.audienceId && ids.length > 0) {
-          const memberships = await tx
-            .select({
-              contactId: audienceMemberships.contactId,
-              status: audienceMemberships.status,
-            })
-            .from(audienceMemberships)
-            .where(
-              and(
-                eq(audienceMemberships.organisationId, organisationId),
-                eq(audienceMemberships.audienceId, query.audienceId),
-                inArray(audienceMemberships.contactId, ids),
-              ),
-            );
-          for (const m of memberships) statusMap.set(m.contactId, m.status);
-        }
-        const last = pageRows[pageRows.length - 1];
-        return {
-          items: pageRows.map((r) => {
-            const membership = statusMap.get(r.id);
-            return {
-              id: r.id,
-              email: r.email,
-              firstName: r.firstName,
-              lastName: r.lastName,
-              emailStatus: r.emailStatus,
-              createdAt: r.createdAt.toISOString(),
-              tags: tagMap.get(r.id) ?? [],
-              ...(membership ? { audienceState: effectiveState(r.emailStatus, membership) } : {}),
-            };
-          }),
-          nextCursor:
-            rows.length > query.limit && last ? encodeCursor(last.sortKey, last.id) : null,
-        };
+  app.get(
+    '/api/contacts',
+    {
+      config: {
+        rateLimit: {
+          // Segment filters evaluate a query over every contact: limit those
+          // pages like the segment preview; plain list pages are unlimited.
+          max: 60,
+          timeWindow: '1 minute',
+          keyGenerator: userRateLimitKey,
+          allowList: (request) => !(request.query as { segmentId?: unknown }).segmentId,
+        },
       },
-    );
-    return page;
-  });
+    },
+    async (request) => {
+      const auth = await requireAuth(request);
+      const query = parseInput(contactListQuerySchema, request.query);
+      const page = await inActiveOrganisation(
+        app.db,
+        auth,
+        'contacts:read',
+        async ({ tx, organisationId }): Promise<Page<ContactSummary>> => {
+          if (query.audienceId)
+            await requireOwned(tx, organisationId, 'audience', [query.audienceId], 'audienceId');
+          const where = contactFilterConditions(organisationId, query);
+          if (query.segmentId) {
+            const definition = await savedDefinition(tx, organisationId, query.segmentId);
+            where.push(await segmentWhere(tx, organisationId, definition));
+            await setSegmentTimeout(tx);
+          }
+          if (query.cursor) {
+            const { key, id } = decodeCursor(query.cursor, TIMESTAMPTZ_TEXT);
+            where.push(
+              sql`(${contacts.createdAt}, ${contacts.id}) < (${key}::timestamptz, ${id}::uuid)`,
+            );
+          }
+
+          const rows = await tx
+            .select({
+              id: contacts.id,
+              email: contacts.email,
+              firstName: contacts.firstName,
+              lastName: contacts.lastName,
+              emailStatus: contacts.emailStatus,
+              createdAt: contacts.createdAt,
+              sortKey: sql<string>`${contacts.createdAt}::text`,
+            })
+            .from(contacts)
+            .where(and(...where))
+            .orderBy(desc(contacts.createdAt), desc(contacts.id))
+            .limit(query.limit + 1)
+            .catch((err: unknown) => {
+              // A well-formed but impossible date (e.g. 31 February) in a tampered cursor.
+              const code = findPgError(err)?.code;
+              if (code === '22007' || code === '22008') throw invalidCursor();
+              throw segmentTimeoutError(err) ?? err;
+            });
+
+          const pageRows = rows.slice(0, query.limit);
+          const ids = pageRows.map((r) => r.id);
+          const tagMap = await tagsFor(tx, organisationId, ids);
+          const statusMap = new Map<string, SubscriptionStatus>();
+          if (query.audienceId && ids.length > 0) {
+            const memberships = await tx
+              .select({
+                contactId: audienceMemberships.contactId,
+                status: audienceMemberships.status,
+              })
+              .from(audienceMemberships)
+              .where(
+                and(
+                  eq(audienceMemberships.organisationId, organisationId),
+                  eq(audienceMemberships.audienceId, query.audienceId),
+                  inArray(audienceMemberships.contactId, ids),
+                ),
+              );
+            for (const m of memberships) statusMap.set(m.contactId, m.status);
+          }
+          const last = pageRows[pageRows.length - 1];
+          return {
+            items: pageRows.map((r) => {
+              const membership = statusMap.get(r.id);
+              return {
+                id: r.id,
+                email: r.email,
+                firstName: r.firstName,
+                lastName: r.lastName,
+                emailStatus: r.emailStatus,
+                createdAt: r.createdAt.toISOString(),
+                tags: tagMap.get(r.id) ?? [],
+                ...(membership ? { audienceState: effectiveState(r.emailStatus, membership) } : {}),
+              };
+            }),
+            nextCursor:
+              rows.length > query.limit && last ? encodeCursor(last.sortKey, last.id) : null,
+          };
+        },
+      );
+      return page;
+    },
+  );
 
   // ---- Detail ---------------------------------------------------------------
 

@@ -84,6 +84,15 @@ export const router = createBrowserRouter([
             element: page(() => import('./features/contacts/ContactDetailPage')),
           },
           { path: 'audiences', element: page(() => import('./features/contacts/AudiencesPage')) },
+          { path: 'segments', element: page(() => import('./features/segments/SegmentsPage')) },
+          {
+            path: 'segments/new',
+            element: page(() => import('./features/segments/SegmentEditorPage')),
+          },
+          {
+            path: 'segments/:id',
+            element: page(() => import('./features/segments/SegmentEditorPage')),
+          },
           {
             path: 'settings/team',
             element: page(() => import('./features/organisations/TeamPage')),

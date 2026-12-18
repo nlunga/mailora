@@ -15,9 +15,10 @@ export type ContactFilters = Pick<ContactListQuery, 'search' | 'audienceId' | 't
 export function contactFilterConditions(organisationId: string, query: ContactFilters): SQL[] {
   const where: SQL[] = [eq(contacts.organisationId, organisationId)];
   if (query.search) {
-    const term = `%${escapeLike(query.search.toLowerCase())}%`;
-    where.push(sql`(${contacts.email} ilike ${term}
-      or lower(coalesce(${contacts.firstName}, '') || ' ' || coalesce(${contacts.lastName}, '')) like ${term})`);
+    // Lower-cased by PostgreSQL on both sides, so case folds consistently (AUD-078).
+    const term = `%${escapeLike(query.search)}%`;
+    where.push(sql`(${contacts.email} like lower(${term})
+      or lower(coalesce(${contacts.firstName}, '') || ' ' || coalesce(${contacts.lastName}, '')) like lower(${term}))`);
   }
   if (query.tagId) {
     where.push(sql`exists (select 1 from contact_tags ct

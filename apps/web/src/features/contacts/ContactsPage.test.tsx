@@ -8,6 +8,8 @@ import {
   audiencesBody,
   contactSummary,
   meAs,
+  SEGMENT_ID,
+  segmentsBody,
   tagsBody,
 } from './fixtures.test-helpers';
 
@@ -17,6 +19,7 @@ function open(role: OrganisationRole, extra: Parameters<typeof routeFetch>[0] = 
   const fetch = routeFetch({
     'GET /api/audiences': () => ({ status: 200, body: audiencesBody }),
     'GET /api/tags': () => ({ status: 200, body: tagsBody }),
+    'GET /api/segments': () => ({ status: 200, body: segmentsBody }),
     'GET /api/contacts': () => ({
       status: 200,
       body: { items: [contactSummary(1), contactSummary(2)], nextCursor: 'CURSOR1' },
@@ -165,5 +168,44 @@ describe('ContactsPage', () => {
     await screen.findByText('Person1');
     fireEvent.change(screen.getByLabelText('Search'), { target: { value: ' ada ' } });
     await waitFor(() => expect(fetch.router.state.location.search).toBe('?search=ada'));
+  });
+
+  it('filters by segment and exports the same segment', async () => {
+    const fetch = open('owner', {
+      [`GET /api/contacts?segmentId=${SEGMENT_ID}`]: () => ({
+        status: 200,
+        body: { items: [contactSummary(2)], nextCursor: null },
+      }),
+    });
+    await screen.findByText('person1@example.com');
+    const select = screen.getByLabelText('Segment');
+    await within(select).findByRole('option', { name: 'Big accounts' });
+    fireEvent.change(select, { target: { value: SEGMENT_ID } });
+    expect(await screen.findByText('person2@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('person1@example.com')).not.toBeInTheDocument();
+    expect(fetch.router.state.location.search).toBe(`?segmentId=${SEGMENT_ID}`);
+    expect(screen.getByRole('link', { name: 'Export' })).toHaveAttribute(
+      'href',
+      `/api/contacts/export.csv?segmentId=${SEGMENT_ID}`,
+    );
+  });
+
+  it('shows a deleted segment named in the address so it can be cleared', async () => {
+    const gone = '66666666-6666-4666-8666-666666666666';
+    const fetch = open('owner', {
+      [`GET /api/contacts?segmentId=${gone}`]: () => ({
+        status: 400,
+        body: {
+          error: { code: 'VALIDATION_FAILED', message: 'Choose a segment in this organisation.' },
+        },
+      }),
+    });
+    await fetch.router.navigate(`/contacts?segmentId=${gone}`);
+    expect(await screen.findByText('Choose a segment in this organisation.')).toBeInTheDocument();
+    const select = screen.getByLabelText('Segment');
+    await within(select).findByRole('option', { name: 'Deleted segment' });
+    expect(select).toHaveValue(gone);
+    fireEvent.change(select, { target: { value: '' } });
+    expect(await screen.findByText('person1@example.com')).toBeInTheDocument();
   });
 });

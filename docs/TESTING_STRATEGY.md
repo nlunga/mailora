@@ -59,6 +59,19 @@ Visual regression baselines once the design stabilises; load tests for imports a
 - 24 mutation checks, all caught (2026-12-18).
 - `e2e/tests/imports.spec.ts` uploads, maps, imports through the real worker, downloads the problem report and exports, on desktop and mobile. The E2E setup runs migrations first.
 
+## Segments (slice 8)
+
+- `apps/api/test/segments.test.ts`:
+  - Every condition kind and operator against a seeded organisation, including literal `_` and `%`, case-insensitive text, blanks with "not" operators, effective audience state, and date boundaries.
+  - Group combinations and malformed definitions; type mismatches return `SEGMENT_INVALID`.
+  - CRUD with audit entries and stale-count reset; the contact list and export filtered by segment.
+  - Deleted tags, fields and audiences block every use; the per-organisation cap; isolation between organisations; read-only and campaign-manager permissions; mapping of the statement timeout.
+- `packages/shared/src/segments.test.ts` covers the schema, limits, dates and `segmentProblems`.
+- Web tests: draft round trip and error mapping, the editor (live preview, save, incomplete conditions, deleted references, read-only), the list page, and the Contacts segment filter.
+- `e2e/tests/segments.spec.ts` builds, saves and applies a segment on desktop and mobile.
+- Review-fix block: year-0000 dates, Unicode case folding, remaining operators, unreadable stored definitions, the segment-list rate limit, and the effective statement timeout.
+- 18 mutation checks, all caught (2026-12-18).
+
 ## Email in tests (slice 5)
 
 - **API integration tests:**

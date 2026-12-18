@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  check,
   foreignKey,
   index,
   inet,
@@ -15,7 +16,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { ImportOptions } from '@mailora/shared';
+import type { ImportOptions, SegmentDefinition } from '@mailora/shared';
 import {
   CONSENT_SOURCES,
   CONTACT_EMAIL_STATUSES,
@@ -486,5 +487,35 @@ export const contactImportRows = pgTable(
       columns: [t.organisationId, t.importId],
       foreignColumns: [contactImports.organisationId, contactImports.id],
     }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * Saved contact filters (slice 8). The definition is evaluated as SQL every
+ * time the segment is used; the last count is cached only for display.
+ */
+export const segments = pgTable(
+  'segments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description'),
+    definition: jsonb('definition').$type<SegmentDefinition>().notNull(),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    lastCount: integer('last_count'),
+    lastCountedAt: timestamp('last_counted_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('segments_org_id_key').on(t.organisationId, t.id),
+    uniqueIndex('segments_org_name_key').on(t.organisationId, sql`lower(${t.name})`),
+    check('segments_name_length', sql`char_length(${t.name}) between 1 and 80`),
+    check('segments_definition_object', sql`jsonb_typeof(${t.definition}) = 'object'`),
+    check('segments_last_count_nonnegative', sql`${t.lastCount} is null or ${t.lastCount} >= 0`),
   ],
 );

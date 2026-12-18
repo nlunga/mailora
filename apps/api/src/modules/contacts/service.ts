@@ -6,6 +6,7 @@ import {
   audienceMemberships,
   audiences,
   contactEvents,
+  contactTags,
   contacts,
   customFields,
   suppressedAddresses,
@@ -252,4 +253,25 @@ export async function lockForLimit(tx: Transaction, organisationId: string, kind
   await tx.execute(
     sql`select pg_advisory_xact_lock(hashtext(${`limit:${kind}:${organisationId}`}))`,
   );
+}
+
+/** Tags of each contact, sorted by name. */
+export async function tagsFor(tx: Transaction, organisationId: string, ids: string[]) {
+  const map = new Map<string, Array<{ id: string; name: string }>>();
+  if (ids.length === 0) return map;
+  const rows = await tx
+    .select({ contactId: contactTags.contactId, id: tags.id, name: tags.name })
+    .from(contactTags)
+    .innerJoin(
+      tags,
+      and(eq(tags.organisationId, contactTags.organisationId), eq(tags.id, contactTags.tagId)),
+    )
+    .where(and(eq(contactTags.organisationId, organisationId), inArray(contactTags.contactId, ids)))
+    .orderBy(sql`lower(${tags.name})`);
+  for (const r of rows) {
+    const list = map.get(r.contactId) ?? [];
+    list.push({ id: r.id, name: r.name });
+    map.set(r.contactId, list);
+  }
+  return map;
 }

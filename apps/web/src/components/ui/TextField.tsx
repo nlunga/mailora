@@ -3,13 +3,15 @@ import { cn } from '../../lib/cn';
 
 export interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   label: string;
+  /** Visually hide the label (it stays available to assistive technology). */
+  hideLabel?: boolean;
   hint?: ReactNode;
   error?: string;
 }
 
 /** Labelled input with hint and error text wired up for assistive technology. */
 export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function TextField(
-  { label, hint, error, id, className, ...rest },
+  { label, hideLabel, hint, error, id, className, ...rest },
   ref,
 ) {
   const generatedId = useId();
@@ -19,7 +21,10 @@ export const TextField = forwardRef<HTMLInputElement, TextFieldProps>(function T
 
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
-      <label htmlFor={inputId} className="text-sm font-medium text-ink-800">
+      <label
+        htmlFor={inputId}
+        className={cn('text-sm font-medium text-ink-800', hideLabel && 'sr-only')}
+      >
         {label}
       </label>
       <input

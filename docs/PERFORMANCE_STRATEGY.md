@@ -44,6 +44,18 @@ consistent with streaming. A heap profile on the target host is still to do. The
 measurement (48 s for 20,000 rows) exposed a quadratic plan in the duplicate pre-pass, fixed as
 described in `DATABASE_DESIGN.md` (AUD-073).
 
+### Segments (slice 8, 2026-12-18)
+
+Measured on the dev servers on this Mac, not the target host. Organisation of 232,500 contacts, warm cache, `POST /api/segments/preview` (count plus a 10-contact sample):
+
+| Definition                                                            | Time      |
+| --------------------------------------------------------------------- | --------- |
+| Email contains a substring (100,000 matches)                          | 55–168 ms |
+| First name starts with + added in the last 30 days                    | 54–65 ms  |
+| Two groups: email ends with, or (suppressed or no last name) — 17,500 | 75–77 ms  |
+
+Substring conditions scan the organisation's rows (no trigram index under forced RLS, AUD-047), so cost grows linearly with list size. The 10 s statement timeout bounds the worst case. Tag, audience and custom-field conditions at this scale are still to measure on the target host.
+
 ## Budgets
 
 | Resource       | Budget (2 GB host)                                                                           |

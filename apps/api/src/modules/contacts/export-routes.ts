@@ -15,11 +15,18 @@ import { clientMeta, requireAuth, userRateLimitKey } from '../../lib/http.js';
 import { inActiveOrganisation } from '../../lib/organisation-scope.js';
 import { contactFilterConditions } from './filters.js';
 import { requireOwned } from './service.js';
+import {
+  savedDefinition,
+  segmentTimeoutError,
+  segmentWhere,
+  setSegmentTimeout,
+} from '../segments/service.js';
 
 const exportQuerySchema = contactListQuerySchema.pick({
   search: true,
   audienceId: true,
   tagId: true,
+  segmentId: true,
   state: true,
 });
 
@@ -62,6 +69,7 @@ export async function exportRoutes(app: FastifyInstance): Promise<void> {
               metadata: {
                 audienceId: query.audienceId ?? null,
                 tagId: query.tagId ?? null,
+                segmentId: query.segmentId ?? null,
                 state: query.state ?? null,
                 searched: Boolean(query.search),
               },
@@ -69,6 +77,13 @@ export async function exportRoutes(app: FastifyInstance): Promise<void> {
             });
           }
           const where = contactFilterConditions(organisationId, query);
+          if (query.segmentId) {
+            // Re-evaluated per page: refuses to continue if the segment now
+            // names something deleted, rather than widening mid-file.
+            const definition = await savedDefinition(tx, organisationId, query.segmentId);
+            where.push(await segmentWhere(tx, organisationId, definition));
+            await setSegmentTimeout(tx);
+          }
           if (cursor) {
             where.push(
               sql`(${contacts.createdAt}, ${contacts.id}) < (${cursor.createdAt}::timestamptz, ${cursor.id}::uuid)`,
@@ -88,7 +103,10 @@ export async function exportRoutes(app: FastifyInstance): Promise<void> {
             .from(contacts)
             .where(and(...where))
             .orderBy(desc(contacts.createdAt), desc(contacts.id))
-            .limit(EXPORT_PAGE_SIZE);
+            .limit(EXPORT_PAGE_SIZE)
+            .catch((err: unknown) => {
+              throw segmentTimeoutError(err) ?? err;
+            });
           const ids = rows.map((r) => r.id);
           const tagNames = new Map<string, string[]>();
           const statuses = new Map<string, SubscriptionStatus>();

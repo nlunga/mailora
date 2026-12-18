@@ -635,6 +635,7 @@ describe('export', () => {
     expect(audit.rows[2].metadata).toEqual({
       audienceId: null,
       tagId: vip,
+      segmentId: null,
       state: null,
       searched: true,
     });

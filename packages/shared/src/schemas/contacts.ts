@@ -147,6 +147,8 @@ export const contactListQuerySchema = z.object({
     .optional(),
   audienceId: z.uuid().optional(),
   tagId: z.uuid().optional(),
+  /** Contacts in a saved segment, combined with the other filters. */
+  segmentId: z.uuid().optional(),
   state: z.enum(SUBSCRIBER_STATES).optional(),
   cursor: z.string().max(300).optional(),
   limit: z.coerce

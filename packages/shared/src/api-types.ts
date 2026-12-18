@@ -8,6 +8,7 @@ import type {
   SubscriptionStatus,
 } from './contacts.js';
 import type { ImportStatus, ImportTarget } from './imports.js';
+import type { SegmentDefinition, SegmentProblem } from './segments.js';
 
 /** Response contracts shared by the API and the web client. */
 
@@ -185,4 +186,29 @@ export interface ImportLimits {
   maxBytes: number;
   maxRows: number;
   maxColumns: number;
+}
+
+export interface SegmentSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  conditionCount: number;
+  /** Conditions naming deleted audiences, tags or fields; such a segment cannot be used. */
+  problemCount: number;
+  /** Size when last counted (counts are not live). */
+  lastCount: number | null;
+  lastCountedAt: string | null;
+  updatedAt: string;
+}
+
+export interface SegmentDetail extends SegmentSummary {
+  definition: SegmentDefinition;
+  problems: SegmentProblem[];
+  createdAt: string;
+}
+
+export interface SegmentPreview {
+  count: number;
+  /** The newest matching contacts, up to SEGMENT_LIMITS.sampleSize. */
+  sample: ContactSummary[];
 }

@@ -32,6 +32,22 @@ export const audiencesBody = {
 };
 export const tagsBody = { tags: [{ id: TAG_ID, name: 'VIP', contactCount: 1 }] };
 
+export const SEGMENT_ID = '44444444-4444-4444-8444-444444444444';
+export const segmentsBody = {
+  segments: [
+    {
+      id: SEGMENT_ID,
+      name: 'Big accounts',
+      description: 'More than 50 seats',
+      conditionCount: 1,
+      problemCount: 0,
+      lastCount: 12,
+      lastCountedAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    },
+  ],
+};
+
 export function contactSummary(n: number) {
   return {
     id: `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,

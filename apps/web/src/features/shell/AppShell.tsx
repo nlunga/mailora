@@ -62,6 +62,20 @@ const NAV: NavItem[] = [
     ),
   },
   {
+    to: '/app/segments',
+    label: 'Segments',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path
+          d="M3.5 4.5h13l-5 6v4.5l-3 1.5v-6l-5-6Z"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+      </svg>
+    ),
+  },
+  {
     to: '/app/settings/team',
     label: 'Team',
     icon: (
