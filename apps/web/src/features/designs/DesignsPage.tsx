@@ -36,9 +36,17 @@ export default function DesignsPage() {
         description="Design emails with the drag-and-drop builder. Campaigns will send them."
         actions={
           canWrite && (
-            <Button onClick={newDesign} loading={create.isPending}>
-              New email design
-            </Button>
+            <>
+              <Link
+                to="/app/templates"
+                className="inline-flex h-10 items-center rounded-md border border-ink-200 bg-white px-4 text-sm font-medium text-ink-800 shadow-xs hover:bg-ink-50"
+              >
+                Start from a template
+              </Link>
+              <Button onClick={newDesign} loading={create.isPending}>
+                New email design
+              </Button>
+            </>
           )
         }
       />
@@ -54,7 +62,7 @@ export default function DesignsPage() {
           <h2 className="text-base font-semibold text-ink-900">No email designs yet</h2>
           <p className="mt-1 text-sm text-ink-500">
             {canWrite
-              ? 'Start from a simple layout with a heading, text, a button and a footer, then make it your own.'
+              ? 'Start from a template, or from a simple layout with a heading, text, a button and a footer.'
               : 'Email designs created by your team will appear here.'}
           </p>
         </Card>

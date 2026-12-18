@@ -56,6 +56,7 @@ export const EMAIL_FONTS = {
 } as const;
 export type EmailFont = keyof typeof EMAIL_FONTS;
 const fontKeys = Object.keys(EMAIL_FONTS) as [EmailFont, ...EmailFont[]];
+export const fontSchema = z.enum(fontKeys);
 
 /** Social networks with icons built into the renderer. */
 export const SOCIAL_NETWORKS = [
@@ -115,6 +116,10 @@ const imageSrc = z
     (v) => v === '' || (isSafeHref(v) && /^https?:\/\//i.test(v)),
     'Use an image address starting with https://',
   );
+
+/** Shared with brand kits and saved sections, so their values meet the same rules. */
+export const plainTextSchema = plain;
+export const imageSrcSchema = imageSrc;
 
 export const boxSchema = z.object({
   top: int(0, 120),
@@ -186,6 +191,8 @@ export const imageBlockSchema = z.object({
   width: int(16, 800).optional(),
   align: align.default('center'),
   borderRadius: int(0, 100).default(0),
+  /** The brand logo: applying a brand kit replaces its image. */
+  brandLogo: z.boolean().optional(),
 });
 
 export const buttonBlockSchema = z.object({
@@ -301,6 +308,12 @@ export const rowSchema = z
     /** Columns stack vertically on narrow screens (the usual behaviour). */
     stackOnMobile: z.boolean().default(true),
     visibility: z.enum(['all', 'desktop', 'mobile']).default('all'),
+    /**
+     * The saved section (and version) this row was copied from. The row is a
+     * copy: changing the saved section never changes it unless someone
+     * updates it here.
+     */
+    savedSection: z.object({ id: z.uuid(), version: int(1, 1_000_000) }).optional(),
   })
   .superRefine((row, ctx) => {
     const widths = row.columns.map((c) => c.width);
@@ -335,6 +348,8 @@ export const emailSettingsSchema = z.object({
   linkColor: colourSchema.default('#3b5bdb'),
   /** Hidden preview text shown after the subject in most inboxes. */
   preheader: plain(200).default(''),
+  /** The brand kit last applied, used for brand consistency checks. */
+  brandKitId: z.uuid().optional(),
 });
 export type EmailSettings = z.infer<typeof emailSettingsSchema>;
 

@@ -10,15 +10,19 @@ import {
 import { Link, useBlocker, useNavigate, useParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  TEMPLATE_CATEGORIES,
+  brandIssues,
   copyName,
   designNameSchema,
   emailDocumentSchema,
   knownMergeTags,
   lintEmailDocument,
+  normaliseDescription,
   restoreMergeTags,
   type DesignDetail,
   type EmailDocument,
   type EmailIssue,
+  type TemplateCategory,
 } from '@mailora/shared';
 import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
@@ -27,7 +31,17 @@ import { cn } from '../../../lib/cn';
 import { timeAgo } from '../../../lib/time';
 import { useCan, useSession } from '../../auth/session';
 import { useCustomFields } from '../../contacts/api';
-import { previewEmail, saveDesign, useCreateDesign, useDesign } from '../api';
+import { Dialog } from '../../../components/ui/Dialog';
+import { TextField } from '../../../components/ui/TextField';
+import { SelectField } from '../../../components/ui/SelectField';
+import {
+  previewEmail,
+  saveDesign,
+  useBrandKits,
+  useCopyDesign,
+  useCreateDesign,
+  useDesign,
+} from '../api';
 import { Canvas } from './Canvas';
 import {
   BuilderContext,
@@ -38,6 +52,8 @@ import {
   type StableBuilder,
 } from './context';
 import type { DragPayload, DropTarget } from './drop';
+import { SelectInput, TextArea } from './fields';
+import { HistoryPanel } from './HistoryPanel';
 import { Inspector } from './Inspector';
 import { IssueList } from './IssueList';
 import { Library } from './Library';
@@ -57,7 +73,7 @@ import {
   type Selection,
 } from './model';
 import { PreviewPane } from './PreviewPane';
-import { UNSAFE_TO_LEAVE, useAutosave, type SaveStatus } from './use-autosave';
+import { UNSAFE_TO_LEAVE, useAutosave, type DesignMeta, type SaveStatus } from './use-autosave';
 
 export default function BuilderPage() {
   const { id } = useParams();
@@ -108,7 +124,13 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
   const [state, dispatch] = useReducer(builderReducer, initialDoc, initialState);
   const [device, setDevice] = useState<Device>('desktop');
   const [mode, setMode] = useState<'edit' | 'preview'>(readOnly ? 'preview' : 'edit');
-  const [panel, setPanel] = useState<'inspector' | 'issues'>('inspector');
+  const [panel, setPanel] = useState<'inspector' | 'issues' | 'history' | 'details'>('inspector');
+  const isTemplate = design.kind === 'template';
+  const [meta, setMeta] = useState<DesignMeta>({
+    category: design.category,
+    description: design.description,
+  });
+  const [savingAsTemplate, setSavingAsTemplate] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<'library' | 'inspector' | null>(null);
   const [name, setName] = useState(design.name);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
@@ -120,9 +142,14 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
     [fields.data],
   );
   const mergeTags = useMemo(() => [...mergeTagSet].sort(), [mergeTagSet]);
+  const kits = useBrandKits();
+  const brandKit = kits.data?.find((k) => k.id === state.doc.settings.brandKitId);
   const issues = useMemo(
-    () => lintEmailDocument(state.doc, { mergeTags: mergeTagSet }),
-    [state.doc, mergeTagSet],
+    () => [
+      ...lintEmailDocument(state.doc, { mergeTags: mergeTagSet }),
+      ...(brandKit ? brandIssues(state.doc, brandKit.kit, brandKit.name) : []),
+    ],
+    [state.doc, mergeTagSet, brandKit],
   );
   // Keyed on the issues' content, not the array: typing rarely changes the
   // issues, and an unchanged map lets canvas rows skip re-rendering.
@@ -145,6 +172,7 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
     initialRevision: design.revision,
     doc: state.doc,
     name: validName,
+    meta: isTemplate ? meta : undefined,
     save: useCallback((input) => saveDesign(design.id, input), [design.id]),
     enabled: !readOnly,
   });
@@ -162,7 +190,10 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
     dispatch({ type: 'select', selection });
   }, []);
 
-  useKeyboardShortcuts(state.selection, dispatch, readOnly || mode !== 'edit');
+  // While a restore runs, nothing can be edited: the builder reloads from the
+  // restored revision, and edits made meanwhile would be refused and lost.
+  const [restoring, setRestoring] = useState(false);
+  useKeyboardShortcuts(state.selection, dispatch, readOnly || restoring || mode !== 'edit');
 
   // Leaving within the app while changes cannot be saved loses them: ask first.
   const leavingSafely = useRef(false);
@@ -205,6 +236,21 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
         },
       },
     );
+  const copy = useCopyDesign();
+  const [copyError, setCopyError] = useState<string | null>(null);
+  /** A new email from this template: save first, so the copy has the latest changes. */
+  const emailFromTemplate = async () => {
+    setCopyError(null);
+    try {
+      await autosave.settle();
+      const { id } = await copy.mutateAsync({ id: design.id, body: { kind: 'design' } });
+      leavingSafely.current = true;
+      navigate(`/app/designs/${id}/edit`);
+    } catch (err) {
+      setCopyError(err instanceof Error ? err.message : 'The email could not be created.');
+    }
+  };
+  const backTo = isTemplate ? '/app/templates?tab=yours' : '/app/designs';
   const reload = () => {
     void queryClient.invalidateQueries({
       queryKey: ['organisation', session.activeOrganisation?.id, 'designs'],
@@ -217,11 +263,11 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
         <div className="fixed inset-0 flex flex-col bg-ink-50">
           <header className="flex h-14 shrink-0 items-center gap-2 border-b border-ink-200 bg-white px-3">
             <Link
-              to="/app/designs"
+              to={backTo}
               onClick={autosave.flush}
               className="flex size-8 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100"
-              aria-label="Back to email designs"
-              title="Back to email designs"
+              aria-label={isTemplate ? 'Back to templates' : 'Back to email designs'}
+              title={isTemplate ? 'Back to templates' : 'Back to email designs'}
             >
               <svg className="size-4" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                 <path
@@ -233,8 +279,13 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
                 />
               </svg>
             </Link>
+            {isTemplate && (
+              <span className="rounded bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">
+                Template
+              </span>
+            )}
             <label className="sr-only" htmlFor="design-name">
-              Design name
+              {isTemplate ? 'Template name' : 'Design name'}
             </label>
             <input
               id="design-name"
@@ -339,6 +390,49 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
                   </span>
                 </Button>
               )}
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-pressed={panel === 'history'}
+                onClick={() => {
+                  const closing = panel === 'history';
+                  setPanel(closing ? 'inspector' : 'history');
+                  setMobilePanel('inspector');
+                  // Viewers read the history beside the (read-only) canvas, then return to the preview.
+                  setMode(readOnly && closing ? 'preview' : 'edit');
+                }}
+              >
+                History
+              </Button>
+              {!readOnly && (
+                <MoreMenu
+                  items={
+                    isTemplate
+                      ? [
+                          {
+                            label: 'Template details',
+                            hint: 'Category and description',
+                            onSelect: () => {
+                              setMode('edit');
+                              setPanel('details');
+                              setMobilePanel('inspector');
+                            },
+                          },
+                          {
+                            label: 'Create an email from this template',
+                            onSelect: () => void emailFromTemplate(),
+                          },
+                        ]
+                      : [
+                          {
+                            label: 'Save as template',
+                            hint: 'Keep a copy as a starting point',
+                            onSelect: () => setSavingAsTemplate(true),
+                          },
+                        ]
+                  }
+                />
+              )}
               <ExportMenu doc={state.doc} name={validName} />
               {!readOnly && (
                 <Button
@@ -377,6 +471,11 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
                   Save my version as a new design
                 </Button>
               )}
+            </Alert>
+          )}
+          {copyError && (
+            <Alert tone="danger" className="rounded-none border-x-0">
+              {copyError}
             </Alert>
           )}
           {autosave.status === 'invalid' && (
@@ -422,13 +521,17 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
           <div className="relative flex min-h-0 flex-1">
             {!readOnly && mode === 'edit' && (
               <Panel side="left" label="Components" open={mobilePanel === 'library'}>
-                <Library />
+                <div inert={restoring}>
+                  <Library />
+                </div>
               </Panel>
             )}
             <main
               data-canvas
               className="min-w-0 flex-1 overflow-auto"
               aria-label={mode === 'edit' ? 'Email canvas' : 'Email preview'}
+              aria-busy={restoring || undefined}
+              inert={restoring}
             >
               {mode === 'edit' ? (
                 <Canvas />
@@ -441,13 +544,23 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
                 />
               )}
             </main>
-            {!readOnly && mode === 'edit' && (
-              <Panel
-                side="right"
-                label={panel === 'issues' ? 'Issues' : 'Properties'}
-                open={mobilePanel === 'inspector'}
-              >
-                {panel === 'issues' ? (
+            {mode === 'edit' && (!readOnly || panel === 'history') && (
+              <Panel side="right" label={PANEL_LABELS[panel]} open={mobilePanel === 'inspector'}>
+                {panel === 'history' ? (
+                  <HistoryPanel
+                    designId={design.id}
+                    readOnly={readOnly}
+                    organisationName={session.activeOrganisation?.name ?? 'Your organisation'}
+                    settle={autosave.settle}
+                    onRestoring={setRestoring}
+                    onRestored={() => {
+                      leavingSafely.current = true;
+                      reload();
+                    }}
+                  />
+                ) : panel === 'details' ? (
+                  <TemplateDetails meta={meta} onChange={setMeta} />
+                ) : panel === 'issues' ? (
                   <div className="flex flex-col gap-3 p-4">
                     <h2 className="text-sm font-semibold text-ink-900">Design checks</h2>
                     <IssueList
@@ -463,8 +576,215 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
             )}
           </div>
         </div>
+        {savingAsTemplate && (
+          <SaveAsTemplateDialog
+            defaultName={validName}
+            onClose={() => setSavingAsTemplate(false)}
+            onSave={async (name, category) => {
+              await autosave.settle();
+              return copy.mutateAsync({
+                id: design.id,
+                body: { kind: 'template', name, category },
+              });
+            }}
+          />
+        )}
       </StableContext.Provider>
     </BuilderContext.Provider>
+  );
+}
+
+const PANEL_LABELS = {
+  inspector: 'Properties',
+  issues: 'Issues',
+  history: 'Version history',
+  details: 'Template details',
+} as const;
+
+const CATEGORY_OPTIONS = [
+  { value: '' as const, label: 'No category' },
+  ...(Object.keys(TEMPLATE_CATEGORIES) as TemplateCategory[]).map((value) => ({
+    value,
+    label: TEMPLATE_CATEGORIES[value],
+  })),
+];
+
+function TemplateDetails({
+  meta,
+  onChange,
+}: {
+  meta: DesignMeta;
+  onChange: (meta: DesignMeta) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-4 p-4">
+      <h2 className="text-sm font-semibold text-ink-900">Template details</h2>
+      <SelectInput
+        label="Category"
+        value={meta.category ?? ''}
+        options={CATEGORY_OPTIONS}
+        onChange={(v) => onChange({ ...meta, category: v || null })}
+      />
+      <TextArea
+        label="Description"
+        value={meta.description}
+        rows={4}
+        maxLength={300}
+        onChange={(description) =>
+          onChange({ ...meta, description: normaliseDescription(description) })
+        }
+        hint="Shown on the template’s card. Saved automatically."
+      />
+    </div>
+  );
+}
+
+function SaveAsTemplateDialog({
+  defaultName,
+  onClose,
+  onSave,
+}: {
+  defaultName: string;
+  onClose: () => void;
+  onSave: (name: string, category: TemplateCategory | null) => Promise<{ id: string }>;
+}) {
+  const [name, setName] = useState(defaultName);
+  const [category, setCategory] = useState<TemplateCategory | ''>('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const check = designNameSchema.safeParse(name);
+  return (
+    <Dialog
+      title="Save as template"
+      onClose={onClose}
+      footer={
+        saved ? (
+          <>
+            <Link
+              to={`/app/designs/${saved}/edit`}
+              className="inline-flex h-9 items-center rounded-md px-3 text-sm font-medium text-brand-700 hover:bg-brand-50"
+            >
+              Open the template
+            </Link>
+            <Button onClick={onClose}>Keep editing</Button>
+          </>
+        ) : (
+          <>
+            <Button variant="secondary" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="save-template-form"
+              loading={busy}
+              disabled={!check.success}
+            >
+              Save template
+            </Button>
+          </>
+        )
+      }
+    >
+      {saved ? (
+        <p className="text-sm text-ink-700">
+          Saved. Your team can start new emails from it on the Templates page.
+        </p>
+      ) : (
+        <form
+          id="save-template-form"
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!check.success) return;
+            setBusy(true);
+            setError(null);
+            onSave(check.data, category || null)
+              .then(({ id }) => setSaved(id))
+              .catch((err: unknown) =>
+                setError(err instanceof Error ? err.message : 'The template could not be saved.'),
+              )
+              .finally(() => setBusy(false));
+          }}
+        >
+          <p className="text-sm text-ink-600">
+            Saves a copy of this email as it is now. Editing either one later does not change the
+            other.
+          </p>
+          <TextField
+            label="Template name"
+            value={name}
+            maxLength={80}
+            onChange={(e) => setName(e.target.value)}
+            error={check.success ? undefined : check.error.issues[0]?.message}
+            autoFocus
+          />
+          <SelectField
+            label="Category"
+            value={category}
+            onChange={(e) => setCategory(e.target.value as TemplateCategory | '')}
+            options={CATEGORY_OPTIONS}
+          />
+          {error && <Alert tone="danger">{error}</Alert>}
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+function MoreMenu({
+  items,
+}: {
+  items: Array<{ label: string; hint?: string; onSelect: () => void }>;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    window.addEventListener('mousedown', close);
+    window.addEventListener('keydown', esc);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative">
+      <Button
+        variant="secondary"
+        size="sm"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label="More actions"
+        onClick={() => setOpen((o) => !o)}
+      >
+        ⋯
+      </Button>
+      {open && (
+        <div
+          role="menu"
+          className="absolute right-0 z-50 mt-1 w-64 rounded-md border border-ink-200 bg-white p-1 shadow-lg"
+        >
+          {items.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              className="block w-full rounded px-3 py-2 text-left text-sm text-ink-800 hover:bg-ink-50"
+              onClick={() => {
+                setOpen(false);
+                item.onSelect();
+              }}
+            >
+              {item.label}
+              {item.hint && <span className="block text-xs text-ink-500">{item.hint}</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

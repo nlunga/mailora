@@ -99,6 +99,8 @@ export const router = createBrowserRouter([
             element: page(() => import('./features/segments/SegmentEditorPage')),
           },
           { path: 'designs', element: page(() => import('./features/designs/DesignsPage')) },
+          { path: 'templates', element: page(() => import('./features/designs/TemplatesPage')) },
+          { path: 'brand', element: page(() => import('./features/designs/BrandKitsPage')) },
           {
             path: 'settings/team',
             element: page(() => import('./features/organisations/TeamPage')),

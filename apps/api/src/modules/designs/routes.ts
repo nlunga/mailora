@@ -7,7 +7,9 @@ import {
   designCreateSchema,
   designDuplicateSchema,
   designUpdateSchema,
+  DESIGN_KINDS,
   starterDocument,
+  type DesignKind,
   type DesignDetail,
   type DesignSaved,
   type DesignSummary,
@@ -19,20 +21,19 @@ import { AppError, notFound, parseInput } from '../../lib/errors.js';
 import { clientMeta, requireAuth } from '../../lib/http.js';
 import { inActiveOrganisation } from '../../lib/organisation-scope.js';
 import { lockForLimit } from '../contacts/service.js';
-import { documentError } from '../email/routes.js';
-
-/** Like parseInput, but errors keep their full path (e.g. document.rows.0.columns). */
-function parseDesign<T extends z.ZodType>(schema: T, body: unknown): z.output<T> {
-  const parsed = schema.safeParse(body ?? {});
-  if (!parsed.success) throw documentError(parsed.error);
-  return parsed.data;
-}
+import { withDefaultBrandKit } from '../brand/routes.js';
+import { designVersionRoutes } from './versions.js';
+import { parseDesign, revisionConflict, snapshotIfDue } from './service.js';
 
 const idParams = z.object({ id: z.uuid() });
+const listQuery = z.object({ kind: z.enum(DESIGN_KINDS).default('design') });
 
 const summaryColumns = {
   id: emailDesigns.id,
+  kind: emailDesigns.kind,
   name: emailDesigns.name,
+  category: emailDesigns.category,
+  description: emailDesigns.description,
   revision: emailDesigns.revision,
   rowCount: sql<number>`jsonb_array_length(${emailDesigns.document} -> 'rows')`.mapWith(Number),
   updatedAt: emailDesigns.updatedAt,
@@ -42,7 +43,10 @@ const summaryColumns = {
 
 type SummaryRow = {
   id: string;
+  kind: DesignKind;
   name: string;
+  category: DesignSummary['category'];
+  description: string;
   revision: number;
   rowCount: number;
   updatedAt: Date;
@@ -53,7 +57,10 @@ type SummaryRow = {
 function summary(row: SummaryRow): DesignSummary {
   return {
     id: row.id,
+    kind: row.kind,
     name: row.name,
+    category: row.category,
+    description: row.description,
     revision: row.revision,
     rowCount: row.rowCount,
     updatedAt: row.updatedAt.toISOString(),
@@ -64,33 +71,29 @@ function summary(row: SummaryRow): DesignSummary {
   };
 }
 
-/** Creates count against the organisation's limit, checked under a lock. */
-async function requireRoom(tx: Transaction, organisationId: string) {
-  await lockForLimit(tx, organisationId, 'email_designs');
+/** Creates count against the organisation's limit for that kind, checked under a lock. */
+async function requireRoom(tx: Transaction, organisationId: string, kind: DesignKind) {
+  await lockForLimit(tx, organisationId, `email_designs:${kind}`);
   const [existing] = await tx
     .select({ n: count() })
     .from(emailDesigns)
-    .where(eq(emailDesigns.organisationId, organisationId));
-  if ((existing?.n ?? 0) >= DESIGN_LIMITS.designs) {
+    .where(and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.kind, kind)));
+  const limit = kind === 'template' ? DESIGN_LIMITS.templates : DESIGN_LIMITS.designs;
+  if ((existing?.n ?? 0) >= limit) {
     throw new AppError(
       409,
       'LIMIT_REACHED',
-      `An organisation can have at most ${DESIGN_LIMITS.designs} email designs.`,
+      kind === 'template'
+        ? `An organisation can have at most ${limit} saved templates.`
+        : `An organisation can have at most ${limit} email designs.`,
     );
   }
-}
-
-function revisionConflict(): AppError {
-  return new AppError(
-    409,
-    'REVISION_CONFLICT',
-    'This design was changed somewhere else. Reload it to see the latest version.',
-  );
 }
 
 export async function designRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/designs', async (request) => {
     const auth = await requireAuth(request);
+    const { kind } = parseInput(listQuery, request.query);
     const items = await inActiveOrganisation(
       app.db,
       auth,
@@ -100,7 +103,7 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
           .select(summaryColumns)
           .from(emailDesigns)
           .leftJoin(users, eq(users.id, emailDesigns.updatedByUserId))
-          .where(eq(emailDesigns.organisationId, organisationId))
+          .where(and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.kind, kind)))
           .orderBy(desc(emailDesigns.updatedAt))
           .limit(DESIGN_LIMITS.designs);
         return rows.map(summary);
@@ -144,21 +147,27 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
       auth,
       'templates:write',
       async ({ tx, organisationId }) => {
-        await requireRoom(tx, organisationId);
+        await requireRoom(tx, organisationId, input.kind);
+        const document =
+          input.document ?? (await withDefaultBrandKit(tx, organisationId, starterDocument()));
         const [row] = await tx
           .insert(emailDesigns)
           .values({
             organisationId,
+            kind: input.kind,
             name: input.name,
-            document: input.document ?? starterDocument(),
+            category: input.kind === 'template' ? (input.category ?? null) : null,
+            description: input.description ?? '',
+            document,
             createdByUserId: auth.user.id,
             updatedByUserId: auth.user.id,
           })
           .returning({ id: emailDesigns.id });
+        await snapshotIfDue(tx, organisationId, row!.id, 1, document, auth.user.id);
         await recordAudit(tx, {
           organisationId,
           actorUserId: auth.user.id,
-          action: 'design.created',
+          action: input.kind === 'template' ? 'template.created' : 'design.created',
           targetType: 'email_design',
           targetId: row!.id,
           ipAddress: clientMeta(request).ipAddress,
@@ -186,7 +195,11 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
       async ({ tx, organisationId }): Promise<DesignSaved> => {
         const where = and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.id, id));
         const [before] = await tx
-          .select({ name: emailDesigns.name, revision: emailDesigns.revision })
+          .select({
+            name: emailDesigns.name,
+            kind: emailDesigns.kind,
+            revision: emailDesigns.revision,
+          })
           .from(emailDesigns)
           .where(where)
           .for('update');
@@ -197,6 +210,11 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
           .set({
             ...(input.name !== undefined && { name: input.name }),
             ...(input.document !== undefined && { document: input.document }),
+            ...(input.description !== undefined && { description: input.description }),
+            // Categories belong to templates; a design's stays empty.
+            ...(input.category !== undefined && {
+              category: before.kind === 'template' ? input.category : null,
+            }),
             revision: before.revision + 1,
             updatedByUserId: auth.user.id,
             updatedAt: new Date(),
@@ -205,6 +223,9 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
           .where(and(where, eq(emailDesigns.revision, input.revision)))
           .returning({ revision: emailDesigns.revision, updatedAt: emailDesigns.updatedAt });
         if (!row) throw revisionConflict();
+        if (input.document !== undefined) {
+          await snapshotIfDue(tx, organisationId, id, row.revision, input.document, auth.user.id);
+        }
         if (input.name !== undefined && input.name !== before.name) {
           await recordAudit(tx, {
             organisationId,
@@ -231,28 +252,47 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
       'templates:write',
       async ({ tx, organisationId }) => {
         const [source] = await tx
-          .select({ name: emailDesigns.name, document: emailDesigns.document })
+          .select({
+            name: emailDesigns.name,
+            kind: emailDesigns.kind,
+            category: emailDesigns.category,
+            description: emailDesigns.description,
+            document: emailDesigns.document,
+          })
           .from(emailDesigns)
           .where(and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.id, id)));
         if (!source) throw notFound('Email design not found.');
-        await requireRoom(tx, organisationId);
+        const kind = input.kind ?? source.kind;
+        await requireRoom(tx, organisationId, kind);
+        const category =
+          kind === 'template'
+            ? input.category !== undefined
+              ? input.category
+              : source.kind === 'template'
+                ? source.category
+                : null
+            : null;
         const [row] = await tx
           .insert(emailDesigns)
           .values({
             organisationId,
-            name: input.name ?? copyName(source.name),
+            kind,
+            name: input.name ?? (kind === source.kind ? copyName(source.name) : source.name),
+            category,
+            description: source.description,
             document: source.document,
             createdByUserId: auth.user.id,
             updatedByUserId: auth.user.id,
           })
           .returning({ id: emailDesigns.id });
+        await snapshotIfDue(tx, organisationId, row!.id, 1, source.document, auth.user.id);
         await recordAudit(tx, {
           organisationId,
           actorUserId: auth.user.id,
           action: 'design.duplicated',
           targetType: 'email_design',
           targetId: row!.id,
-          metadata: { sourceId: id },
+          metadata: { sourceId: id, kind },
           ipAddress: clientMeta(request).ipAddress,
         });
         return row!.id;
@@ -269,7 +309,7 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
       const [row] = await tx
         .delete(emailDesigns)
         .where(and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.id, id)))
-        .returning({ name: emailDesigns.name });
+        .returning({ name: emailDesigns.name, kind: emailDesigns.kind });
       if (!row) throw notFound('Email design not found.');
       await recordAudit(tx, {
         organisationId,
@@ -277,10 +317,11 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
         action: 'design.deleted',
         targetType: 'email_design',
         targetId: id,
-        metadata: { name: row.name },
+        metadata: { name: row.name, kind: row.kind },
         ipAddress: clientMeta(request).ipAddress,
       });
     });
     reply.code(204);
   });
+  await designVersionRoutes(app);
 }

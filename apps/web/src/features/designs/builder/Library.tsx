@@ -4,6 +4,7 @@ import { BLOCK_HINTS, BLOCK_LABELS, LAYOUTS, SECTIONS } from './blocks';
 import { dispatchDrop, startDrag } from './Canvas';
 import { useBuilder } from './context';
 import { insertionTarget, type DragPayload } from './drop';
+import { SavedSectionsGroup } from './reuse';
 
 const BLOCK_ICONS: Record<EmailBlockType, string> = {
   heading: 'H',
@@ -77,6 +78,12 @@ export function Library() {
       <p className="px-4 pt-3 text-xs text-ink-500">
         Drag onto the email, or click to add after the selected item.
       </p>
+      <section className="flex flex-col gap-2 pt-3">
+        <h2 className="px-4 text-xs font-semibold tracking-wide text-ink-500 uppercase">
+          Saved sections
+        </h2>
+        <SavedSectionsGroup />
+      </section>
       <Group title="Blocks">
         {EMAIL_BLOCK_TYPES.map((type) => (
           <LibraryItem

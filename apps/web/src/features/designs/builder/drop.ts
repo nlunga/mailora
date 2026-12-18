@@ -2,7 +2,7 @@
  * What happens when something is dropped (or added with a click) somewhere.
  * Pure, so drag-and-drop and its keyboard alternatives share one tested path.
  */
-import type { EmailBlockType, EmailDocument } from '@mailora/shared';
+import type { EmailBlockType, EmailDocument, EmailRow } from '@mailora/shared';
 import { createBlock, createLayoutRow, createSection, type SectionKey } from './blocks';
 import {
   addRefusal,
@@ -14,6 +14,7 @@ import {
   moveBlock,
   moveRow,
   rowIndex,
+  savedSectionCopy,
   type Selection,
 } from './model';
 import { EMAIL_LIMITS } from '@mailora/shared';
@@ -23,7 +24,9 @@ export type DragPayload =
   | { kind: 'section'; key: SectionKey }
   | { kind: 'layout'; widths: number[] | number }
   | { kind: 'block'; id: string }
-  | { kind: 'row'; id: string };
+  | { kind: 'row'; id: string }
+  /** A copy of an organisation's saved section, linked to its version. */
+  | { kind: 'saved-section'; sectionId: string; version: number; row: EmailRow };
 
 /** Inside a column at a block position, or between rows. */
 export type DropTarget =
@@ -90,7 +93,9 @@ export function applyDrop(
   const row =
     payload.kind === 'section'
       ? createSection(payload.key, taken, doc.settings)
-      : createLayoutRow(payload.widths, taken);
+      : payload.kind === 'saved-section'
+        ? savedSectionCopy(payload.row, { id: payload.sectionId, version: payload.version }, taken)
+        : createLayoutRow(payload.widths, taken);
   const blocks = row.columns.reduce((n, c) => n + c.blocks.length, 0);
   const refusal = addRefusal(doc, blocks, 1);
   if (refusal) return { refused: refusal };

@@ -9,7 +9,8 @@ export function IssueList({
   empty,
 }: {
   issues: EmailIssue[];
-  onSelect: (issue: EmailIssue) => void;
+  /** Without it, issues are listed but cannot be jumped to. */
+  onSelect?: (issue: EmailIssue) => void;
   empty: string;
 }) {
   if (issues.length === 0) return <p className="text-sm text-ink-500">{empty}</p>;
@@ -35,7 +36,7 @@ export function IssueList({
         );
         return (
           <li key={`${issue.code}-${where ?? 'email'}-${i}`}>
-            {where ? (
+            {where && onSelect ? (
               <button
                 type="button"
                 className="flex w-full items-start gap-2 rounded-md border border-ink-200 bg-white px-3 py-2 text-left hover:border-brand-400"

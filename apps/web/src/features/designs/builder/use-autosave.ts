@@ -4,6 +4,7 @@ import {
   type DesignSaved,
   type DesignUpdateInput,
   type EmailDocument,
+  type TemplateCategory,
 } from '@mailora/shared';
 import { ApiError } from '../../../lib/api';
 
@@ -29,12 +30,19 @@ export interface AutosaveOptions {
   initialRevision: number;
   doc: EmailDocument;
   name: string;
+  /** A template's category and description, saved with the design. */
+  meta?: DesignMeta;
   save: (input: DesignUpdateInput) => Promise<DesignSaved>;
   enabled: boolean;
   /** Quiet time after the last change before saving. */
   delayMs?: number;
   /** Longest a change waits while editing continues. */
   maxWaitMs?: number;
+}
+
+export interface DesignMeta {
+  category: TemplateCategory | null;
+  description: string;
 }
 
 export interface AutosaveState {
@@ -45,6 +53,12 @@ export interface AutosaveState {
   savedAt: Date | null;
   /** Save now (e.g. before previewing or leaving). */
   flush: () => void;
+  /**
+   * Save anything pending and resolve with the saved revision, for actions
+   * that must name it (naming or restoring a version). Rejects if the design
+   * cannot be saved right now.
+   */
+  settle: () => Promise<number>;
 }
 
 const RETRY_MS = [2000, 5000, 15_000, 30_000];
@@ -65,10 +79,13 @@ function problemsOf(error: { issues: Array<{ path: PropertyKey[]; message: strin
  * builder then stops saving and asks the user what to do, so nothing is
  * overwritten silently. Invalid documents are not sent.
  */
+const metaKey = (meta: DesignMeta | undefined) => (meta ? JSON.stringify(meta) : '');
+
 export function useAutosave({
   initialRevision,
   doc,
   name,
+  meta,
   save,
   enabled,
   delayMs = 1500,
@@ -79,13 +96,14 @@ export function useAutosave({
   const [message, setMessage] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
 
-  const latest = useRef({ doc, name, save, enabled });
+  const key = metaKey(meta);
+  const latest = useRef({ doc, name, meta, key, save, enabled });
   useLayoutEffect(() => {
-    latest.current = { doc, name, save, enabled };
+    latest.current = { doc, name, meta, key, save, enabled };
   });
   /** The save function, for timers scheduled from inside it. */
   const runRef = useRef<() => void>(() => {});
-  const saved = useRef({ doc, name, revision: initialRevision });
+  const saved = useRef({ doc, name, key, revision: initialRevision });
   const inFlight = useRef(false);
   const stopped = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -94,12 +112,14 @@ export function useAutosave({
   const mounted = useRef(true);
 
   const dirty = () =>
-    latest.current.doc !== saved.current.doc || latest.current.name !== saved.current.name;
+    latest.current.doc !== saved.current.doc ||
+    latest.current.name !== saved.current.name ||
+    latest.current.key !== saved.current.key;
 
   const run = useCallback(async () => {
     clearTimeout(timer.current);
     if (inFlight.current || stopped.current || !latest.current.enabled || !dirty()) return;
-    const { doc: sentDoc, name: sentName } = latest.current;
+    const { doc: sentDoc, name: sentName, meta: sentMeta, key: sentKey } = latest.current;
     const parsed = emailDocumentSchema.safeParse(sentDoc);
     if (!parsed.success) {
       if (mounted.current) {
@@ -112,6 +132,10 @@ export function useAutosave({
     const input: DesignUpdateInput = { revision: saved.current.revision };
     if (sentDoc !== saved.current.doc) input.document = sentDoc;
     if (sentName !== saved.current.name) input.name = sentName;
+    if (sentMeta && sentKey !== saved.current.key) {
+      input.category = sentMeta.category;
+      input.description = sentMeta.description;
+    }
 
     inFlight.current = true;
     pendingSince.current = null;
@@ -121,7 +145,12 @@ export function useAutosave({
     try {
       const result = await latest.current.save(input);
       succeeded = true;
-      saved.current = { doc: sentDoc, name: sentName, revision: result.revision };
+      saved.current = {
+        doc: sentDoc,
+        name: sentName,
+        key: sentKey,
+        revision: result.revision,
+      };
       failures.current = 0;
       if (mounted.current) {
         setSavedAt(new Date(result.updatedAt));
@@ -197,7 +226,7 @@ export function useAutosave({
     clearTimeout(timer.current);
     const wait = Math.max(0, Math.min(delayMs, pendingSince.current + maxWaitMs - now));
     timer.current = setTimeout(() => void run(), wait);
-  }, [doc, name, enabled, delayMs, maxWaitMs, run]);
+  }, [doc, name, key, enabled, delayMs, maxWaitMs, run]);
 
   // Warn before closing the tab with unsaved changes.
   useEffect(() => {
@@ -219,5 +248,19 @@ export function useAutosave({
   }, [run]);
 
   const flush = useCallback(() => void run(), [run]);
-  return { status, problems, message, savedAt, flush };
+  const settle = useCallback(async () => {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      if (stopped.current) throw new Error('This design cannot be saved right now.');
+      if (inFlight.current) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        continue;
+      }
+      if (!dirty()) return saved.current.revision;
+      await run();
+      // Still unsaved after a save attempt that ran: it was refused or failed.
+      if (!inFlight.current && dirty() && attempt > 2) break;
+    }
+    throw new Error('Your latest changes are not saved yet. Try again in a moment.');
+  }, [run]);
+  return { status, problems, message, savedAt, flush, settle };
 }

@@ -1,12 +1,24 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  BrandKitCreateInput,
+  BrandKitSummary,
+  BrandKitUpdateInput,
   DesignCreateInput,
   DesignDetail,
+  DesignDuplicateInput,
+  DesignKind,
   DesignSaved,
   DesignSummary,
   DesignUpdateInput,
+  DesignVersionDetail,
+  DesignVersionSummary,
   EmailDocument,
   EmailPreview,
+  LibraryTemplate,
+  SavedSectionSummary,
+  SectionCreateInput,
+  SectionPublishInput,
+  SectionUpdateInput,
 } from '@mailora/shared';
 import { ApiError, api } from '../../lib/api';
 import { useSession } from '../auth/session';
@@ -15,12 +27,36 @@ function useOrgKey() {
   return useSession().activeOrganisation?.id;
 }
 
-export function useDesigns() {
+export function useDesigns(kind: DesignKind = 'design') {
   const orgId = useOrgKey();
   return useQuery({
-    queryKey: ['organisation', orgId, 'designs', 'list'],
-    queryFn: () => api<{ designs: DesignSummary[] }>('/api/designs').then((r) => r.designs),
+    queryKey: ['organisation', orgId, 'designs', 'list', kind],
+    queryFn: () =>
+      api<{ designs: DesignSummary[] }>(`/api/designs?kind=${kind}`).then((r) => r.designs),
     enabled: Boolean(orgId),
+  });
+}
+
+/** A design's document for a thumbnail or "use template" (not for editing). */
+export function useDesignDocument(id: string | null) {
+  const orgId = useOrgKey();
+  return useQuery({
+    queryKey: ['organisation', orgId, 'designs', 'document', id],
+    queryFn: () => api<DesignDetail>(`/api/designs/${id}`),
+    enabled: Boolean(orgId && id),
+    staleTime: 60_000,
+  });
+}
+
+/** The built-in templates: the same for everyone and rarely changed. */
+export function useTemplateLibrary() {
+  const orgId = useOrgKey();
+  return useQuery({
+    queryKey: ['template-library'],
+    queryFn: () =>
+      api<{ templates: LibraryTemplate[] }>('/api/templates/library').then((r) => r.templates),
+    enabled: Boolean(orgId),
+    staleTime: 60 * 60 * 1000,
   });
 }
 
@@ -42,6 +78,9 @@ function useDesignMutation<TInput, TResult = unknown>(fn: (input: TInput) => Pro
   const orgId = useOrgKey();
   return useMutation({
     mutationFn: fn,
+    // Lists only. Creating, copying or deleting never changes another design's
+    // document, so loaded thumbnails stay (they are dropped when unmounted), and
+    // refetching an open design would remount the builder.
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ['organisation', orgId, 'designs', 'list'] }),
   });
@@ -55,6 +94,12 @@ export const useCreateDesign = () =>
 export const useDuplicateDesign = () =>
   useDesignMutation((id: string) =>
     api<{ id: string }>(`/api/designs/${id}/duplicate`, { method: 'POST', body: {} }),
+  );
+
+/** Copy with options: a design from a template, or a template from a design. */
+export const useCopyDesign = () =>
+  useDesignMutation(({ id, body }: { id: string; body: DesignDuplicateInput }) =>
+    api<{ id: string }>(`/api/designs/${id}/duplicate`, { method: 'POST', body }),
   );
 
 export const useDeleteDesign = () =>
@@ -84,3 +129,107 @@ export async function previewEmail(
     }
   }
 }
+
+// ---- Version history --------------------------------------------------------
+
+export function useDesignVersions(id: string, enabled: boolean) {
+  const orgId = useOrgKey();
+  return useQuery({
+    queryKey: ['organisation', orgId, 'design-versions', id],
+    queryFn: () =>
+      api<{ versions: DesignVersionSummary[] }>(`/api/designs/${id}/versions`).then(
+        (r) => r.versions,
+      ),
+    enabled: Boolean(orgId) && enabled,
+  });
+}
+
+export const fetchDesignVersion = (id: string, versionId: string) =>
+  api<DesignVersionDetail>(`/api/designs/${id}/versions/${versionId}`);
+
+export const nameDesignVersion = (id: string, label: string) =>
+  api<{ id: string }>(`/api/designs/${id}/versions`, { method: 'POST', body: { label } });
+
+export const restoreDesignVersion = (id: string, versionId: string, revision: number) =>
+  api<DesignSaved>(`/api/designs/${id}/versions/${versionId}/restore`, {
+    method: 'POST',
+    body: { revision },
+  });
+
+export const deleteDesignVersion = (id: string, versionId: string) =>
+  api(`/api/designs/${id}/versions/${versionId}`, { method: 'DELETE' });
+
+// ---- Saved sections -----------------------------------------------------------
+
+export function useSections() {
+  const orgId = useOrgKey();
+  return useQuery({
+    queryKey: ['organisation', orgId, 'sections'],
+    queryFn: () =>
+      api<{ sections: SavedSectionSummary[] }>('/api/sections').then((r) => r.sections),
+    enabled: Boolean(orgId),
+  });
+}
+
+function useSectionMutation<TInput, TResult = unknown>(fn: (input: TInput) => Promise<TResult>) {
+  const queryClient = useQueryClient();
+  const orgId = useOrgKey();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: ['organisation', orgId, 'sections'] }),
+  });
+}
+
+export const useCreateSection = () =>
+  useSectionMutation((input: SectionCreateInput) =>
+    api<{ id: string; version: number }>('/api/sections', { method: 'POST', body: input }),
+  );
+
+export const useUpdateSection = () =>
+  useSectionMutation(({ id, ...input }: SectionUpdateInput & { id: string }) =>
+    api(`/api/sections/${id}`, { method: 'PATCH', body: input }),
+  );
+
+export const usePublishSection = () =>
+  useSectionMutation(({ id, ...input }: SectionPublishInput & { id: string }) =>
+    api<{ version: number }>(`/api/sections/${id}/versions`, { method: 'POST', body: input }),
+  );
+
+export const useDeleteSection = () =>
+  useSectionMutation((id: string) => api(`/api/sections/${id}`, { method: 'DELETE' }));
+
+// ---- Brand kits ---------------------------------------------------------------
+
+export function useBrandKits() {
+  const orgId = useOrgKey();
+  return useQuery({
+    queryKey: ['organisation', orgId, 'brand-kits'],
+    queryFn: () =>
+      api<{ brandKits: BrandKitSummary[] }>('/api/brand-kits').then((r) => r.brandKits),
+    enabled: Boolean(orgId),
+  });
+}
+
+function useBrandMutation<TInput, TResult = unknown>(fn: (input: TInput) => Promise<TResult>) {
+  const queryClient = useQueryClient();
+  const orgId = useOrgKey();
+  return useMutation({
+    mutationFn: fn,
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: ['organisation', orgId, 'brand-kits'] }),
+  });
+}
+
+export const useCreateBrandKit = () =>
+  useBrandMutation((input: BrandKitCreateInput) =>
+    api<{ id: string }>('/api/brand-kits', { method: 'POST', body: input }),
+  );
+
+export const useUpdateBrandKit = () =>
+  useBrandMutation(({ id, ...input }: BrandKitUpdateInput & { id: string }) =>
+    api(`/api/brand-kits/${id}`, { method: 'PATCH', body: input }),
+  );
+
+export const useDeleteBrandKit = () =>
+  useBrandMutation((id: string) => api(`/api/brand-kits/${id}`, { method: 'DELETE' }));

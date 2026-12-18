@@ -139,6 +139,16 @@ Definitions are compiled to a WHERE clause on `contacts` at each use (ADR-0005).
 
 `email_designs`: `name` (1–80 characters; not unique, so copies can share a name), `document jsonb` (checked to be an object; its shape is enforced by the shared `emailDocumentSchema` on every write), `revision` (starts at 1, increases with every save; a save must name the current revision, ADR-0007), `created_by_user_id` and `updated_by_user_id` (set null when the user is deleted). Indexed by `(organisation_id, updated_at desc)` for the list. Forced RLS with all four policies; designs may be deleted. At most 500 per organisation, enforced under `lockForLimit`.
 
+### Templates, version history, saved sections and brand kits (migration 0012, ADR-0008)
+
+- `email_designs` gains `kind` (`design` | `template`, checked), `category` (null, or one of ten template categories and only on templates, checked) and `description` (≤ 300 characters). The list index is now `(organisation_id, kind, updated_at desc)`. Limits are per kind: 500 designs and 200 templates.
+- `email_design_versions`: immutable snapshots of a design: `kind` (`auto` | `named` | `restore`), `label` (required exactly for named versions, ≤ 80 characters), `revision`, `document`, `created_by_user_id`, `created_at`. A composite foreign key `(organisation_id, design_id)` → `email_designs` (cascade) keeps a snapshot in its design's organisation. Indexed by `(organisation_id, design_id, created_at desc)`. RLS: SELECT, INSERT and DELETE only, so not even the owning organisation can rewrite history. Retention: newest 25 `auto`/`restore` snapshots per design (pruned on write); named versions are kept, at most 25.
+- `email_sections`: `name` (1–60), `category` (checked list), `version` (latest), created and updated by and at; unique `(organisation_id, id)` for the composite key. At most 100 per organisation.
+- `email_section_versions`: `(organisation_id, section_id)` → `email_sections` (cascade), `version`, `row` (jsonb, validated as one email row, ≤ 50 KB), unique `(section_id, version)`. RLS: SELECT, INSERT and DELETE only. The newest 30 versions are kept.
+- `brand_kits`: `name` (1–60), `is_default`, `kit` (jsonb, validated by `brandKitSchema` on write and again on read), created and updated by and at. A partial unique index on `(organisation_id) where is_default` allows at most one default. At most 20 per organisation. Forced RLS with all four policies.
+
+Worst-case version storage is 50 snapshots × 200 KB per design before TOAST compression; realistic designs need 1–2 MB each. Byte quotas per organisation come with plans.
+
 **Credential and token functions (migration 0005).** Both are `SECURITY DEFINER`, owned by `mailora_owner`, with `search_path = public, pg_temp`. EXECUTE is revoked from PUBLIC and granted to `mailora_app`.
 
 - `app_credentials_for_email(email)` returns one `(user_id, password_hash)` row for an exact email. It is used only by login.

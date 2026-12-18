@@ -312,3 +312,40 @@ The self-review found AUD-059 and AUD-060 (both fixed) and three layout problems
 - Measure the builder in a production build on modest hardware; consider a layers panel for very long emails.
 
 **Final status: Approved with follow-ups.**
+
+## 2026-12-18: Slice 11: templates, version history, saved sections and brand kits
+
+- **Files/modules:**
+  - Shared: `email/brand.ts` (brand kit schema, `applyBrandKit`, `brandIssues`), `email/sections.ts` (saved rows, publish with `basedOn`), `email/designs.ts` (kinds, categories, version limits, restore), `email/document.ts` (`row.savedSection`, `image.brandLogo`, `settings.brandKitId`), `api-types.ts`.
+  - API: migration `0012_templates_sections_brand` (forced RLS on four tables; version tables without UPDATE policies; composite foreign keys); `modules/designs/{routes,service,versions}.ts`; `modules/sections`, `modules/brand`, `modules/templates` (10 built-in templates).
+  - Web: templates page, brand kits page, `Dialog`; builder: Template badge and details, save as template, history panel, saved-section library and panel, brand kit section and checks, thumbnails.
+  - Tests: `templates.test.ts`, `sections-brand.test.ts`, `brand.test.ts`; web page, drop, autosave, history and dialog tests; `templates.spec.ts`; screenshots.
+  - Docs: ADR-0008; database, security, performance, testing, architecture and roadmap updates; screenshots in `docs/screenshots/templates/`.
+- **Intended behaviour:** brief §9.5–9.7 and §10: a template library with categories, search, previews and copying; organisation templates; brand kits applied to emails with consistency warnings; reusable versioned sections that never change sent or other emails unexpectedly; design version history with restore.
+- **Reviewer type:** (1) author self-review, including screenshot inspection and mutation checks; (2) **independent review** by a separate read-only review agent, with probe tests against the development database. Fixes for its findings were verified by tests and mutation checks, not re-reviewed.
+
+### Checks executed (final state)
+
+| Command                                   | Result                                                                                                                                                                                                  |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                           | Pass: email 33, shared 66, api 266, web 133 (498 tests); build ok; entry chunk 115.9 KB gzip (budget 130); builder 16.9 KB plus shared canvas 11.5 KB gzip on demand                                    |
+| `npm run e2e` (desktop + Pixel 7)         | Pass: 27 passed, 5 skipped by design (the section and history flows run on desktop only)                                                                                                                |
+| Screenshots                               | Template library, brand kit editor, saved-section copy and version history in `docs/screenshots/templates/`, reviewed                                                                                   |
+| `npm audit --omit=dev --audit-level=high` | 0 high or critical (41 moderate from MJML's dependencies, AUD-091)                                                                                                                                      |
+| Mutation checks (22)                      | 19 caught. 3 survivors, each behind a tested first layer: the revision- and version-guarded UPDATEs behind row-locked checks (restore, section publish); the default-kit organisation filter behind RLS |
+| Measurements                              | Built-in library response 41 KB (5.2 KB gzip)                                                                                                                                                           |
+
+### Findings
+
+- **Independent review:** no P0 or P1. Tenant isolation, RLS, composite keys, permissions, cross-design restore, cross-organisation section publish, the default-kit race, the publish race and the named-version limit were probed and held. P2: a line break in a template description stopped every save (AUD-124, fixed). P3: version storage growth (AUD-125, mitigated), a 5 MB worst-case sections list (AUD-126, deferred to 11b), edits lost during a restore (AUD-127, fixed), thumbnails refetched on any design change (AUD-128, fixed). P4: AUD-129–135 (restore snapshot kept and dialog drag-close fixed; others accepted or open with reasons).
+- **Self-review:** over-broad query invalidation would have remounted the builder; concurrent "make default" requests could break the unique index (advisory lock added before the review); the migration created a foreign key before its unique index. Mutation checks found two test gaps (per-kind limits, white and black always allowed), now tested, and colour checks now ignore case.
+- **Unreproduced:** one web test failed once in the reviewer's first run and never again in 13 reruns (noted under hypotheses).
+
+### Follow-ups
+
+- Slice 11b: image uploads and library (AUD-120); list saved sections without rows (AUD-126).
+- Billing slice: per-organisation storage quotas for versions and sections (AUD-125).
+- Accessibility pass: tab panels on the templates page, keyboard handling for the builder's More menu (AUD-134).
+- Slice 12: campaigns copy the design's document at creation.
+
+**Final status: Approved with follow-ups.**

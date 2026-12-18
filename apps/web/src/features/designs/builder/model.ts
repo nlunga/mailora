@@ -281,6 +281,40 @@ export function updateRow(
   return { ...doc, rows: replaceAt(doc.rows, at, { ...row, ...patch, id: row.id }) };
 }
 
+/** A saved section's row as a fresh copy linked to that section and version. */
+export function savedSectionCopy(
+  row: EmailRow,
+  link: { id: string; version: number },
+  taken: Set<string>,
+): EmailRow {
+  const { savedSection: _old, ...content } = row;
+  return { ...withFreshIds(content, taken), savedSection: link };
+}
+
+/**
+ * Replace a row with a saved section's (newer) version, in the same place.
+ * Refused if the new version would take the email over its block limit.
+ */
+export function replaceWithSavedSection(
+  doc: EmailDocument,
+  rowId: string,
+  row: EmailRow,
+  link: { id: string; version: number },
+): { doc: EmailDocument; select: Selection } | { refused: string } {
+  const at = rowIndex(doc, rowId);
+  if (at === -1) return { refused: 'That section no longer exists.' };
+  const old = doc.rows[at]!;
+  const count = (r: EmailRow) => r.columns.reduce((n, c) => n + c.blocks.length, 0);
+  const refusal = addRefusal(doc, Math.max(0, count(row) - count(old)));
+  if (refusal) return { refused: refusal };
+  const taken = documentIds(doc);
+  const copy = savedSectionCopy(row, link, taken);
+  return {
+    doc: { ...doc, rows: replaceAt(doc.rows, at, copy) },
+    select: { kind: 'row', id: copy.id },
+  };
+}
+
 export function updateSettings(doc: EmailDocument, patch: Partial<EmailSettings>): EmailDocument {
   return { ...doc, settings: { ...doc.settings, ...patch } };
 }

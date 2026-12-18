@@ -11,6 +11,9 @@ const ID = '11111111-1111-4111-8111-111111111111';
 const NEW_ID = '22222222-2222-4222-8222-222222222222';
 const design: DesignSummary = {
   id: ID,
+  kind: 'design',
+  category: null,
+  description: '',
   name: 'Spring newsletter',
   revision: 3,
   rowCount: 4,
@@ -20,7 +23,7 @@ const design: DesignSummary = {
 
 function open(role: OrganisationRole, designs: DesignSummary[] = [design]) {
   const fetch = routeFetch({
-    'GET /api/designs': () => ({ status: 200, body: { designs } }),
+    'GET /api/designs?kind=design': () => ({ status: 200, body: { designs } }),
     'POST /api/designs': () => ({ status: 201, body: { id: NEW_ID } }),
     [`POST /api/designs/${ID}/duplicate`]: () => ({ status: 201, body: { id: NEW_ID } }),
     [`DELETE /api/designs/${ID}`]: () => ({ status: 204 }),

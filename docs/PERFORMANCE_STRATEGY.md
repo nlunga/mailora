@@ -85,6 +85,14 @@ Measured on this Mac with Node (the builder's model code, outside the browser), 
 
 In the browser (headless Chromium on this Mac, development build, 493-block design): typing 30 characters into the last heading re-rendered only the edited block (60 renders, which is 30 doubled by React's development StrictMode, instead of all 493 blocks per keystroke; measured with a temporary counter after the independent review found the original memoisation ineffective, AUD-111). With the Event Timing API, the slowest key event took 56 ms and the median of those over 16 ms was 16 ms (one frame). Not yet measured in a production build or on modest hardware. Autosave sends the whole document (capped at 200 KB) at most every 1.5 s while editing (10 s maximum wait), one request at a time. The builder is a separate lazy chunk of 27.9 KB gzip; the entry chunk is 115.5 KB gzip (budget 130 KB).
 
+### Templates, sections, history and brand kits (slice 11, 2026-12-18)
+
+- The built-in template library is 41 KB of JSON (5.2 KB gzipped), served from memory with a one-hour private cache.
+- Thumbnails are the builder canvas scaled down in the browser: no server rendering or headless browser. Saved templates load their document only when the card nears the viewport.
+- The builder loads the organisation's saved sections with their latest rows. Bounded at 100 sections × 50 KB (5 MB worst case); realistic sections are a few KB.
+- Version history adds at most one snapshot per design every 10 minutes of editing, pruned to 25 (plus up to 25 named). Worst case 10 MB per design before TOAST compression; byte quotas come with plans.
+- Bundle: entry chunk 115.8 KB gzip (budget 130 KB). Opening the builder loads about 36 KB gzip across its chunks (builder 16.8, shared canvas 11.5, inspector fields and dialog 5.1, preview 2.6); the templates and brand kit pages are 3.5 and 3.2 KB and reuse the canvas chunk.
+
 ## Budgets
 
 | Resource       | Budget (2 GB host)                                                                           |

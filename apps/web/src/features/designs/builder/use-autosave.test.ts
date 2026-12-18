@@ -8,7 +8,7 @@ import {
 } from '@mailora/shared';
 import { ApiError } from '../../../lib/api';
 import { updateSettings } from './model';
-import { useAutosave } from './use-autosave';
+import { useAutosave, type DesignMeta } from './use-autosave';
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -222,5 +222,61 @@ describe('useAutosave', () => {
     change('x');
     hook.unmount();
     expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a template's details with the design, only when they change", async () => {
+    const save = vi.fn((input: DesignUpdateInput) => Promise.resolve(ok(input.revision + 1)));
+    const initial = starterDocument();
+    const props = (category: DesignMeta['category'], description: string) => ({
+      meta: { category, description },
+    });
+    const hook = renderHook(
+      ({ meta }: { meta: DesignMeta }) =>
+        useAutosave({
+          initialRevision: 1,
+          doc: initial,
+          name: 'T',
+          meta,
+          save,
+          enabled: true,
+          delayMs: 1000,
+        }),
+      { initialProps: props(null, '') },
+    );
+    hook.rerender(props(null, ''));
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(save).not.toHaveBeenCalled();
+    hook.rerender(props('promotion', 'Spring sale layout'));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(save.mock.calls[0]![0]).toEqual({
+      revision: 1,
+      category: 'promotion',
+      description: 'Spring sale layout',
+    });
+  });
+
+  it('settles: saves pending changes and resolves with the saved revision', async () => {
+    const save = vi.fn((input: DesignUpdateInput) => Promise.resolve(ok(input.revision + 1)));
+    const { hook, change } = setup(save);
+    await expect(hook.result.current.settle()).resolves.toBe(1);
+    change('pending');
+    let revision: number | undefined;
+    await act(async () => {
+      revision = await hook.result.current.settle();
+    });
+    expect(revision).toBe(2);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('settle rejects when the design cannot be saved', async () => {
+    const save = vi.fn(() =>
+      Promise.reject(new ApiError(409, 'REVISION_CONFLICT', 'Changed elsewhere', {})),
+    );
+    const { hook, change } = setup(save);
+    change('x');
+    await act(async () => {
+      await expect(hook.result.current.settle()).rejects.toThrow(/cannot be saved/);
+    });
+    expect(hook.result.current.status).toBe('conflict');
   });
 });

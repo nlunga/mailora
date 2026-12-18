@@ -41,7 +41,7 @@ export function PreviewPane({
   doc: EmailDocument;
   device: Device;
   organisationName: string;
-  onSelectIssue: (issue: EmailIssue) => void;
+  onSelectIssue?: (issue: EmailIssue) => void;
 }) {
   const [tab, setTab] = useState<Tab>('email');
   const [result, setResult] = useState<EmailPreview | null>(null);

@@ -69,6 +69,13 @@ components render the canvas, library and inspector; `use-autosave.ts` saves to
 `PUT /api/designs/:id` with a revision check; the preview asks `POST /api/email/preview` for the
 real rendering and shows it in a sandboxed iframe.
 
+Templates, version history, saved sections and brand kits (ADR-0008) build on the same pieces.
+Templates are designs of kind `template` edited by the same builder; built-in templates live in
+`apps/api/src/modules/templates/library.ts`. Thumbnails reuse the canvas, read-only and scaled.
+Saved sections (`modules/sections`) are copied into designs with a version link. Snapshots
+(`designs/versions.ts`) are taken while saving, and brand kits (`modules/brand`) are applied by
+the shared pure `applyBrandKit` and checked by `brandIssues`.
+
 ### Request lifecycle (organisation-scoped endpoint)
 
 1. `onRequest` origin check rejects cross-origin state-changing requests (`lib/csrf.ts`).

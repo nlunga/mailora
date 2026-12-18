@@ -247,7 +247,7 @@ export function createSection(
       return row(
         taken,
         [
-          column(taken, [{ ...image('Company logo', 140), align: 'left' }], 40),
+          column(taken, [{ ...image('Company logo', 140), align: 'left', brandLogo: true }], 40),
           column(
             taken,
             [{ ...(block('menu') as Extract<EmailBlock, { type: 'menu' }>), align: 'right' }],

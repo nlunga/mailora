@@ -92,6 +92,35 @@ const NAV: NavItem[] = [
     ),
   },
   {
+    to: '/app/templates',
+    label: 'Templates',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <rect x="3" y="3" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
+        <rect x="11" y="3" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
+        <rect x="3" y="11" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
+        <rect x="11" y="11" width="6" height="6" rx="1.5" stroke="currentColor" strokeWidth="1.6" />
+      </svg>
+    ),
+  },
+  {
+    to: '/app/brand',
+    label: 'Brand kits',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path
+          d="M10 3a7 7 0 1 0 0 14c1 0 1.5-.7 1.5-1.4 0-1.2-1-1.6-1-2.6 0-.8.7-1.5 1.5-1.5h1.5A3.5 3.5 0 0 0 17 8c0-2.8-3.1-5-7-5Z"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+        <circle cx="6.5" cy="9" r="1" fill="currentColor" />
+        <circle cx="9" cy="6" r="1" fill="currentColor" />
+        <circle cx="12.5" cy="6.5" r="1" fill="currentColor" />
+      </svg>
+    ),
+  },
+  {
     to: '/app/settings/team',
     label: 'Team',
     icon: (

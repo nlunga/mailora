@@ -24,6 +24,9 @@ import { organisationRoutes } from './modules/organisations/routes.js';
 import { teamRoutes } from './modules/organisations/team-routes.js';
 import { emailRoutes } from './modules/email/routes.js';
 import { designRoutes } from './modules/designs/routes.js';
+import { brandRoutes } from './modules/brand/routes.js';
+import { sectionRoutes } from './modules/sections/routes.js';
+import { templateRoutes } from './modules/templates/routes.js';
 import { createRenderPool, type RenderPool } from '@mailora/email';
 
 declare module 'fastify' {
@@ -137,6 +140,9 @@ export async function buildApp({
   await app.register(segmentRoutes);
   await app.register(emailRoutes);
   await app.register(designRoutes);
+  await app.register(templateRoutes);
+  await app.register(sectionRoutes);
+  await app.register(brandRoutes);
 
   return app;
 }

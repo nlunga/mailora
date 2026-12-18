@@ -16,7 +16,16 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { EmailDocument, ImportOptions, SegmentDefinition } from '@mailora/shared';
+import type {
+  BrandKit,
+  DesignKind,
+  EmailDocument,
+  EmailRow,
+  ImportOptions,
+  SectionCategory,
+  SegmentDefinition,
+  TemplateCategory,
+} from '@mailora/shared';
 import {
   CONSENT_SOURCES,
   CONTACT_EMAIL_STATUSES,
@@ -531,7 +540,12 @@ export const emailDesigns = pgTable(
     organisationId: uuid('organisation_id')
       .notNull()
       .references(() => organisations.id, { onDelete: 'cascade' }),
+    /** `design` (an email) or `template` (a starting point for new emails). */
+    kind: text('kind').$type<DesignKind>().notNull().default('design'),
     name: text('name').notNull(),
+    /** Templates only (TEMPLATE_CATEGORIES). */
+    category: text('category').$type<TemplateCategory>(),
+    description: text('description').notNull().default(''),
     document: jsonb('document').$type<EmailDocument>().notNull(),
     revision: integer('revision').notNull().default(1),
     createdByUserId: uuid('created_by_user_id').references(() => users.id, {
@@ -544,9 +558,140 @@ export const emailDesigns = pgTable(
   },
   (t) => [
     uniqueIndex('email_designs_org_id_key').on(t.organisationId, t.id),
-    index('email_designs_org_updated_idx').on(t.organisationId, t.updatedAt.desc()),
+    index('email_designs_org_updated_idx').on(t.organisationId, t.kind, t.updatedAt.desc()),
     check('email_designs_name_length', sql`char_length(${t.name}) between 1 and 80`),
+    check('email_designs_kind', sql`${t.kind} in ('design', 'template')`),
+    check(
+      'email_designs_category',
+      sql`${t.category} is null or (${t.kind} = 'template' and ${t.category} in ('newsletter', 'announcement', 'promotion', 'product_launch', 'welcome', 'event', 'ecommerce', 'abandoned_cart', 'transactional', 'seasonal'))`,
+    ),
+    check('email_designs_description_length', sql`char_length(${t.description}) <= 300`),
     check('email_designs_document_object', sql`jsonb_typeof(${t.document}) = 'object'`),
     check('email_designs_revision_positive', sql`${t.revision} >= 1`),
+  ],
+);
+
+/**
+ * Snapshots of a design (ADR-0008): taken automatically while editing (at
+ * most one per 10 minutes), named by a user, or taken before a restore.
+ * Immutable; old automatic snapshots are pruned.
+ */
+export const emailDesignVersions = pgTable(
+  'email_design_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    designId: uuid('design_id').notNull(),
+    kind: text('kind').$type<'auto' | 'named' | 'restore'>().notNull(),
+    label: text('label'),
+    revision: integer('revision').notNull(),
+    document: jsonb('document').$type<EmailDocument>().notNull(),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'email_design_versions_design_fk',
+      columns: [t.organisationId, t.designId],
+      foreignColumns: [emailDesigns.organisationId, emailDesigns.id],
+    }).onDelete('cascade'),
+    index('email_design_versions_design_idx').on(t.organisationId, t.designId, t.createdAt.desc()),
+    check('email_design_versions_kind', sql`${t.kind} in ('auto', 'named', 'restore')`),
+    check(
+      'email_design_versions_label',
+      sql`(${t.kind} = 'named') = (${t.label} is not null) and char_length(coalesce(${t.label}, 'x')) between 1 and 80`,
+    ),
+    check('email_design_versions_document_object', sql`jsonb_typeof(${t.document}) = 'object'`),
+  ],
+);
+
+/** Saved sections (ADR-0008): one reusable row, with immutable versions. */
+export const emailSections = pgTable(
+  'email_sections',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    category: text('category').$type<SectionCategory>().notNull(),
+    /** The latest published version. */
+    version: integer('version').notNull().default(1),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    updatedByUserId: uuid('updated_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('email_sections_org_id_key').on(t.organisationId, t.id),
+    index('email_sections_org_name_idx').on(t.organisationId, t.name),
+    check('email_sections_name_length', sql`char_length(${t.name}) between 1 and 60`),
+    check('email_sections_version_positive', sql`${t.version} >= 1`),
+    check(
+      'email_sections_category',
+      sql`${t.category} in ('header', 'footer', 'navigation', 'product', 'promotion', 'cta', 'testimonial', 'layout', 'other')`,
+    ),
+  ],
+);
+
+export const emailSectionVersions = pgTable(
+  'email_section_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    sectionId: uuid('section_id').notNull(),
+    version: integer('version').notNull(),
+    row: jsonb('row').$type<EmailRow>().notNull(),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'email_section_versions_section_fk',
+      columns: [t.organisationId, t.sectionId],
+      foreignColumns: [emailSections.organisationId, emailSections.id],
+    }).onDelete('cascade'),
+    uniqueIndex('email_section_versions_section_version_key').on(t.sectionId, t.version),
+    check('email_section_versions_row_object', sql`jsonb_typeof(${t.row}) = 'object'`),
+  ],
+);
+
+/** Brand kits (ADR-0008). At most one default per organisation. */
+export const brandKits = pgTable(
+  'brand_kits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    isDefault: boolean('is_default').notNull().default(false),
+    kit: jsonb('kit').$type<BrandKit>().notNull(),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    updatedByUserId: uuid('updated_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    ...timestamps,
+  },
+  (t) => [
+    index('brand_kits_org_idx').on(t.organisationId, t.name),
+    uniqueIndex('brand_kits_one_default')
+      .on(t.organisationId)
+      .where(sql`${t.isDefault}`),
+    check('brand_kits_name_length', sql`char_length(${t.name}) between 1 and 60`),
+    check('brand_kits_kit_object', sql`jsonb_typeof(${t.kit}) = 'object'`),
   ],
 );

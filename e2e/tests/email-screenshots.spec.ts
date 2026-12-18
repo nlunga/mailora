@@ -376,3 +376,80 @@ test('capture email builder screenshots', async ({ browser }) => {
   await page.screenshot({ path: `${BUILDER_OUT}/builder-issues.png` });
   await context.close();
 });
+
+const TEMPLATES_OUT = path.resolve(BUILDER_OUT, '../templates');
+
+test('capture template, brand kit and history screenshots', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  await registerViaUi(page, {
+    name: 'Ada Lovelace',
+    email: uniqueEmail('template-shots'),
+    organisationName: 'Analytical Engines',
+  });
+  await page.getByRole('heading', { name: 'Welcome, Ada' }).waitFor();
+  const origin = new URL(page.url()).origin;
+  const kit = await page.request.post('/api/brand-kits', {
+    headers: { origin },
+    data: {
+      name: 'Analytical Engines',
+      kit: {
+        colours: {
+          primary: '#1e3a5f',
+          secondary: '#b08d57',
+          text: '#1f2933',
+          link: '#1e3a5f',
+          background: '#f3efe6',
+          contentBackground: '#ffffff',
+        },
+        palette: ['#e9dfc9'],
+        fonts: { body: 'helvetica', heading: 'georgia' },
+        button: {
+          backgroundColor: '#1e3a5f',
+          textColor: '#ffffff',
+          borderRadius: 2,
+          fontWeight: 600,
+        },
+      },
+    },
+  });
+  expect(kit.status(), await kit.text()).toBe(201);
+
+  await page.goto('/app/templates');
+  await page.getByRole('button', { name: 'Preview Monthly newsletter' }).waitFor();
+  await page.waitForTimeout(500); // thumbnails
+  await page.screenshot({ path: `${TEMPLATES_OUT}/template-library.png` });
+
+  await page.goto('/app/brand');
+  await page.getByRole('button', { name: 'Edit Analytical Engines' }).click();
+  await page.getByRole('dialog').waitFor();
+  await page.screenshot({ path: `${TEMPLATES_OUT}/brand-kit-editor.png` });
+  await page.keyboard.press('Escape');
+
+  // An email from a template, with the brand kit applied, a saved section and some history.
+  await page.goto('/app/templates');
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: 'Product launch' })
+    .getByRole('button', { name: 'Use template' })
+    .click();
+  await page.getByRole('button', { name: 'Create email' }).click();
+  await page.waitForURL(/\/app\/designs\/[0-9a-f-]{36}\/edit$/);
+  const canvas = page.getByRole('main', { name: 'Email canvas' });
+  // Template rows are named, so the footer's group is labelled "Footer".
+  await canvas.getByRole('group', { name: 'Footer', exact: true }).focus();
+  await page.getByRole('button', { name: 'Save as reusable section' }).click();
+  await page.getByRole('textbox', { name: 'Section name' }).fill('Standard footer');
+  await page.getByRole('combobox', { name: 'Category' }).selectOption('footer');
+  await page.getByRole('button', { name: 'Save section' }).click();
+  await page.getByText('A copy of Standard footer, version 1.').waitFor();
+  await page.screenshot({ path: `${TEMPLATES_OUT}/builder-saved-section.png` });
+
+  await page.getByRole('button', { name: 'History' }).click();
+  await page.getByRole('textbox', { name: 'Name this version' }).fill('Ready for review');
+  await page.getByRole('button', { name: 'Save named version' }).click();
+  await page.getByText('Ready for review', { exact: true }).waitFor();
+  await page.screenshot({ path: `${TEMPLATES_OUT}/builder-history.png` });
+  await context.close();
+});

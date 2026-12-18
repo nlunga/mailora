@@ -1,5 +1,8 @@
 import type { OrganisationRole, Permission } from './permissions.js';
-import type { EmailDocument } from './email/document.js';
+import type { EmailDocument, EmailRow } from './email/document.js';
+import type { BrandKit } from './email/brand.js';
+import type { DesignKind, TemplateCategory } from './email/designs.js';
+import type { SectionCategory } from './email/sections.js';
 import type { EmailIssue } from './email/lint.js';
 import type { MergeFields } from './email/merge-tags.js';
 import type {
@@ -222,7 +225,11 @@ export interface EmailPreview {
 
 export interface DesignSummary {
   id: string;
+  kind: DesignKind;
   name: string;
+  /** Templates only. */
+  category: TemplateCategory | null;
+  description: string;
   /** Increases with every save; a save must name the revision it was made from. */
   revision: number;
   rowCount: number;
@@ -238,6 +245,51 @@ export interface DesignDetail extends DesignSummary {
 
 export interface DesignSaved {
   revision: number;
+  updatedAt: string;
+}
+
+/** A snapshot in a design's history (content fetched separately). */
+export interface DesignVersionSummary {
+  id: string;
+  /** `auto`: taken while editing; `named`: saved by someone; `restore`: taken before a restore. */
+  kind: 'auto' | 'named' | 'restore';
+  label: string | null;
+  /** The design revision this snapshot holds. */
+  revision: number;
+  createdAt: string;
+  createdBy: { id: string; name: string } | null;
+}
+
+export interface DesignVersionDetail extends DesignVersionSummary {
+  document: EmailDocument;
+}
+
+/** A built-in template that ships with Mailora. */
+export interface LibraryTemplate {
+  key: string;
+  name: string;
+  category: TemplateCategory;
+  description: string;
+  document: EmailDocument;
+}
+
+export interface SavedSectionSummary {
+  id: string;
+  name: string;
+  category: SectionCategory;
+  /** The latest version; copies in designs name the version they came from. */
+  version: number;
+  /** The latest version's row. */
+  row: EmailRow;
+  updatedAt: string;
+  updatedBy: { id: string; name: string } | null;
+}
+
+export interface BrandKitSummary {
+  id: string;
+  name: string;
+  isDefault: boolean;
+  kit: BrandKit;
   updatedAt: string;
 }
 

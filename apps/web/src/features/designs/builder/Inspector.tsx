@@ -37,6 +37,7 @@ import {
   updateRow,
   updateSettings,
 } from './model';
+import { BrandKitSection, SavedSectionPanel } from './reuse';
 
 const FONT_OPTIONS = (Object.keys(EMAIL_FONTS) as EmailFont[]).map((k) => ({
   value: k,
@@ -167,6 +168,7 @@ function SettingsPanel({ settings: s }: { settings: EmailSettings }) {
   const edit = useEdit();
   return (
     <>
+      <BrandKitSection brandKitId={s.brandKitId} />
       <Section title="Inbox">
         <TextInput
           label="Preview text"
@@ -403,6 +405,14 @@ function BlockPanel({ block }: { block: EmailBlock }) {
             onChange={(borderRadius) =>
               borderRadius !== undefined && edit.block(id, { borderRadius }, 'radius')
             }
+          />
+          <Toggle
+            label="This is the brand logo"
+            checked={block.brandLogo ?? false}
+            onChange={(brandLogo) =>
+              edit.block(id, { brandLogo: brandLogo || undefined }, 'brandLogo')
+            }
+            hint="Applying a brand kit replaces it with the kit’s logo."
           />
         </Section>
       );
@@ -912,6 +922,7 @@ function RowPanel({ row }: { row: EmailRow }) {
     });
   return (
     <>
+      <SavedSectionPanel row={row} />
       <Section title="Section">
         <TextInput
           label="Name"

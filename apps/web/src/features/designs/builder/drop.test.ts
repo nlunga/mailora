@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { emailDocumentSchema, starterDocument } from '@mailora/shared';
 import { applyDrop, insertionTarget, type DropResult } from './drop';
-import { blockById, findBlock } from './model';
+import { blockById, findBlock, replaceWithSavedSection } from './model';
 
 const doc = starterDocument();
 const col = doc.rows[0]!.columns[0]!.id;
@@ -94,6 +94,82 @@ describe('insertionTarget', () => {
     expect(insertionTarget(doc, { kind: 'row', id: 'row-footer' }, section)).toEqual({
       kind: 'rows',
       index: 2,
+    });
+  });
+});
+
+describe('saved sections', () => {
+  const footer = doc.rows[1]!;
+  const link = { id: '7d3f1c9e-8a51-4c3b-9b0e-2f6d4a1e5c70', version: 3 };
+
+  it('inserts a fresh copy linked to the saved version', () => {
+    const r = ok(
+      applyDrop(
+        doc,
+        { kind: 'saved-section', sectionId: link.id, version: 3, row: footer },
+        { kind: 'rows', index: 0 },
+      ),
+    );
+    const row = r.doc.rows[0]!;
+    expect(row.savedSection).toEqual(link);
+    expect(row.id).not.toBe(footer.id);
+    expect(row.columns[0]!.blocks[0]!.id).not.toBe(footer.columns[0]!.blocks[0]!.id);
+    expect(r.select).toEqual({ kind: 'row', id: row.id });
+  });
+
+  it('replaces a copy with a newer version in place, refusing past the block limit', () => {
+    const inserted = ok(
+      applyDrop(
+        doc,
+        { kind: 'saved-section', sectionId: link.id, version: 3, row: footer },
+        { kind: 'rows', index: 1 },
+      ),
+    );
+    const rowId = inserted.doc.rows[1]!.id;
+    const newer = { ...footer, backgroundColor: '#eeeeee' };
+    const r = replaceWithSavedSection(inserted.doc, rowId, newer, { ...link, version: 4 });
+    const done = ok(r as DropResult);
+    expect(done.doc.rows).toHaveLength(inserted.doc.rows.length);
+    expect(done.doc.rows[1]).toMatchObject({
+      backgroundColor: '#eeeeee',
+      savedSection: { ...link, version: 4 },
+    });
+
+    const big = {
+      ...footer,
+      columns: [
+        {
+          ...footer.columns[0]!,
+          blocks: Array.from({ length: 50 }, (_, i) => ({
+            ...footer.columns[0]!.blocks[0]!,
+            id: `b${i}`,
+          })),
+        },
+      ],
+    };
+    let full = inserted.doc;
+    for (let i = 0; i < 9; i++) {
+      full = {
+        ...full,
+        rows: [
+          ...full.rows,
+          {
+            ...big,
+            id: `big${i}`,
+            columns: [
+              {
+                ...big.columns[0]!,
+                id: `c${i}`,
+                blocks: big.columns[0]!.blocks.map((b) => ({ ...b, id: `${b.id}-${i}` })),
+              },
+            ],
+          },
+        ],
+      };
+    }
+    expect(replaceWithSavedSection(full, rowId, big, link)).toHaveProperty('refused');
+    expect(replaceWithSavedSection(doc, 'missing', footer, link)).toEqual({
+      refused: 'That section no longer exists.',
     });
   });
 });
