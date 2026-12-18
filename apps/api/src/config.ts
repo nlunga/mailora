@@ -50,6 +50,19 @@ const envSchema = z.object({
     .default(20 * 1024 * 1024),
   /** Most data rows one import may contain. */
   IMPORT_MAX_ROWS: z.coerce.number().int().min(1).max(1_000_000).default(100_000),
+  /**
+   * Where social icons in emails are served from (`<base><network>.png`).
+   * Empty uses MJML's icons on Mailjet's CDN, a third party. Must end in /.
+   */
+  EMAIL_SOCIAL_ICON_BASE_URL: z
+    .string()
+    .trim()
+    .default('')
+    .refine((v) => v === '' || (/^https:\/\/[^\s"'<>]+\/$/.test(v) && URL.canParse(v)), {
+      message: 'Use an https:// address ending in /',
+    }),
+  /** Longest an email may take to render (a fresh worker gets 15 s more to start). */
+  EMAIL_RENDER_TIMEOUT_MS: z.coerce.number().int().min(3000).max(60_000).default(10_000),
 });
 
 export type AppConfig = z.infer<typeof envSchema> & { appOrigin: string };

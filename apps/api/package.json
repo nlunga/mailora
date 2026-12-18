@@ -19,6 +19,7 @@
     "@fastify/cookie": "^11.1.6",
     "@fastify/helmet": "^13.2.1",
     "@fastify/rate-limit": "^11.3.0",
+    "@mailora/email": "0.1.0",
     "@mailora/shared": "0.1.0",
     "@node-rs/argon2": "^2.2.2",
     "csv-parse": "^7.0.3",

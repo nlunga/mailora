@@ -16,7 +16,7 @@
   "scripts": {
     "dev:api": "npm run dev -w @mailora/api",
     "dev:web": "npm run dev -w @mailora/web",
-    "build": "npm run build -w @mailora/shared && npm run build -w @mailora/api && npm run build -w @mailora/web",
+    "build": "npm run build -w @mailora/shared && npm run build -w @mailora/email && npm run build -w @mailora/api && npm run build -w @mailora/web",
     "typecheck": "npm run typecheck --workspaces --if-present && tsc -p e2e/tsconfig.json",
     "lint": "eslint .",
     "format": "prettier --write .",

@@ -135,6 +135,10 @@ An imported row's `values` are emptied in the same transaction that records its 
 
 Definitions are compiled to a WHERE clause on `contacts` at each use (ADR-0005). They reference audiences, tags and custom fields by id, without foreign keys, because the references live inside jsonb. Deleting a referenced row leaves the segment unusable until it is edited (400 `SEGMENT_INVALID`), never silently wider. The cached count is written only if `updated_at` still matches the definition that was counted. While a segment is evaluated, the audiences, tags and fields it names are locked `FOR SHARE`, so a concurrent delete cannot widen it mid-query.
 
+### Email designs (migration 0011)
+
+`email_designs`: `name` (1–80 characters; not unique, so copies can share a name), `document jsonb` (checked to be an object; its shape is enforced by the shared `emailDocumentSchema` on every write), `revision` (starts at 1, increases with every save; a save must name the current revision, ADR-0007), `created_by_user_id` and `updated_by_user_id` (set null when the user is deleted). Indexed by `(organisation_id, updated_at desc)` for the list. Forced RLS with all four policies; designs may be deleted. At most 500 per organisation, enforced under `lockForLimit`.
+
 **Credential and token functions (migration 0005).** Both are `SECURITY DEFINER`, owned by `mailora_owner`, with `search_path = public, pg_temp`. EXECUTE is revoked from PUBLIC and granted to `mailora_app`.
 
 - `app_credentials_for_email(email)` returns one `(user_id, password_hash)` row for an exact email. It is used only by login.

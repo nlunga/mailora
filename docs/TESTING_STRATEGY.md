@@ -72,6 +72,27 @@ Visual regression baselines once the design stabilises; load tests for imports a
 - Review-fix block: year-0000 dates, Unicode case folding, remaining operators, unreadable stored definitions, the segment-list rate limit, and the effective statement timeout.
 - 18 mutation checks, all caught (2026-12-18).
 
+## Email document model and renderer (slice 9)
+
+- `packages/shared/src/email/email.test.ts`: schema defaults and limits, unsafe links, sources, colours and fonts, column widths, unique ids, merge-tag parsing and `personalise` escaping, and each lint rule (including contrast against the nearest background).
+- `packages/email/src/render.test.ts`: every block type renders; every font; escaping of text and attributes; HTML-block sanitising with reported removals; merge tags kept for sending; column, group, visibility and fluid-image layout; the Gmail size warning; the exact plain-text output.
+- `packages/email/src/pool.test.ts`: the real worker thread (loaded through tsx), caching, queue limit, queue deadline, timeout with worker replacement, start-up allowance, shared concurrent renders, frozen results, idle shutdown and restart, and close.
+- `packages/email/src/merge.test.ts`: the independent review's injection reproductions, rendered, filled with hostile contact values and parsed with parse5 (no event handlers, no unsafe links or sources); token forgery; unvalidated documents; nesting cap, CSS newline, image bounds and plain-text decoding.
+- `apps/api/test/email.test.ts`: rendering and filling merge fields, merge tags checked per organisation, error paths into the document, authentication, the body limit, one render per user, subject control characters, the 60-a-minute limit and the mapping of renderer errors.
+- `e2e/tests/email-screenshots.spec.ts` renders a sample newsletter through the API and captures it at desktop and phone widths (`docs/screenshots/email/`), with placeholder images served locally.
+
+## Email designs and builder (slice 10)
+
+- `apps/api/test/designs.test.ts` (12 tests): a stale save refused while another connection changes the row mid-request, renames audited but not content saves, designs over the 200 KB cap refused with a 400, create from the starter, list summaries without documents, save with revision checks, four simultaneous saves of one revision (exactly one wins), validation errors keyed by path, unsafe links refused, duplicate and delete with audit rows, the 500-design limit, cross-organisation access (404 for every route, and unfiltered SQL under another tenant's RLS context sees nothing), read-only versus designer permissions, and authentication.
+- `apps/web/src/features/designs/builder/model.test.ts`: every library block, layout and section passes the document schema with unique ids; move (within and across columns, drop positions counted before the move), rows, duplicate with fresh ids, update keeps id and type and shares unchanged rows, column layouts never lose blocks, limits; history (undo, redo, typing merged into one step, the 100-entry cap, selections dropped when their item disappears, refusals as notices).
+- `drop.test.ts`: every drop kind (new block into a column or between rows, moving blocks and rows, sections and layouts) and where click-to-add inserts.
+- `rich-text.test.tsx`: DOM to model for marks, links, lists and line breaks; hostile or pasted markup (scripts, event handlers, `javascript:` links, links with quotes or spaces) reduced to text; round trip model → React → model; text always escaped.
+- `use-autosave.test.ts`: edits typed during an in-flight save are saved when the builder closes, 403/404 stop saving for good, debounce and maximum wait, only changed fields sent with the revision, one save in flight, conflict stops saving, network errors retried with backoff, invalid (400) and too-large (413) designs not retried until changed, invalid documents never sent, disabled when read-only, pending changes saved on close.
+- `api.test.ts`: overlapping previews wait and retry only on `RENDER_IN_PROGRESS`.
+- `EditableText.test.tsx` and `DesignsPage.test.tsx`: no edit on focus and blur alone, plain-text paste, undo handed to the builder, read-only rendering; list, duplicate, two-step delete, create and open, read-only view.
+- `e2e/tests/email-builder.spec.ts` (Chromium, desktop and Pixel 7): inline heading editing, dragging a block and a section from the library into place, undo and redo, an unsafe link rejected in the inspector, duplicate and delete, autosave then reload, the real rendered preview with sample data, the mobile preview width, plain text and checks; a save from an out-of-date copy refused with "save my version as a copy"; adding by tapping on any screen size; selecting, moving, duplicating and deleting with the keyboard alone (and Delete ignored from inspector controls). Drag and drop is skipped on the mobile project (no native drag on touch; tapping is covered).
+- `e2e/tests/email-screenshots.spec.ts` also captures the designs list and builder (`docs/screenshots/builder/`).
+
 ## Email in tests (slice 5)
 
 - **API integration tests:**

@@ -1,0 +1,123 @@
+import type { ReactNode } from 'react';
+import { EMAIL_BLOCK_TYPES, type EmailBlockType } from '@mailora/shared';
+import { BLOCK_HINTS, BLOCK_LABELS, LAYOUTS, SECTIONS } from './blocks';
+import { dispatchDrop, startDrag } from './Canvas';
+import { useBuilder } from './context';
+import { insertionTarget, type DragPayload } from './drop';
+
+const BLOCK_ICONS: Record<EmailBlockType, string> = {
+  heading: 'H',
+  text: '¶',
+  image: '▣',
+  button: '▭',
+  divider: '—',
+  spacer: '↕',
+  social: '◎',
+  menu: '☰',
+  video: '▶',
+  html: '</>',
+};
+
+function LibraryItem({
+  payload,
+  title,
+  hint,
+  icon,
+}: {
+  payload: DragPayload;
+  title: string;
+  hint: string;
+  icon: ReactNode;
+}) {
+  const { state, dispatch, setDrag, setDropTarget } = useBuilder();
+  return (
+    <li>
+      <button
+        type="button"
+        draggable
+        onDragStart={(e) => startDrag(e, payload, setDrag)}
+        onDragEnd={() => {
+          setDrag(null);
+          setDropTarget(null);
+        }}
+        onClick={() =>
+          dispatchDrop(dispatch, payload, insertionTarget(state.doc, state.selection, payload))
+        }
+        className="flex w-full cursor-grab items-center gap-2.5 rounded-md border border-ink-200 bg-white px-2.5 py-2 text-left shadow-xs hover:border-brand-400 hover:bg-brand-50/40 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none active:cursor-grabbing"
+        aria-label={`Add ${title}`}
+        title={`${hint}. Drag onto the email, or click to add after the selection.`}
+      >
+        <span
+          aria-hidden="true"
+          className="flex size-7 shrink-0 items-center justify-center rounded bg-ink-100 font-mono text-xs font-semibold text-ink-700"
+        >
+          {icon}
+        </span>
+        <span className="min-w-0">
+          <span className="block text-sm font-medium text-ink-900">{title}</span>
+          <span className="block truncate text-xs text-ink-500">{hint}</span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-2 px-3 py-3">
+      <h2 className="px-1 text-xs font-semibold tracking-wide text-ink-500 uppercase">{title}</h2>
+      <ul className="flex flex-col gap-1.5">{children}</ul>
+    </section>
+  );
+}
+
+export function Library() {
+  return (
+    <div className="flex flex-col">
+      <p className="px-4 pt-3 text-xs text-ink-500">
+        Drag onto the email, or click to add after the selected item.
+      </p>
+      <Group title="Blocks">
+        {EMAIL_BLOCK_TYPES.map((type) => (
+          <LibraryItem
+            key={type}
+            payload={{ kind: 'new-block', blockType: type }}
+            title={BLOCK_LABELS[type]}
+            hint={BLOCK_HINTS[type]}
+            icon={BLOCK_ICONS[type]}
+          />
+        ))}
+      </Group>
+      <Group title="Sections">
+        {SECTIONS.map((s) => (
+          <LibraryItem
+            key={s.key}
+            payload={{ kind: 'section', key: s.key }}
+            title={s.label}
+            hint={s.hint}
+            icon="▤"
+          />
+        ))}
+      </Group>
+      <Group title="Layouts">
+        {LAYOUTS.map((l) => (
+          <LibraryItem
+            key={l.key}
+            payload={{ kind: 'layout', widths: l.widths }}
+            title={l.label}
+            hint="Empty columns to fill with blocks"
+            icon={
+              <span className="flex h-3.5 w-5 gap-px">
+                {(typeof l.widths === 'number' ? Array<number>(l.widths).fill(1) : l.widths).map(
+                  (w, i) => (
+                    <span key={i} className="rounded-[1px] bg-ink-500" style={{ flex: w }} />
+                  ),
+                )}
+              </span>
+            }
+          />
+        ))}
+      </Group>
+    </div>
+  );
+}

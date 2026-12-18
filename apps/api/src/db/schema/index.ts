@@ -16,7 +16,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { ImportOptions, SegmentDefinition } from '@mailora/shared';
+import type { EmailDocument, ImportOptions, SegmentDefinition } from '@mailora/shared';
 import {
   CONSENT_SOURCES,
   CONTACT_EMAIL_STATUSES,
@@ -517,5 +517,36 @@ export const segments = pgTable(
     check('segments_name_length', sql`char_length(${t.name}) between 1 and 80`),
     check('segments_definition_object', sql`jsonb_typeof(${t.definition}) = 'object'`),
     check('segments_last_count_nonnegative', sql`${t.lastCount} is null or ${t.lastCount} >= 0`),
+  ],
+);
+
+/**
+ * Saved email designs (ADR-0007). `document` is validated by the shared
+ * schema on every write; `revision` guards against lost updates.
+ */
+export const emailDesigns = pgTable(
+  'email_designs',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    document: jsonb('document').$type<EmailDocument>().notNull(),
+    revision: integer('revision').notNull().default(1),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    updatedByUserId: uuid('updated_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('email_designs_org_id_key').on(t.organisationId, t.id),
+    index('email_designs_org_updated_idx').on(t.organisationId, t.updatedAt.desc()),
+    check('email_designs_name_length', sql`char_length(${t.name}) between 1 and 80`),
+    check('email_designs_document_object', sql`jsonb_typeof(${t.document}) = 'object'`),
+    check('email_designs_revision_positive', sql`${t.revision} >= 1`),
   ],
 );

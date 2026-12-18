@@ -56,6 +56,35 @@ Measured on the dev servers on this Mac, not the target host. Organisation of 23
 
 Substring conditions scan the organisation's rows (no trigram index under forced RLS, AUD-047), so cost grows linearly with list size. The 10 s statement timeout bounds the worst case. Tag, audience and custom-field conditions at this scale are still to measure on the target host.
 
+### Email rendering (slice 9, 2026-12-18)
+
+Measured on this Mac with the built packages (`node`, no dev tooling), not the target host. Sample: a 20-row, two-column email (160 blocks, 124 KB of minified HTML).
+
+| Measure                                        | Result                          |
+| ---------------------------------------------- | ------------------------------- |
+| First render (worker start + MJML load)        | 1.2 s                           |
+| Warm renders (20 runs)                         | p50 22 ms, p95 34 ms, max 45 ms |
+| Event-loop lag during 10 queued renders        | ≤ 2.2 ms                        |
+| Process RSS: before / worker active / idle-out | 76 MB / 175–210 MB / 93 MB      |
+| Cached repeat through the dev API              | 8 ms                            |
+
+Adversarial inputs (the independent reviewer's probes, 2026-12-18): 12 HTML blocks of 3,999 nested elements took about 1.2 s per render before the 32-level depth cap and 34–46 ms after it; 12 blocks of 58 nests 31 deep took about 1.3 s (mostly MJML's minifier, 592 ms of it on its own) before the 1,500-element cap and 31 ms after it. Under the cap, the worst HTML-heavy cases render in 10–35 ms. The heaviest documents that fit in the 256 KB body limit render in about 125 ms (a 100-row grid of buttons). Larger documents (742 KB of inline text: 255 ms) are refused by the body limit.
+
+Controls: one render at a time (one core at most), one preview in flight per user, a 256 MB worker heap cap, a queue of 20, a 10 s timeout, a 5-minute idle shutdown and a 32-entry result cache. The sample email exceeds Gmail's 102 KB clip, which is why the renderer minifies and warns at that size.
+
+### Email builder (slice 10, 2026-12-18)
+
+Measured on this Mac with Node (the builder's model code, outside the browser), on the largest document the library can build within the limits: 43 rows, 496 blocks, 110 KB of JSON.
+
+| Operation per edit                      | p50      | p95      |
+| --------------------------------------- | -------- | -------- |
+| Reducer edit (typing in the last block) | 0.008 ms | 0.015 ms |
+| Design checks (`lintEmailDocument`)     | 0.55 ms  | 0.74 ms  |
+| Schema check before each autosave       | 1.2 ms   | 4.3 ms   |
+| Serialising the autosave body           | 0.22 ms  | 0.43 ms  |
+
+In the browser (headless Chromium on this Mac, development build, 493-block design): typing 30 characters into the last heading re-rendered only the edited block (60 renders, which is 30 doubled by React's development StrictMode, instead of all 493 blocks per keystroke; measured with a temporary counter after the independent review found the original memoisation ineffective, AUD-111). With the Event Timing API, the slowest key event took 56 ms and the median of those over 16 ms was 16 ms (one frame). Not yet measured in a production build or on modest hardware. Autosave sends the whole document (capped at 200 KB) at most every 1.5 s while editing (10 s maximum wait), one request at a time. The builder is a separate lazy chunk of 27.9 KB gzip; the entry chunk is 115.5 KB gzip (budget 130 KB).
+
 ## Budgets
 
 | Resource       | Budget (2 GB host)                                                                           |

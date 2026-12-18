@@ -78,6 +78,13 @@
       "when": 1797562119879,
       "tag": "0010_segments",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797609023774,
+      "tag": "0011_email_designs",
+      "breakpoints": true
     }
   ]
 }

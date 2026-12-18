@@ -58,6 +58,11 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     children: [
       {
+        // The builder is full screen, outside the app shell, and in its own chunk.
+        path: '/app/designs/:id/edit',
+        element: page(() => import('./features/designs/builder/BuilderPage')),
+      },
+      {
         path: '/app',
         element: <AppShell />,
         children: [
@@ -93,6 +98,7 @@ export const router = createBrowserRouter([
             path: 'segments/:id',
             element: page(() => import('./features/segments/SegmentEditorPage')),
           },
+          { path: 'designs', element: page(() => import('./features/designs/DesignsPage')) },
           {
             path: 'settings/team',
             element: page(() => import('./features/organisations/TeamPage')),

@@ -36,6 +36,11 @@ flowchart TB
     perm[permissions.ts: roles → permissions]
     schemas[schemas/: Zod input schemas]
     types[api-types.ts: response contracts]
+    emaildoc[email/: document model, merge tags, lint]
+  end
+  subgraph emailpkg["packages/email (server only)"]
+    pool[pool.ts: worker pool + cache] --> worker[render-worker.ts]
+    worker --> render[render.ts: MJML compile, sanitise, plain text]
   end
   subgraph api["apps/api"]
     routes[modules/*/routes.ts] --> scope[lib/organisation-scope.ts]
@@ -50,8 +55,19 @@ flowchart TB
     features --> client[lib/api.ts]
   end
   api --> shared
+  api --> emailpkg
+  emailpkg --> shared
   web --> shared
 ```
+
+Email rendering is CPU-bound, so the API never renders on its event loop. A single worker thread is
+started on first use, renders one email at a time, and exits after 5 minutes idle (ADR-0006).
+
+The email builder (`apps/web/src/features/designs/builder`, ADR-0007) is a full-screen lazy route
+outside the app shell. A pure model (`model.ts`, `drop.ts`) edits the shared document; React
+components render the canvas, library and inspector; `use-autosave.ts` saves to
+`PUT /api/designs/:id` with a revision check; the preview asks `POST /api/email/preview` for the
+real rendering and shows it in a sandboxed iframe.
 
 ### Request lifecycle (organisation-scoped endpoint)
 

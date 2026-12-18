@@ -1,4 +1,7 @@
 import type { OrganisationRole, Permission } from './permissions.js';
+import type { EmailDocument } from './email/document.js';
+import type { EmailIssue } from './email/lint.js';
+import type { MergeFields } from './email/merge-tags.js';
 import type {
   ConsentSource,
   ContactEmailStatus,
@@ -205,6 +208,37 @@ export interface SegmentDetail extends SegmentSummary {
   definition: SegmentDefinition;
   problems: SegmentProblem[];
   createdAt: string;
+}
+
+export interface EmailPreview {
+  /** Responsive HTML; merge tags are tokens, filled with `fillMergeFields(html, merge, …)`. */
+  html: string;
+  text: string;
+  issues: EmailIssue[];
+  /** Gmail clips emails over EMAIL_LIMITS.clipBytes. */
+  sizeBytes: number;
+  merge: MergeFields;
+}
+
+export interface DesignSummary {
+  id: string;
+  name: string;
+  /** Increases with every save; a save must name the revision it was made from. */
+  revision: number;
+  rowCount: number;
+  updatedAt: string;
+  /** Who saved last; null once that account is deleted. */
+  updatedBy: { id: string; name: string } | null;
+}
+
+export interface DesignDetail extends DesignSummary {
+  document: EmailDocument;
+  createdAt: string;
+}
+
+export interface DesignSaved {
+  revision: number;
+  updatedAt: string;
 }
 
 export interface SegmentPreview {

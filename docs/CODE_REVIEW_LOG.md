@@ -239,3 +239,76 @@ The self-review found AUD-059 and AUD-060 (both fixed) and three layout problems
 - No test drives the 503 path through a route; the timeout mapping and the effective limit are tested directly.
 
 **Final status: Approved with follow-ups.**
+
+## 2026-12-18: Slice 9: email document model and MJML renderer
+
+- **Files/modules:**
+  - Shared: `email/document.ts` (versioned design schema), `email/merge-tags.ts` (tag grammar, context-aware `fillMergeFields`, `personaliseText`), `email/lint.ts`, `email/starter.ts`; `EmailPreview` in `api-types.ts`.
+  - New package `packages/email` (`@mailora/email`): `to-mjml.ts`, `sanitize.ts`, `merge.ts` (tokeniser), `plain-text.ts`, `render.ts`, `pool.ts` + `render-worker.ts`.
+  - API: `modules/email/routes.ts` (`POST /api/email/preview`), renderer pool on the app (closed on shutdown), `EMAIL_SOCIAL_ICON_BASE_URL` and `EMAIL_RENDER_TIMEOUT_MS`.
+  - Build: package added to the root build; E2E typecheck resolves workspace sources.
+  - Docs: ADR-0006; screenshots in `docs/screenshots/email/`.
+- **Intended behaviour:** brief §9.8: a structured, validated document as the source of truth; MJML rendering with responsive layout, inlined CSS, a plain-text alternative, link and image checks, accessible markup and a compatibility report; rendering never blocks requests.
+- **Reviewer type:** (1) author self-review, including screenshot inspection and measurements; (2) **independent review** by a separate read-only review agent (probes in a scratch directory, parse5 checks of filled output), then (3) **independent re-review** of the fixes by the same agent.
+
+### Checks executed (final state)
+
+| Command                                   | Result                                                                                                                      |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                           | Pass: email 33, shared 59, api 228, web 72 (392 tests); build ok; web entry chunk unchanged at 115.1 KB gzip                |
+| `npm run e2e` (desktop + Pixel 7)         | Pass: 17 passed, 1 skipped by design                                                                                        |
+| `npm run e2e:screenshots`                 | Pass; sample newsletter at desktop and phone widths, personalised, in `docs/screenshots/email/`                             |
+| `npm audit --omit=dev --audit-level=high` | 0 high or critical; 41 moderate from MJML's dependencies, accepted (AUD-091)                                                |
+| Mutation checks (32)                      | 31 caught; 1 equivalent (a redundant branch, deleted)                                                                       |
+| Built package under plain `node`          | Worker resolves from `dist`; renders                                                                                        |
+| Measurements (this Mac, built code)       | 20-row email: cold 1.2 s, warm p50 22 ms / p95 34 ms, event-loop lag ≤ 2.2 ms, RSS 76 → 175–210 → 93 MB after idle shutdown |
+
+### Findings
+
+- **Independent review:** two P1s. Merge tags were filled by a regex over finished HTML, so a tag could span markup (AUD-093). Contact values could become `javascript:` links (AUD-094). The fix was a redesign: per-render random tokens with a recorded context, filled by escaping, URL validation or percent-encoding. P3s: the shared worker could be tied up by heavy HTML (AUD-095), and the renderer trusted its input (AUD-096). P4s: AUD-097 to AUD-101.
+- **Re-review:** confirmed both P1s and AUD-096 fixed and found no way to break the token design. It found a race in the per-user guard (AUD-105, P3), a remaining minifier cost (AUD-095, now capped at 1,500 HTML elements), a lint/sanitiser mismatch (AUD-106), and notes (AUD-107, AUD-108). All addressed.
+- **Self-review:** fonts with quoted names crashed rendering (AUD-102, found by the screenshot test); stacked images were not fluid on phones (AUD-103, found in screenshots); the E2E typecheck depended on built output (fixed); accepted: MJML advisories (AUD-091), Outlook visibility limits (AUD-104); mitigated: third-party social icons (AUD-092).
+
+### Follow-ups
+
+- Self-host social icons and set `EMAIL_SOCIAL_ICON_BASE_URL` before any sending (slice 12).
+- Templates and campaigns must store the document and render it, never stored HTML, and fill each output once with `fillMergeFields`; build send-time values only from the organisation's known merge tags.
+- Per-organisation render limits with plans (billing slice); measure rendering on the target VPS.
+- The builder UI (slice 10) should surface lint and render issues by block id.
+
+**Final status: Approved with follow-ups.**
+
+## 2026-12-18: Slice 10: saved email designs and the visual builder
+
+- **Files/modules:**
+  - Shared: `email/designs.ts` (create/update schemas with revision, `designNameSchema`, `copyName`); `restoreMergeTags` in `email/merge-tags.ts`; a 200 KB document size cap and `utf8Length` in `email/document.ts`; `DesignSummary`/`DesignDetail`/`DesignSaved` in `api-types.ts`.
+  - API: migration `0011_email_designs` (forced RLS, four policies); `modules/designs/routes.ts` (list, get, create, revision-checked save, duplicate, delete); path-keyed validation errors shared with the preview route.
+  - Web: `features/designs/` — designs list; full-screen lazy builder (`builder/`): pure model and reducer with history, drop logic, rich-text converter and inline editor, canvas, library (blocks, sections, layouts), inspector, preview pane, issues, export, autosave hook; nav item and routes.
+  - Tests: `designs.test.ts`; web model, drop, rich-text, editor, autosave, API and page tests; `email-builder.spec.ts`; builder screenshots.
+  - Docs: ADR-0007; screenshots in `docs/screenshots/builder/`.
+- **Intended behaviour:** brief §9.1–9.5 and §9.10: component library, canvas, inspector, toolbar with save status, undo/redo, device previews, issues and export; drag and drop with keyboard and click alternatives; inline editing; autosave that never silently overwrites another person's work.
+- **Reviewer type:** (1) author self-review, including screenshot inspection, browser measurements and mutation checks; (2) **independent review** by a separate read-only review agent (probe tests in a scratch directory). The fixes for its findings were verified by tests, mutation checks and measurement, **not by a second independent re-review**.
+
+### Checks executed (final state)
+
+| Command                                   | Result                                                                                                                                                                       |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                           | Pass: email 33, shared 61, api 240, web 118 (452 tests); build ok; entry chunk 115.5 KB gzip (budget 130); builder chunk 27.9 KB gzip, loaded on demand                      |
+| `npm run e2e` (desktop + Pixel 7)         | Pass: 23 passed, 3 skipped by design (drag and keyboard tests on the touch profile; one earlier skip)                                                                        |
+| Builder screenshots                       | Designs list, editing, mobile preview and checks in `docs/screenshots/builder/`, reviewed                                                                                    |
+| `npm audit --omit=dev --audit-level=high` | 0 high or critical (moderate advisories from MJML's dependencies, AUD-091)                                                                                                   |
+| Mutation checks (34)                      | 31 caught; 3 survivors each covered by a tested second layer (row lock and revision-guarded UPDATE, caught together by a race test; list organisation filter, caught by RLS) |
+| Measurements (this Mac)                   | 496-block model: edit 0.008 ms, checks 0.55 ms, schema 1.2 ms (p50). Browser, 493 blocks: 2 block renders per keystroke (dev StrictMode), slowest key event 56 ms            |
+
+### Findings
+
+- **Independent review:** no P0 or P1; tenant isolation, authorisation, the revision check, the rich-text converter, the preview sandbox and export were probed and held. P2s: edits typed during an in-flight save were lost on leaving, with no warning when changes could not be saved (AUD-109); valid documents could exceed the API body limit (AUD-110); canvas memoisation was defeated by the context, contradicting the performance doc (AUD-111); rows and blocks were not keyboard-selectable (AUD-112). P3s: 403/404 retried forever (AUD-113); name not validated before saving (AUD-115); preview and export colliding on the render guard (AUD-116); Delete from inspector controls (AUD-117). P4s: AUD-114, 118, 119 (accepted), AUD-120 (mitigated). All P2 and P3 findings fixed with tests.
+- **Self-review:** autosave looped on 400 and retried 413 forever (AUD-121); focusing text without changes recorded an edit (AUD-122, found in screenshots); a late-attached rejection made a slice 9 pool test flaky (AUD-123); mutation survivors led to a revision-guarded UPDATE, a deterministic race test, and rename-audit and export-fallback tests.
+
+### Follow-ups
+
+- Slice 11: version history, templates, brand kits, reusable sections (versioned), image uploads and library (or an image proxy, AUD-120).
+- Slice 12: campaigns copy the design's document at creation; test sends from the builder once delivery exists.
+- Measure the builder in a production build on modest hardware; consider a layers panel for very long emails.
+
+**Final status: Approved with follow-ups.**

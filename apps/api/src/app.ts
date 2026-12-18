@@ -22,6 +22,9 @@ import { taxonomyRoutes } from './modules/contacts/taxonomy-routes.js';
 import { invitationRoutes } from './modules/invitations/routes.js';
 import { organisationRoutes } from './modules/organisations/routes.js';
 import { teamRoutes } from './modules/organisations/team-routes.js';
+import { emailRoutes } from './modules/email/routes.js';
+import { designRoutes } from './modules/designs/routes.js';
+import { createRenderPool, type RenderPool } from '@mailora/email';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -31,6 +34,8 @@ declare module 'fastify' {
     loginThrottle: LoginThrottle;
     resetThrottle: { perRequester: LoginThrottle; perAccount: LoginThrottle };
     jobs: JobSender;
+    /** Email rendering, off the event loop; started on first use. */
+    renderer: RenderPool;
   }
 }
 
@@ -70,6 +75,8 @@ export async function buildApp({
     perAccount: new LoginThrottle(10, 60 * 60 * 1000),
   });
   app.decorate('jobs', jobs);
+  app.decorate('renderer', createRenderPool({ timeoutMs: config.EMAIL_RENDER_TIMEOUT_MS }));
+  app.addHook('onClose', () => app.renderer.close());
 
   await app.register(helmet);
   await app.register(cookie);
@@ -128,6 +135,8 @@ export async function buildApp({
   await app.register(exportRoutes);
   await app.register(importRoutes);
   await app.register(segmentRoutes);
+  await app.register(emailRoutes);
+  await app.register(designRoutes);
 
   return app;
 }

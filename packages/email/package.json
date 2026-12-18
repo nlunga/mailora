@@ -1,0 +1,32 @@
+{
+  "name": "@mailora/email",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Server-side email rendering: document model to MJML, HTML and plain text",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@mailora/shared": "0.1.0",
+    "mjml-core": "5.4.1",
+    "mjml-preset-core": "5.4.1",
+    "sanitize-html": "^2.19.0",
+    "htmlparser2": "^12.0.0"
+  },
+  "devDependencies": {
+    "@types/sanitize-html": "^2.16.0",
+    "parse5": "^8.1.1",
+    "tsx": "^4.23.16"
+  },
+  "sideEffects": false
+}

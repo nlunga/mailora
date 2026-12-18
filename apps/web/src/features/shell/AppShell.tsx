@@ -76,6 +76,22 @@ const NAV: NavItem[] = [
     ),
   },
   {
+    to: '/app/designs',
+    label: 'Email designs',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <rect x="3" y="4" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.6" />
+        <path
+          d="M3.5 5 10 10l6.5-5M6 13h4"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    ),
+  },
+  {
     to: '/app/settings/team',
     label: 'Team',
     icon: (
