@@ -115,3 +115,91 @@ The self-review, screenshot inspection and E2E runs found AUD-041 to AUD-044 (tw
 - **AUD-011:** still open; moved to slice 6.
 
 **Final status: Approved with follow-ups.**
+
+## 2026-12-17: Slice 6: contacts, audiences, tags, custom fields and consent history
+
+- **Files/modules:**
+  - API: `modules/contacts/{service,taxonomy-routes,contact-routes}.ts`, `lib/pagination.ts`, members pagination in `modules/organisations/routes.ts`, `findPgError` export in `lib/errors.ts`, `app.ts`.
+  - Migrations: `drizzle/0006_contacts_and_audiences.sql` (hand-ordered), `0007_contacts_rls.sql`, `0008_suppression_list.sql`.
+  - Shared: `contacts.ts`, `schemas/contacts.ts`, `api-types.ts`.
+  - Web: Contacts list (bulk actions), contact detail, new contact, Audiences, Fields & tags; `Checkbox`, `use-debounced`; Team page "Load more"; `Alert` accepts `className`.
+  - Tooling: E2E web server runs with `--bypass-lock` beside local dev (Vite 8).
+- **Intended behaviour:** per-organisation contacts with per-audience subscription status, address-level suppression, typed custom fields, tags, append-only history, keyset lists and bulk actions; consent attestation for manual subscribes; unsubscribes are permanent for team actions. Fixes AUD-011.
+- **Reviewer type:** (1) author self-review, including screenshot inspection; (2) **independent review** by a separate read-only review agent, which ran the suites, probed the API with throwaway tests and ran `EXPLAIN` as the app role.
+
+### Design notes checked
+
+- **Composite foreign keys** on `(organisation_id, id)` between tenant tables; the owner role (BYPASSRLS) still cannot link two organisations' rows (tested).
+- **Forced RLS** on all eight new tables; `contact_events` and `suppressed_addresses` are select/insert only.
+- **Effective state** has one definition (`effectiveState`), used by the list filter, audience counts and detail page.
+- **History** records changed field names, not values; deleting a contact audits only its id.
+
+### Checks executed (final state)
+
+| Command                                   | Result                                                                                                                        |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                           | Pass: shared 26, api 164, web 50 (240 tests); build ok; web entry chunk 115 KB gzip, contacts pages 2–3.5 KB each             |
+| `npm run e2e` (desktop + Pixel 7)         | Pass: 13 passed, 1 skipped by design                                                                                          |
+| `npm run e2e:screenshots`                 | Pass; eight new screenshots under `docs/screenshots/contacts/`                                                                |
+| `npm audit --omit=dev --audit-level=high` | 0 vulnerabilities                                                                                                             |
+| Mutation checks (17)                      | 16 caught. The cursor key pattern (AUD-048) survives alone because the 22007/22008 mapping catches the same input: two layers |
+| Migrations 0006–0008 on dev/test/e2e      | Applied; RLS enabled and forced verified with `psql`                                                                          |
+
+### Findings
+
+The independent review found 1 P1, 4 P2, 4 P3 and 4 P4 issues (AUD-045 to AUD-057). The P1 (re-subscribing an unsubscribed contact via pending or removal) and every P2 and P3 are fixed with regression tests; two P4s are fixed, one accepted, one open. Fixing AUD-047 (unused trigram indexes) leaves search as an indexed scan of the organisation's rows, tracked as AUD-058.
+
+The self-review found AUD-059 and AUD-060 (both fixed) and three layout problems in the screenshots (fixed).
+
+### Follow-ups
+
+- **AUD-058:** contact search speed on large lists is unmeasured.
+- **AUD-055:** history is capped at the latest 100 events.
+- **AUD-051:** no deterministic deadlock test; the fix rests on the fixed lock order.
+- Lifting a suppression-list entry is reserved for the person's own confirmation (forms, slice 17).
+
+**Final status: Approved with follow-ups.**
+
+## 2026-12-18: Slice 7: CSV contact import and export
+
+- **Files/modules:**
+  - API: `modules/imports/{staging,process,routes}.ts`, `modules/contacts/{export-routes,filters}.ts` (list filters extracted from `contact-routes.ts`), `jobs/{queue,worker,session-cleanup}.ts`, `config.ts` (`IMPORT_MAX_BYTES`, `IMPORT_MAX_ROWS`), `app.ts`.
+  - Migration: `drizzle/0009_contact_imports.sql` (hand-ordered index before FK; RLS; two `SECURITY DEFINER` maintenance functions).
+  - Shared: `imports.ts` (statuses, start schema, mapping suggestions, row validator, CSV output with formula neutralising), `api-types.ts`.
+  - Web: Import contacts page (upload + history), import detail (mapping with preview, progress, result), Import/Export on Contacts; `apiUpload` sends the file as the raw body.
+  - Tooling: E2E setup now runs migrations (AUD-074); dependency `csv-parse` 7.0.3 (MIT, no dependencies).
+- **Intended behaviour:** brief §8 import validation, previews, error reporting and background batches without loading the file into memory; export of the filtered list. Imports never alter existing memberships, so they cannot re-subscribe anyone; listed addresses come back suppressed; subscribed imports need consent attestation.
+- **Reviewer type:** (1) author self-review, including screenshot inspection and load runs on the dev servers; (2) **independent review** by a separate read-only review agent (ran the suites, probed jsonb and csv-parse behaviour).
+
+### Checks executed (final state)
+
+| Command                                   | Result                                                                                                                                         |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                           | Pass: shared 36, api 201, web 61 (298 tests); build ok; entry chunk 114.9 KB gzip; import pages 1.7–3.5 KB gzip                                |
+| `npm run e2e` (desktop + Pixel 7)         | Pass: 15 passed, 1 skipped by design (new: import → problem report → export)                                                                   |
+| `npm run e2e:screenshots`                 | Pass; four new screenshots (`import-mapping-desktop/mobile`, `import-result`, `imports-desktop`)                                               |
+| `npm audit --omit=dev --audit-level=high` | 0 vulnerabilities                                                                                                                              |
+| Mutation checks (24 distinct)             | All caught after the fixes. Before them, "cancel ignored between batches" survived (no mid-run cancel test); the review flagged the same gap   |
+| Migrations from empty                     | All ten applied to a throwaway database, then dropped; 0009 patched into dev/test/e2e by hand (it was edited before ever leaving this machine) |
+| Load (dev servers, this Mac)              | 100,000 rows / 7.7 MB: upload 4.5 s, import 20.7 s, worker peak about 97 MB; export of 132,500 contacts 4.6–7.4 s, API peak about 108 MB       |
+
+### Findings
+
+- **Independent review:** no P0–P2 issues; 4 P3 and 7 P4 (AUD-061 to AUD-072).
+  - All four P3s are fixed with tests: NUL bytes, first-invalid-occurrence duplicates, stuck imports, and starting an expired upload.
+  - Of the P4s, four are fixed (row numbers, apostrophe round trip, stale uploads, polling and `aria-live`).
+  - Four P4s are accepted with reasons: the concurrent-create re-lock, attempt counting on runs over 3 hours, writes to fields deleted mid-run, and an expired report link.
+- **Self-review:**
+  - Measurement found a quadratic duplicate pre-pass (AUD-073, 48 s for 20,000 rows).
+  - A wrong `singletonKey` claim (AUD-075).
+  - The unmigrated E2E database (AUD-074).
+  - A design limit recorded as AUD-076: the export is a synchronous streamed download.
+  - Two layout problems in the mobile preview and a duplicated page heading, all fixed.
+
+### Follow-ups
+
+- Measure import, export and memory on the 2 vCPU / 2 GB target host, with the production build.
+- Nginx `client_max_body_size` ≥ `IMPORT_MAX_BYTES` and request buffering off for `/api/imports` (deployment phase).
+- AUD-068 before raising `IMPORT_MAX_ROWS`; AUD-076 if exports of very large lists become common.
+
+**Final status: Approved with follow-ups.**

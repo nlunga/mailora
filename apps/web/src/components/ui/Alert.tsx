@@ -10,11 +10,19 @@ const tones: Record<Tone, string> = {
   info: 'bg-brand-50 text-brand-800 border-brand-200',
 };
 
-export function Alert({ tone = 'info', children }: { tone?: Tone; children: ReactNode }) {
+export function Alert({
+  tone = 'info',
+  className,
+  children,
+}: {
+  tone?: Tone;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
     <div
       role={tone === 'danger' ? 'alert' : 'status'}
-      className={cn('rounded-md border px-3.5 py-3 text-sm', tones[tone])}
+      className={cn('rounded-md border px-3.5 py-3 text-sm', tones[tone], className)}
     >
       {children}
     </div>

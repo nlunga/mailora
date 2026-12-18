@@ -58,6 +58,77 @@ erDiagram
 | `user_tokens`   | no (user-owned, looked up by hash only)     | no                                                                | unique `token_hash`; index `(user_id, purpose)`, `expires_at`; purpose enum `email_verification`/`password_reset` |
 | `invitations`   | yes                                         | enabled + forced (select/insert/update/delete by `app.org_id`)    | unique `token_hash`; partial unique `(organisation_id, email)` while pending; lowercase email check               |
 
+### Contacts and audiences (migrations 0006, 0007)
+
+```mermaid
+erDiagram
+  organisations ||--o{ audiences : owns
+  organisations ||--o{ contacts : owns
+  audiences ||--o{ audience_memberships : has
+  contacts ||--o{ audience_memberships : "subscribes via"
+  contacts ||--o{ contact_tags : has
+  tags ||--o{ contact_tags : labels
+  organisations ||--o{ custom_fields : defines
+  contacts ||--o{ contact_events : "history of"
+
+  contacts { uuid id PK
+    text email "lower-case; unique per organisation"
+    jsonb attributes "custom field values keyed by custom_fields.id"
+    enum email_status "active | bounced | suppressed" }
+  audience_memberships { uuid audience_id PK
+    uuid contact_id PK
+    enum status "subscribed | pending | unsubscribed"
+    enum source "manual | import | form | api | unsubscribe_link | system" }
+  contact_events { bigint id PK
+    enum kind
+    jsonb metadata "field names and reasons, never values" }
+```
+
+| Table                  | RLS                                      | Key constraints / indexes                                                                                                                                                          |
+| ---------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `audiences`            | enabled + forced; all four policies      | unique `(organisation_id, id)`, unique `(organisation_id, lower(name))`                                                                                                            |
+| `contacts`             | enabled + forced; all four policies      | unique `(organisation_id, id)`, unique `(organisation_id, email)`; `(organisation_id, created_at desc, id desc)` for keyset lists; email lower-case and `attributes` object checks |
+| `audience_memberships` | enabled + forced; all four policies      | PK `(audience_id, contact_id)`; `(organisation_id, contact_id)`, `(organisation_id, audience_id, status)`; composite FKs to both parents                                           |
+| `tags`                 | enabled + forced; all four policies      | unique `(organisation_id, id)`, unique `(organisation_id, lower(name))`                                                                                                            |
+| `contact_tags`         | enabled + forced; all four policies      | PK `(contact_id, tag_id)`; `(organisation_id, tag_id)`; composite FKs to both parents                                                                                              |
+| `custom_fields`        | enabled + forced; all four policies      | unique `(organisation_id, key)`; key format check `^[a-z][a-z0-9_]{0,39}$`                                                                                                         |
+| `contact_events`       | enabled + forced; SELECT and INSERT only | `(organisation_id, contact_id, id desc)`; composite FK to `contacts` (cascade); audience and actor set null on delete                                                              |
+
+**Composite foreign keys.** Every link between two tenant tables references `(organisation_id, id)`, backed by a unique index on the parent. A membership, tag link or event therefore cannot join rows from different organisations, even for a role that bypasses RLS. The parent's unique index must be created before the foreign key; `0006` is hand-ordered for this, because Drizzle emits foreign keys first.
+
+**Subscription model.** Subscription status is per audience. An address problem (`bounced`, `suppressed`) on the contact overrides every audience: `effectiveState()` in `@mailora/shared` is the single definition, and only `active` + `subscribed` is sendable. An `unsubscribed` membership can be moved to `pending` (re-confirmation) but never straight back to `subscribed`, by hand or in bulk.
+
+**Suppression list (migration 0008).** `suppressed_addresses (organisation_id, email_hash, reason)` keeps a SHA-256 of the normalised address, never the address. Deleting a contact who is suppressed, bounced or unsubscribed from any audience adds an entry. Re-adding that address, or changing a contact's email to it, makes the contact suppressed, and a team member cannot lift it. RLS: select and insert only. Unsubscribed memberships are never deleted by the app, so the per-audience record survives too.
+
+**Search.** There are no trigram indexes: LIKE is not leakproof, so PostgreSQL will not use such an index under FORCE RLS. Search filters the organisation's rows via `contacts_org_created_idx` (AUD-058).
+
+**Custom field values** live in `contacts.attributes`, keyed by the field's id rather than its key. Deleting a field makes its values unreachable at once, and a new field that reuses the key never inherits old values. Orphaned values are ignored on read and dropped the next time that contact's custom fields are saved.
+
+### Contact imports (migration 0009)
+
+| Table                 | RLS                                                  | Key constraints / indexes                                                                                                                                   |
+| --------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contact_imports`     | enabled + forced; SELECT, INSERT, UPDATE (no DELETE) | unique `(organisation_id, id)`; `(organisation_id, created_at desc, id desc)` for the history; partial index on `rows_expire_at`; non-negative count checks |
+| `contact_import_rows` | enabled + forced; SELECT, INSERT, UPDATE (no DELETE) | PK `(import_id, row_number)`; composite FK `(organisation_id, import_id)` to `contact_imports` (cascade); `values` must be a JSON array                     |
+
+**No file storage.** The upload is parsed as it streams in, and its rows are written straight to `contact_import_rows` in batches of 500, each batch in its own short transaction. Row data therefore gets the same RLS isolation as any tenant table, and the API and worker need no shared disk.
+
+**Lifecycle.** `uploading` → `uploaded` (waiting for the column mapping) → `queued` → `processing` → `completed`, `failed` or `cancelled`. `rows_expire_at` controls retention:
+
+- 24 hours after upload while the import waits for its mapping;
+- cleared while it is queued or running;
+- 7 days after it ends;
+- immediately for discarded uploads and failed uploads.
+
+An imported row's `values` are emptied in the same transaction that records its outcome. Only failed and skipped rows keep their cells, for the downloadable problem report.
+
+**Maintenance functions.** Two `SECURITY DEFINER` functions, like the 0005 ones, because the hourly maintenance job has no organisation context. Neither takes table, column or organisation input. The app role has no DELETE policy on either table.
+
+- `app_purge_expired_import_rows(batch)` deletes one bounded batch of rows whose import has passed `rows_expire_at`, then deletes the records of unstarted imports that have no rows left.
+- `app_fail_stalled_imports(hours)` marks `queued` or `processing` imports with no progress (`last_activity_at`) for 6 hours as failed, and schedules their rows for purge (AUD-063).
+
+**Duplicates within a file.** Each batch checks its valid rows against `email_hash` (SHA-256 of the normalised address), which is recorded only on rows that imported. The first _valid_ occurrence of an address wins, and the comparison uses the same normalisation as the validator. The partial index `(import_id, email_hash)` keeps the lookup to one index probe per row. An earlier set-based SQL pre-pass picked the first occurrence even when it was invalid (AUD-062). Before that was found, it also planned as a nested loop: 5.4 s for 5,000 rows (AUD-073).
+
 **Credential and token functions (migration 0005).** Both are `SECURITY DEFINER`, owned by `mailora_owner`, with `search_path = public, pg_temp`. EXECUTE is revoked from PUBLIC and granted to `mailora_app`.
 
 - `app_credentials_for_email(email)` returns one `(user_id, password_hash)` row for an exact email. It is used only by login.
@@ -88,12 +159,14 @@ handlers re-read data under `withTenant`.
 1. Tenant-owned tables: `organisation_id uuid not null references organisations on delete cascade`, plus a composite index leading with `organisation_id`.
 2. Add RLS policies in the same release (`drizzle-kit generate --custom`).
 3. `timestamptz` everywhere; UUID primary keys for externally visible ids; `bigint identity` for high-volume append-only tables.
-4. Large-table listing uses keyset pagination on `(organisation_id, created_at, id)`.
+4. Large-table listing uses keyset pagination on `(organisation_id, created_at, id)`. The cursor carries `created_at::text` so microsecond precision survives the round trip (a JavaScript `Date` keeps only milliseconds).
 5. Migrations must be backward compatible with the previous app version (expand → migrate → contract).
+6. Links between tenant tables use composite foreign keys on `(organisation_id, id)`.
+7. Check the plan of any set-based `UPDATE … FROM (subquery)` under RLS with realistic row counts. A nested loop over a subquery is quadratic (AUD-073).
 
 ## Planned entities
 
-Contacts, audiences, segments, tags, consent records, contact activities, campaigns,
+Segments, campaigns,
 campaign_recipients, templates and versions, email documents, brand kits, reusable blocks,
 automations/nodes/executions, sending domains, provider configs, delivery events, analytics
 aggregates, API keys, integrations, billing, invitations, user tokens (verification/reset). Each

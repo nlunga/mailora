@@ -41,6 +41,15 @@ const envSchema = z.object({
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(10),
   /** Failed logins allowed per account within 15 minutes before it is throttled. */
   LOGIN_FAILURES_PER_ACCOUNT: z.coerce.number().int().min(1).default(10),
+  /** Largest CSV upload accepted, in bytes (the reverse proxy's body limit must allow it). */
+  IMPORT_MAX_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024)
+    .max(200 * 1024 * 1024)
+    .default(20 * 1024 * 1024),
+  /** Most data rows one import may contain. */
+  IMPORT_MAX_ROWS: z.coerce.number().int().min(1).max(1_000_000).default(100_000),
 });
 
 export type AppConfig = z.infer<typeof envSchema> & { appOrigin: string };

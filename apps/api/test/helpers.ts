@@ -109,7 +109,7 @@ export async function register(
 
 /** Authenticated request helper; adds the session cookie and same-origin header. */
 export function as(app: FastifyInstance, cookie: string) {
-  return (method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: unknown) =>
+  return (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, payload?: unknown) =>
     app.inject({
       method,
       url,

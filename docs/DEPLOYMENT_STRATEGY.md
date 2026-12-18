@@ -8,6 +8,10 @@
 
 - Ubuntu LTS, 2 vCPU / 2–4 GB RAM / 40+ GB SSD, firewall allowing 22/80/443 only.
 - Nginx: TLS termination, serves `apps/web/dist` as static files, proxies `/api/` to the API on `127.0.0.1:3000`.
+  Contact imports upload the CSV as the request body, so `client_max_body_size` must be at least
+  `IMPORT_MAX_BYTES` (default 20 MB; Nginx's own default of 1 MB would refuse most files). Keep
+  `proxy_request_buffering off` for `/api/imports` so the API streams the upload instead of Nginx
+  spooling it to disk first (unverified until the Nginx config exists).
 - PostgreSQL on the same host initially; movable later (see `SYSTEM_ARCHITECTURE.md`).
 - API (`node apps/api/dist/server.js`) and worker (`node apps/api/dist/worker.js`) as two processes under systemd or Docker Compose with memory limits. The worker needs only `DATABASE_URL` (app role); its tuning variables are in `apps/api/src/jobs/config.ts`. The packaging decision will be recorded as an ADR in the deployment phase.
 

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   CreateInvitationInput,
   InvitationSummary,
@@ -12,11 +12,19 @@ const membersKey = (orgId: string | undefined) => ['organisation', orgId, 'membe
 const invitationsKey = (orgId: string | undefined) =>
   ['organisation', orgId, 'invitations'] as const;
 
+/** Members, 100 per page, ordered by name (AUD-011). */
 export function useMembers(orgId: string | undefined) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: membersKey(orgId),
-    queryFn: () =>
-      api<{ members: MemberSummary[] }>('/api/organisation/members').then((r) => r.members),
+    initialPageParam: null as string | null,
+    queryFn: ({ pageParam }) =>
+      api<{ members: MemberSummary[]; nextCursor: string | null }>(
+        `/api/organisation/members${pageParam ? `?cursor=${encodeURIComponent(pageParam)}` : ''}`,
+      ),
+    getNextPageParam: (last) => last.nextCursor,
+    select: (data) => ({
+      members: data.pages.flatMap((p) => p.members),
+    }),
     enabled: Boolean(orgId),
   });
 }

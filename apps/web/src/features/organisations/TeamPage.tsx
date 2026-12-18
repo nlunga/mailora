@@ -92,10 +92,22 @@ export default function TeamPage() {
       {members.data && (
         <MembersTable
           organisationId={active.id}
-          members={members.data}
+          members={members.data.members}
           actorRole={active.role}
           canManage={canManage}
         />
+      )}
+      {members.hasNextPage && (
+        <div className="text-center">
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={members.isFetchingNextPage}
+            onClick={() => void members.fetchNextPage()}
+          >
+            Load more members
+          </Button>
+        </div>
       )}
     </div>
   );

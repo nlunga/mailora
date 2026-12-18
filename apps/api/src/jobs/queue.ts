@@ -27,6 +27,18 @@ export const QUEUES = {
       deleteAfterSeconds: 7 * 24 * 3600,
     },
   },
+  contactImport: {
+    name: 'contacts.import',
+    options: {
+      // The handler resumes from the first unprocessed row, so retries are safe.
+      retryLimit: 3,
+      retryDelay: 30,
+      retryBackoff: true,
+      // A 100,000-row import takes minutes; an hour leaves room on a slow host.
+      expireInSeconds: 60 * 60,
+      deleteAfterSeconds: 7 * 24 * 3600,
+    },
+  },
 } as const satisfies Record<string, { name: string; options: Omit<Queue, 'name'> }>;
 
 /** Hourly, at a minute chosen to avoid the top-of-hour cron rush. */
@@ -110,4 +122,16 @@ export async function enqueuePlatformEmailAfterCommit(
     log.error({ err, kind: job.kind }, 'failed to enqueue platform email');
     return false;
   }
+}
+
+/** Contact import jobs carry ids only; the rows stay in the tenant's staging table. */
+export interface ContactImportJob {
+  organisationId: string;
+  importId: string;
+}
+
+export function enqueueContactImport(jobs: JobSender, job: ContactImportJob) {
+  // A double start is prevented by the import's status check under its row
+  // lock, not here: the standard queue policy does not deduplicate jobs.
+  return jobs.send(QUEUES.contactImport.name, job);
 }

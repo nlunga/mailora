@@ -78,7 +78,9 @@ export default defineConfig({
       },
     },
     {
-      command: 'npm run dev -w @mailora/web',
+      // Vite 8 refuses a second dev server per project; this one uses its own
+      // port and API, so it may run beside a local `npm run dev:web`.
+      command: 'npm run dev -w @mailora/web -- --bypass-lock',
       cwd: '..',
       url: WEB_ORIGIN,
       reuseExistingServer: false,

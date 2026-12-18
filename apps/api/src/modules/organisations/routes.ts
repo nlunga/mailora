@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import {
   createOrganisationSchema,
   switchOrganisationSchema,
@@ -9,11 +10,17 @@ import { memberships, users } from '../../db/schema/index.js';
 import { setTenantContext, withTenant } from '../../db/tenant.js';
 import { recordAudit } from '../../lib/audit.js';
 import { parseInput } from '../../lib/errors.js';
+import { decodeCursor, encodeCursor } from '../../lib/pagination.js';
 import { clientMeta, requireAuth } from '../../lib/http.js';
 import { inActiveOrganisation, requireMembership } from '../../lib/organisation-scope.js';
 import { buildMeResponse } from '../auth/routes.js';
 import { setActiveOrganisation, type AuthContext } from '../auth/sessions.js';
 import { createOrganisationWithOwner, listOrganisationsForUser } from './service.js';
+
+const membersQuery = z.object({
+  cursor: z.string().max(400).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(100),
+});
 
 export async function organisationRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/organisations', async (request) => {
@@ -70,11 +77,14 @@ export async function organisationRoutes(app: FastifyInstance): Promise<void> {
 
   app.get('/api/organisation/members', async (request) => {
     const auth = await requireAuth(request);
-    const members = await inActiveOrganisation(
+    const { cursor, limit } = parseInput(membersQuery, request.query);
+    const page = await inActiveOrganisation(
       app.db,
       auth,
       'members:read',
-      async ({ tx, organisationId }): Promise<MemberSummary[]> => {
+      async ({ tx, organisationId }) => {
+        // Keyset pagination on (name, user id) (AUD-011).
+        const after = cursor ? decodeCursor(cursor) : null;
         // Explicit organisation filter: the memberships RLS policy also exposes
         // the caller's own memberships in other organisations.
         const rows = await tx
@@ -87,12 +97,26 @@ export async function organisationRoutes(app: FastifyInstance): Promise<void> {
           })
           .from(memberships)
           .innerJoin(users, eq(users.id, memberships.userId))
-          .where(eq(memberships.organisationId, organisationId))
+          .where(
+            and(
+              eq(memberships.organisationId, organisationId),
+              after
+                ? sql`(${users.name}, ${users.id}) > (${after.key}, ${after.id}::uuid)`
+                : undefined,
+            ),
+          )
           .orderBy(asc(users.name), asc(users.id))
-          .limit(500);
-        return rows.map((r) => ({ ...r, joinedAt: r.joinedAt.toISOString() }));
+          .limit(limit + 1);
+        const items: MemberSummary[] = rows
+          .slice(0, limit)
+          .map((r) => ({ ...r, joinedAt: r.joinedAt.toISOString() }));
+        const last = items[items.length - 1];
+        return {
+          members: items,
+          nextCursor: rows.length > limit && last ? encodeCursor(last.name, last.userId) : null,
+        };
       },
     );
-    return { members };
+    return page;
   });
 }

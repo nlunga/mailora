@@ -32,6 +32,36 @@ const NAV: NavItem[] = [
     ),
   },
   {
+    to: '/app/contacts',
+    label: 'Contacts',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <rect x="3" y="3.5" width="14" height="13" rx="2" stroke="currentColor" strokeWidth="1.6" />
+        <circle cx="10" cy="8.5" r="2.2" stroke="currentColor" strokeWidth="1.6" />
+        <path
+          d="M6.5 14c.6-1.5 1.9-2.3 3.5-2.3s2.9.8 3.5 2.3"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    ),
+  },
+  {
+    to: '/app/audiences',
+    label: 'Audiences',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path
+          d="M4 5h12M4 10h12M4 15h7"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    ),
+  },
+  {
     to: '/app/settings/team',
     label: 'Team',
     icon: (

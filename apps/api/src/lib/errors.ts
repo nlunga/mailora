@@ -50,7 +50,7 @@ export function isUniqueViolation(err: unknown, constraint?: string): boolean {
   return pgErr?.code === '23505' && (!constraint || pgErr.constraint === constraint);
 }
 
-function findPgError(err: unknown): { code?: string; constraint?: string } | undefined {
+export function findPgError(err: unknown): { code?: string; constraint?: string } | undefined {
   // Drizzle wraps driver errors; walk the cause chain.
   let current: unknown = err;
   for (let depth = 0; current && depth < 5; depth++) {

@@ -2,17 +2,30 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   boolean,
+  foreignKey,
   index,
   inet,
+  integer,
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { ORGANISATION_ROLES } from '@mailora/shared';
+import type { ImportOptions } from '@mailora/shared';
+import {
+  CONSENT_SOURCES,
+  CONTACT_EMAIL_STATUSES,
+  CONTACT_EVENT_KINDS,
+  CUSTOM_FIELD_TYPES,
+  IMPORT_ROW_OUTCOMES,
+  IMPORT_STATUSES,
+  ORGANISATION_ROLES,
+  SUBSCRIPTION_STATUSES,
+} from '@mailora/shared';
 
 const timestamps = {
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -193,5 +206,285 @@ export const invitations = pgTable(
       .on(t.organisationId, t.email)
       .where(sql`accepted_at IS NULL AND revoked_at IS NULL`),
     index('invitations_organisation_created_idx').on(t.organisationId, t.createdAt),
+  ],
+);
+
+// ---- Contacts and audiences (slice 6) ---------------------------------------
+//
+// Every child table references its parents through (organisation_id, id), so a
+// row can never link records from two organisations even if a query is wrong.
+
+export const contactEmailStatus = pgEnum('contact_email_status', CONTACT_EMAIL_STATUSES);
+export const subscriptionStatus = pgEnum('subscription_status', SUBSCRIPTION_STATUSES);
+export const consentSource = pgEnum('consent_source', CONSENT_SOURCES);
+export const customFieldType = pgEnum('custom_field_type', CUSTOM_FIELD_TYPES);
+export const contactEventKind = pgEnum('contact_event_kind', CONTACT_EVENT_KINDS);
+
+export const audiences = pgTable(
+  'audiences',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description'),
+    /** New sign-ups through forms start as `pending` until confirmed (forms slice). */
+    doubleOptIn: boolean('double_opt_in').notNull().default(true),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('audiences_org_id_key').on(t.organisationId, t.id),
+    uniqueIndex('audiences_org_name_key').on(t.organisationId, sql`lower(${t.name})`),
+  ],
+);
+
+export const contacts = pgTable(
+  'contacts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    /** Stored trimmed and lower-cased; unique per organisation (duplicate detection). */
+    email: text('email').notNull(),
+    firstName: text('first_name'),
+    lastName: text('last_name'),
+    /** Custom field values keyed by custom_fields.id. */
+    attributes: jsonb('attributes').$type<Record<string, unknown>>().notNull().default({}),
+    /** Address-level deliverability state; overrides every audience subscription. */
+    emailStatus: contactEmailStatus('email_status').notNull().default('active'),
+    emailStatusChangedAt: timestamp('email_status_changed_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('contacts_org_id_key').on(t.organisationId, t.id),
+    uniqueIndex('contacts_org_email_key').on(t.organisationId, t.email),
+    index('contacts_org_created_idx').on(t.organisationId, t.createdAt.desc(), t.id.desc()),
+    // No trigram indexes: LIKE operators are not leakproof, so PostgreSQL will
+    // not use them as index conditions on a FORCE RLS table (AUD-047).
+  ],
+);
+
+export const audienceMemberships = pgTable(
+  'audience_memberships',
+  {
+    organisationId: uuid('organisation_id').notNull(),
+    audienceId: uuid('audience_id').notNull(),
+    contactId: uuid('contact_id').notNull(),
+    status: subscriptionStatus('status').notNull(),
+    /** Where the current status came from (consent source). */
+    source: consentSource('source').notNull(),
+    statusChangedAt: timestamp('status_changed_at', { withTimezone: true }).notNull().defaultNow(),
+    subscribedAt: timestamp('subscribed_at', { withTimezone: true }),
+    unsubscribedAt: timestamp('unsubscribed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'audience_memberships_pkey', columns: [t.audienceId, t.contactId] }),
+    index('audience_memberships_contact_idx').on(t.organisationId, t.contactId),
+    index('audience_memberships_audience_status_idx').on(t.organisationId, t.audienceId, t.status),
+    foreignKey({
+      name: 'audience_memberships_audience_fk',
+      columns: [t.organisationId, t.audienceId],
+      foreignColumns: [audiences.organisationId, audiences.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'audience_memberships_contact_fk',
+      columns: [t.organisationId, t.contactId],
+      foreignColumns: [contacts.organisationId, contacts.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+export const tags = pgTable(
+  'tags',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('tags_org_id_key').on(t.organisationId, t.id),
+    uniqueIndex('tags_org_name_key').on(t.organisationId, sql`lower(${t.name})`),
+  ],
+);
+
+export const contactTags = pgTable(
+  'contact_tags',
+  {
+    organisationId: uuid('organisation_id').notNull(),
+    contactId: uuid('contact_id').notNull(),
+    tagId: uuid('tag_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'contact_tags_pkey', columns: [t.contactId, t.tagId] }),
+    index('contact_tags_tag_idx').on(t.organisationId, t.tagId),
+    foreignKey({
+      name: 'contact_tags_contact_fk',
+      columns: [t.organisationId, t.contactId],
+      foreignColumns: [contacts.organisationId, contacts.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'contact_tags_tag_fk',
+      columns: [t.organisationId, t.tagId],
+      foreignColumns: [tags.organisationId, tags.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+export const customFields = pgTable(
+  'custom_fields',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    /** Merge-tag key, e.g. `company` → {{ contact.company }}. Immutable. */
+    key: text('key').notNull(),
+    label: text('label').notNull(),
+    type: customFieldType('type').notNull(),
+    ...timestamps,
+  },
+  (t) => [uniqueIndex('custom_fields_org_key_key').on(t.organisationId, t.key)],
+);
+
+/**
+ * Append-only contact history, including consent: who changed what, when,
+ * from which source. The application role may insert and read only.
+ */
+export const contactEvents = pgTable(
+  'contact_events',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    organisationId: uuid('organisation_id').notNull(),
+    contactId: uuid('contact_id').notNull(),
+    kind: contactEventKind('kind').notNull(),
+    audienceId: uuid('audience_id').references(() => audiences.id, { onDelete: 'set null' }),
+    source: consentSource('source').notNull(),
+    actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
+    ipAddress: inet('ip_address'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('contact_events_contact_idx').on(t.organisationId, t.contactId, t.id.desc()),
+    foreignKey({
+      name: 'contact_events_contact_fk',
+      columns: [t.organisationId, t.contactId],
+      foreignColumns: [contacts.organisationId, contacts.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+export const suppressionReason = pgEnum('suppression_reason', [
+  'unsubscribed',
+  'suppressed',
+  'bounced',
+]);
+
+/**
+ * Addresses that must never be emailed again by this organisation, kept after
+ * the contact is deleted. Holds a SHA-256 of the normalised address, never the
+ * address itself. Re-adding a listed address creates the contact suppressed.
+ */
+export const suppressedAddresses = pgTable(
+  'suppressed_addresses',
+  {
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    emailHash: text('email_hash').notNull(),
+    reason: suppressionReason('reason').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'suppressed_addresses_pkey', columns: [t.organisationId, t.emailHash] }),
+  ],
+);
+
+// ---- CSV imports (slice 7) -----------------------------------------------------
+
+export const importStatus = pgEnum('import_status', IMPORT_STATUSES);
+export const importRowOutcome = pgEnum('import_row_outcome', IMPORT_ROW_OUTCOMES);
+
+/**
+ * One CSV upload and its progress. The file itself is never stored: the upload
+ * is parsed as it streams in and its rows land in contact_import_rows.
+ */
+export const contactImports = pgTable(
+  'contact_imports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    status: importStatus('status').notNull().default('uploading'),
+    fileName: text('file_name').notNull(),
+    headers: jsonb('headers').$type<string[]>().notNull(),
+    totalRows: integer('total_rows').notNull(),
+    /** Column mapping and options, set when the import is started. */
+    options: jsonb('options').$type<ImportOptions>(),
+    processedRows: integer('processed_rows').notNull().default(0),
+    createdCount: integer('created_count').notNull().default(0),
+    updatedCount: integer('updated_count').notNull().default(0),
+    unchangedCount: integer('unchanged_count').notNull().default(0),
+    skippedCount: integer('skipped_count').notNull().default(0),
+    failedCount: integer('failed_count').notNull().default(0),
+    /** Job runs that have started; a run beyond the limit marks the import failed. */
+    attempts: integer('attempts').notNull().default(0),
+    errorMessage: text('error_message'),
+    /** Last time a run made progress; stalled imports are failed by the hourly sweep. */
+    lastActivityAt: timestamp('last_activity_at', { withTimezone: true }).notNull().defaultNow(),
+    /** When the row data may be purged: 24 h after an unstarted upload, 7 days after the end. */
+    rowsExpireAt: timestamp('rows_expire_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('contact_imports_org_id_key').on(t.organisationId, t.id),
+    index('contact_imports_org_created_idx').on(t.organisationId, t.createdAt.desc(), t.id.desc()),
+    index('contact_imports_rows_expire_idx')
+      .on(t.rowsExpireAt)
+      .where(sql`${t.rowsExpireAt} is not null`),
+  ],
+);
+
+/**
+ * Staged CSV rows. `values` holds the raw cells until the row is imported;
+ * imported rows are emptied straight away, and failed or skipped rows are kept
+ * for the error report until the import's rows expire.
+ */
+export const contactImportRows = pgTable(
+  'contact_import_rows',
+  {
+    organisationId: uuid('organisation_id').notNull(),
+    importId: uuid('import_id').notNull(),
+    /** Line in the file where the row starts (the header is line 1); increases with each row. */
+    rowNumber: integer('row_number').notNull(),
+    values: jsonb('values').$type<string[]>().notNull(),
+    outcome: importRowOutcome('outcome'),
+    error: text('error'),
+    /** SHA-256 of the normalised email of an imported row: finds later duplicates in the file. */
+    emailHash: text('email_hash'),
+  },
+  (t) => [
+    primaryKey({ name: 'contact_import_rows_pkey', columns: [t.importId, t.rowNumber] }),
+    index('contact_import_rows_email_hash_idx')
+      .on(t.importId, t.emailHash)
+      .where(sql`${t.emailHash} is not null`),
+    foreignKey({
+      name: 'contact_import_rows_import_fk',
+      columns: [t.organisationId, t.importId],
+      foreignColumns: [contactImports.organisationId, contactImports.id],
+    }).onDelete('cascade'),
   ],
 );

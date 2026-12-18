@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { permissionsFor, type MeResponse, type OrganisationRole } from '@mailora/shared';
 import { renderRoutes, routeFetch } from '../../test-utils';
@@ -86,5 +86,35 @@ describe('TeamPage', () => {
     expect(await screen.findByText('Olive')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Invite a teammate' })).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Role for Olive')).not.toBeInTheDocument();
+  });
+
+  it('loads more members when there are more than one page', async () => {
+    const member = (n: number) => ({
+      userId: `u${n}`,
+      name: `Member ${n}`,
+      email: `m${n}@example.com`,
+      role: 'read_only',
+      joinedAt: '2026-01-01T00:00:00Z',
+    });
+    routeFetch({
+      'GET /api/auth/me': () => ({ status: 200, body: meAs('owner') }),
+      'GET /api/organisation/members': () => ({
+        status: 200,
+        body: { members: [member(1)], nextCursor: 'NEXT' },
+      }),
+      'GET /api/organisation/members?cursor=NEXT': () => ({
+        status: 200,
+        body: { members: [member(2)], nextCursor: null },
+      }),
+      'GET /api/organisation/invitations': () => ({ status: 200, body: { invitations: [] } }),
+    });
+    renderRoutes([{ path: '/team', element: <TeamPage /> }], '/team', (client) =>
+      client.setQueryData(['me'], meAs('owner')),
+    );
+    expect(await screen.findByText('Member 1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Load more members' }));
+    expect(await screen.findByText('Member 2')).toBeInTheDocument();
+    expect(screen.getByText('Member 1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load more members' })).not.toBeInTheDocument();
   });
 });

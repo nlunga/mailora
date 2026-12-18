@@ -38,6 +38,27 @@ percentage gate is enforced, to avoid assertion-free tests.
 Visual regression baselines once the design stabilises; load tests for imports and sending
 (k6 or autocannon) in the performance phase; webhook signature tests with provider fixtures.
 
+## Contacts (slice 6)
+
+- `apps/api/test/contacts.test.ts` covers CRUD, consent rules, custom-field typing, keyset paging over rows with identical timestamps, bulk actions, permissions, and tenant isolation at three levels: the API, RLS (no context sees nothing), and composite foreign keys (even the RLS-bypassing owner cannot link two organisations' rows).
+- 17 mutation checks on this slice's controls (LIKE escaping, consent and re-subscribe guards, bulk guards, cursor tie-break, deleted-field filter, ownership check, suppression list on delete/create/unsuppress, limit lock, bulk consent reset): 16 made tests fail; the cursor key pattern survives alone because a second layer catches the same input (2026-12-17).
+- The limit race test fires 20 parallel creates; with 5 it did not detect a missing lock.
+- `e2e/tests/contacts.spec.ts` drives audiences, fields, tags, a contact's consent and a bulk action on desktop and mobile.
+
+## Imports and export (slice 7)
+
+- `apps/api/test/imports.test.ts` (30 tests):
+  - Upload: parsing, delimiters, limits on both declared and streamed size, broken quoting without echoing content, NUL bytes.
+  - Start validation, including expired uploads.
+  - Processing: fields, audience, tags and consent; existing contacts with and without updates; unsubscribers never re-subscribed; suppression list; duplicates across batches where the first valid occurrence wins; file line numbers.
+  - Resume after a simulated crash, and a mid-run cancel, both driven by a `Database` wrapper that counts transactions.
+  - Attempt cap, permission loss, the stalled-import sweep, a `null` job id, purge and retention.
+  - Isolation, roles and export.
+- `src/modules/imports/staging.test.ts` streams chunked input. Here the byte limit is cut off mid-stream: light-my-request aborts its own payload stream when the server answers early, so `inject` cannot test that path.
+- `packages/shared/src/imports.test.ts` covers mapping suggestions, value parsing, the row validator and CSV output.
+- 24 mutation checks, all caught (2026-12-18).
+- `e2e/tests/imports.spec.ts` uploads, maps, imports through the real worker, downloads the problem report and exports, on desktop and mobile. The E2E setup runs migrations first.
+
 ## Email in tests (slice 5)
 
 - **API integration tests:**

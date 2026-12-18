@@ -8,9 +8,16 @@ import {
   SESSION_CLEANUP_CRON,
   createQueueClient,
   ensureQueues,
+  type ContactImportJob,
   type PlatformEmailJob,
 } from './queue.js';
-import { purgeExpiredSessions, purgeStaleUserTokens } from './session-cleanup.js';
+import { processContactImport } from '../modules/imports/process.js';
+import {
+  failStalledImports,
+  purgeExpiredImportRows,
+  purgeExpiredSessions,
+  purgeStaleUserTokens,
+} from './session-cleanup.js';
 
 export interface WorkerOptions {
   connectionString: string;
@@ -57,8 +64,13 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
       if (!job) return;
       const sessions = await purgeExpiredSessions(options.db);
       const tokens = await purgeStaleUserTokens(options.db);
-      logger.info({ jobId: job.id, sessions, tokens }, 'expired sessions and tokens purged');
-      return { sessions, tokens };
+      const stalledImports = await failStalledImports(options.db);
+      const importRows = await purgeExpiredImportRows(options.db);
+      logger.info(
+        { jobId: job.id, sessions, tokens, stalledImports, importRows },
+        'expired sessions, tokens and import rows purged',
+      );
+      return { sessions, tokens, stalledImports, importRows };
     },
   );
 
@@ -73,6 +85,24 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
       );
       // Log the kind and outcome only: never addresses or links.
       logger.info({ jobId: job.id, kind: job.data.kind, ...outcome }, 'platform email processed');
+      return outcome;
+    },
+  );
+
+  // One import at a time per worker: each batch is a sizeable transaction,
+  // and the 2 GB target host has little headroom (docs/PERFORMANCE_STRATEGY.md).
+  await boss.work<ContactImportJob>(
+    QUEUES.contactImport.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      const started = Date.now();
+      const outcome = await processContactImport(options.db, job.data);
+      // Ids and counts only: never row contents.
+      logger.info(
+        { jobId: job.id, importId: job.data.importId, ms: Date.now() - started, ...outcome },
+        'contact import processed',
+      );
       return outcome;
     },
   );

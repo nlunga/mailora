@@ -1,13 +1,13 @@
 # Project Status
 
-_Last updated: 2026-12-17_
+_Last updated: 2026-12-18_
 
-|                               |                                                                                                 |
-| ----------------------------- | ----------------------------------------------------------------------------------------------- |
-| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                         |
-| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                         |
-| Branch / last verified commit | `main` / `daaa36d` (slices 1–4, pushed). Slice 5 is **uncommitted**; committing awaits approval |
-| Current phase                 | Slices 1–5 delivered (… job runner, platform email + account flows + team management). Next: 6  |
+|                               |                                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                 |
+| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                 |
+| Branch / last verified commit | `main` / `3d2224d` (slices 1–5, pushed). Slices 6 and 7 are **uncommitted**; committing awaits approval |
+| Current phase                 | Slices 1–7 delivered (… contacts and audiences, CSV import/export). Next: 8 (segments)                  |
 
 ## Implemented and verified
 
@@ -22,6 +22,12 @@ _Last updated: 2026-12-17_
 - Platform email (slice 5): SMTP transport (MailHog/Mailpit locally; any SMTP provider in production, TLS required), queued through pg-boss with id-only payloads; HTML + text templates.
 - Email verification (banner + resend), password reset (signs out everywhere; change notice), invitations (email link, role assignment via `canAssignRole`, resend/revoke, accept signed in or with a new account), member role changes, removal and leaving with a last-owner guarantee.
 - Password hashes no longer readable by the app role (AUD-022); the startup check refuses production if that drifts.
+- Contacts and audiences (slice 6): audiences with counts by subscriber state; contacts with typed custom fields, tags, per-audience subscription status and address suppression; append-only history including consent; keyset-paged list with search and filters; bulk actions (up to 500); consent attestation for manual subscribes; unsubscribes permanent for team actions; hashed per-organisation suppression list that survives deletion. Members list paginated (AUD-011).
+- CSV import and export (slice 7):
+  - Import: streamed upload (comma, semicolon, tab or pipe; size, row, column and cell limits) into RLS-protected staging; column mapping with suggested targets and a preview checked by the shared validator; background import in batches of 500 that can resume after a failure or be cancelled; duplicate and invalid rows reported in a downloadable problem CSV.
+  - Import rules: existing memberships are never changed, listed addresses come back suppressed, and subscribed imports need consent attestation.
+  - Retention: raw rows are cleared on import and purged after 7 days; stalled imports are failed hourly.
+  - Export: streamed CSV of the filtered contact list, with formula neutralising, audited.
 - Tooling: npm workspaces, ESLint, Prettier, Vitest, Playwright (desktop + mobile), CI workflow.
 
 ## Partially implemented
@@ -31,27 +37,27 @@ _Last updated: 2026-12-17_
 
 ## Outstanding (see roadmap)
 
-Everything else in the brief: MFA, provider-specific (API) transports for platform email, contacts/audiences/imports, segments, email builder and renderer, templates, brand kits,
+Everything else in the brief: MFA, provider-specific (API) transports for platform email, background (asynchronous) exports, segments, email builder and renderer, templates, brand kits,
 campaigns, delivery providers and webhooks, deliverability, analytics/dashboard, automations,
 forms, public API, billing, super-admin portal, resource monitoring, HTML docs site, user manual,
 deployment guides and verification.
 
 ## Known defects / open findings
 
-Open: AUD-002, AUD-011 (P3); AUD-012, AUD-023, AUD-037 (P4). Mitigated: AUD-010, AUD-032.
-Accepted: AUD-001, AUD-004 (product decision pending), AUD-024, AUD-039, AUD-040. No open P0–P2. Details: [`audits/CODEBASE_AUDIT.md`](audits/CODEBASE_AUDIT.md).
+Open: AUD-002, AUD-058 (P3); AUD-012, AUD-023, AUD-037, AUD-055 (P4). Mitigated: AUD-010, AUD-032.
+Accepted: AUD-001, AUD-004 (product decision pending), AUD-024, AUD-039, AUD-040, AUD-054, AUD-067, AUD-068, AUD-070, AUD-072, AUD-076. No open P0–P2. Details: [`audits/CODEBASE_AUDIT.md`](audits/CODEBASE_AUDIT.md).
 
-## Quality gates (last run 2026-12-17)
+## Quality gates (last run 2026-12-18)
 
-`npm run check` passed (format, lint, typecheck, 177 tests, build). `npm run e2e` passed: 11 tests,
-1 skip by design, three consecutive clean runs. 14 mutation checks all caught. `npm audit --omit=dev`: 0 vulnerabilities. Known baseline: 4 moderate
+`npm run check` passed (format, lint, typecheck, 298 tests, build). `npm run e2e` passed: 15 tests,
+1 skip by design. Slice 6: 17 mutation checks, 16 caught (the survivor is covered by a second layer). Slice 7: 24 mutation checks, all caught. `npm audit --omit=dev`: 0 vulnerabilities. Known baseline: 4 moderate
 dev-only advisories (AUD-001); local Node 22.12 is below ESLint's stated engine floor, but lint
 runs (AUD-002).
 
 ## Resource observations
 
 API RSS ~81 MB idle, ~170 MB after Argon2 login bursts (macOS, production build; measured in slice 3,
-not re-measured with the API's new send-only queue client). Web entry chunk 114 KB gzip (slice 5). Worker ~22–29 MB RSS idle with 3 DB connections. See [`PERFORMANCE_STRATEGY.md`](PERFORMANCE_STRATEGY.md).
+not re-measured with the API's new send-only queue client). Web entry chunk 115 KB gzip; contacts pages load on demand at 2–3.5 KB gzip each (slice 6). Contact search speed on large lists is unmeasured (AUD-058). Slice 7, measured on the dev servers on this Mac (not the target host): 100,000-row import, upload 4.5 s + 20.7 s background, worker peak about 97 MB; export of 132,500 contacts 4.6–7.4 s, API peak about 108 MB. Worker ~22–29 MB RSS idle with 3 DB connections. See [`PERFORMANCE_STRATEGY.md`](PERFORMANCE_STRATEGY.md).
 
 ## Architectural decisions
 
@@ -63,6 +69,8 @@ isolation · ADR-0004 server-side sessions.
 2026-12-17 slices 1–3: self-review + independent review. Approved with follow-ups.
 2026-12-17 slice 4: self-review. Approved ([log](CODE_REVIEW_LOG.md)).
 2026-12-17 slice 5: self-review + independent review. Approved with follow-ups.
+2026-12-17 slice 6: self-review + independent review. Approved with follow-ups.
+2026-12-18 slice 7: self-review + independent review. Approved with follow-ups.
 
 ## Local environment notes
 
@@ -73,7 +81,7 @@ isolation · ADR-0004 server-side sessions.
 
 ## Next specific tasks
 
-1. Owner decisions: approve committing and pushing slice 5; decide AUD-004 (defer sign-in on registration until the email is verified, or keep the current behaviour).
-2. Confirm CI passes on GitHub (CI now also starts the worker and the SMTP sink for E2E).
-3. Slice 6: contacts and audiences (RLS policies, keyset pagination, and the same pattern applied to the members list, AUD-011).
-4. Before production: maintenance path to purge finished invitations (AUD-037); a provider API transport if SMTP is not used.
+1. Owner decisions: approve committing and pushing slices 6 and 7; decide AUD-004 (defer sign-in on registration until the email is verified, or keep the current behaviour).
+2. Confirm CI passes on GitHub.
+3. Slice 8: segments (filter DSL → SQL), reusing `contacts/filters.ts`.
+4. Deployment phase: Nginx `client_max_body_size` ≥ `IMPORT_MAX_BYTES`; measure import/export on the target host.

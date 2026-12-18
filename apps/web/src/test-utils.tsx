@@ -12,7 +12,9 @@ export function routeFetch(routes: Record<string, Handler>) {
     const key = `${init?.method ?? 'GET'} ${String(input)}`;
     const handler = routes[key];
     if (!handler) throw new Error(`Unexpected request: ${key}`);
-    const { status, body } = handler(init?.body ? JSON.parse(String(init.body)) : undefined);
+    // JSON bodies are parsed; anything else (e.g. an uploaded File) is passed as is.
+    const sent = typeof init?.body === 'string' ? JSON.parse(init.body) : (init?.body ?? undefined);
+    const { status, body } = handler(sent);
     return new Response(status === 204 ? null : JSON.stringify(body ?? {}), {
       status,
       headers: { 'Content-Type': 'application/json' },

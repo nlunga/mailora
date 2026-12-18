@@ -25,6 +25,25 @@ Linux numbers will differ; re-measure on the target VPS during the deployment ph
 - **Argon2id memory:** each hash uses 19 MiB, and `@node-rs/argon2` runs on the libuv threadpool (default 4 threads), so login bursts can add ~76 MiB transiently. The allocator may not return it to the OS promptly. On a 2 GB host set `UV_THREADPOOL_SIZE=2` for the API (caps concurrent hashing at ~38 MiB). The auth rate limit also bounds this.
 - **Entry chunk:** moving zod out of the entry chunk (marking `@mailora/shared` side-effect-free) cut it from 136 to 113 KB gzip. The rest is React DOM, React Router and TanStack Query.
 
+### Contact import and export (slice 7, 2026-12-18)
+
+Measured on the same Mac against the **dev servers** (`tsx watch`, not the production build), with the
+local PostgreSQL 18. These are not target-VPS numbers.
+
+| Measurement                                                      | Result                                                                           |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Upload of 100,000 rows / 7.7 MB (chunked, streamed into staging) | 3.9–4.5 s                                                                        |
+| Background import of the same 100,000 rows (batches of 500)      | 16.2 s; 20.7 s after the per-batch duplicate check (AUD-062), about 4,800 rows/s |
+| Import of 5,000 rows before / after the duplicate pre-pass fix   | 5.2 s → 0.7 s                                                                    |
+| Worker peak RSS during the 100,000-row import                    | about 97 MB                                                                      |
+| API peak RSS: 2,000-row upload / 100,000-row upload              | about 63 MB / about 102 MB (idle about 15 MB)                                    |
+| Export of 132,500 contacts / 9.8 MB (keyset pages of 1,000)      | 4.6–7.4 s; API peak RSS about 100–108 MB                                         |
+
+Peak RSS did not scale with file size: a file 50 times larger raised the API peak by about 1.6 times,
+consistent with streaming. A heap profile on the target host is still to do. The first slice 7
+measurement (48 s for 20,000 rows) exposed a quadratic plan in the duplicate pre-pass, fixed as
+described in `DATABASE_DESIGN.md` (AUD-073).
+
 ## Budgets
 
 | Resource       | Budget (2 GB host)                                                                           |
@@ -42,10 +61,10 @@ Linux numbers will differ; re-measure on the target VPS during the deployment ph
 - Worker handlers declare `localConcurrency` explicitly (session cleanup: 1).
 - Members list bounded (`limit 500`) until pagination lands with invitations.
 - Route-level code splitting.
+- CSV import and export stream (slice 7): uploads are parsed chunk by chunk into staging batches of 500, the worker imports 500 rows per transaction with `localConcurrency: 1`, and exports read keyset pages of 1,000 in short transactions.
 
 ## Practices required for upcoming modules
 
-- Streaming CSV import/export; never buffer whole files.
 - Keyset pagination for contacts and events.
 - Pre-aggregated analytics tables updated by scheduled jobs; dashboards never scan raw events.
 - Batch sending via `SKIP LOCKED` claims (ADR-0002).

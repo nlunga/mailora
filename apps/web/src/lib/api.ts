@@ -16,18 +16,26 @@ export class ApiError extends Error {
  * JSON fetch against the Mailora API. Same-origin only: the session cookie is
  * sent automatically and the browser adds the Origin header the API checks.
  */
-export async function api<T>(
-  path: string,
-  init: { method?: string; body?: unknown } = {},
-): Promise<T> {
+export function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  return send<T>(path, {
+    method: init.method ?? 'GET',
+    headers: init.body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  });
+}
+
+/**
+ * POST a file as the raw request body (no multipart). The browser streams the
+ * file from disk, so a large upload is never copied into memory here.
+ */
+export function apiUpload<T>(path: string, file: Blob, contentType: string): Promise<T> {
+  return send<T>(path, { method: 'POST', headers: { 'Content-Type': contentType }, body: file });
+}
+
+async function send<T>(path: string, init: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, {
-      method: init.method ?? 'GET',
-      credentials: 'same-origin',
-      headers: init.body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: init.body === undefined ? undefined : JSON.stringify(init.body),
-    });
+    response = await fetch(path, { ...init, credentials: 'same-origin' });
   } catch {
     throw new ApiError(0, 'NETWORK_ERROR', 'Could not reach Mailora. Check your connection.');
   }

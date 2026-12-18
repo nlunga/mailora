@@ -59,3 +59,43 @@ export async function purgeStaleUserTokens(
   }
   return { deleted, batches, truncated: true };
 }
+
+/**
+ * Delete expired contact-import row data (the raw CSV cells kept for error
+ * reports, and abandoned uploads) through the owner-rights purge function,
+ * which needs no organisation context. Bounded like the purges above.
+ */
+export async function purgeExpiredImportRows(
+  db: Database,
+  { batchSize = 5_000, maxBatches = 100 }: { batchSize?: number; maxBatches?: number } = {},
+): Promise<SessionCleanupResult> {
+  let deleted = 0;
+  let batches = 0;
+  while (batches < maxBatches) {
+    const result = await db.execute<{ n: number }>(
+      sql`select app_purge_expired_import_rows(${batchSize}) as n`,
+    );
+    const count = Number(result.rows[0]?.n ?? 0);
+    batches += 1;
+    deleted += count;
+    if (count < batchSize) return { deleted, batches, truncated: false };
+  }
+  return { deleted, batches, truncated: true };
+}
+
+/** Hours without progress after which a queued or running import is marked failed. */
+export const IMPORT_STALL_HOURS = 6;
+
+/**
+ * Fail imports whose job died for good (retries used up, or the job lost), so
+ * they release their open-import slot and their rows get purged.
+ */
+export async function failStalledImports(
+  db: Database,
+  hours = IMPORT_STALL_HOURS,
+): Promise<number> {
+  const result = await db.execute<{ n: number }>(
+    sql`select app_fail_stalled_imports(${hours}) as n`,
+  );
+  return Number(result.rows[0]?.n ?? 0);
+}

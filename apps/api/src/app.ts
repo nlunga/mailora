@@ -14,6 +14,10 @@ import { serializeError } from './lib/log-serializers.js';
 import { accountRoutes } from './modules/auth/account-routes.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
+import { exportRoutes } from './modules/contacts/export-routes.js';
+import { importRoutes } from './modules/imports/routes.js';
+import { contactRoutes } from './modules/contacts/contact-routes.js';
+import { taxonomyRoutes } from './modules/contacts/taxonomy-routes.js';
 import { invitationRoutes } from './modules/invitations/routes.js';
 import { organisationRoutes } from './modules/organisations/routes.js';
 import { teamRoutes } from './modules/organisations/team-routes.js';
@@ -118,6 +122,10 @@ export async function buildApp({
   await app.register(organisationRoutes);
   await app.register(teamRoutes);
   await app.register(invitationRoutes);
+  await app.register(taxonomyRoutes);
+  await app.register(contactRoutes);
+  await app.register(exportRoutes);
+  await app.register(importRoutes);
 
   return app;
 }

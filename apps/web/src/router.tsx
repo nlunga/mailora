@@ -62,6 +62,28 @@ export const router = createBrowserRouter([
         element: <AppShell />,
         children: [
           { index: true, element: page(() => import('./features/shell/OverviewPage')) },
+          { path: 'contacts', element: page(() => import('./features/contacts/ContactsPage')) },
+          {
+            path: 'contacts/new',
+            element: page(() => import('./features/contacts/NewContactPage')),
+          },
+          {
+            path: 'contacts/settings',
+            element: page(() => import('./features/contacts/ContactSettingsPage')),
+          },
+          {
+            path: 'contacts/imports',
+            element: page(() => import('./features/contacts/ImportsPage')),
+          },
+          {
+            path: 'contacts/imports/:id',
+            element: page(() => import('./features/contacts/ImportDetailPage')),
+          },
+          {
+            path: 'contacts/:id',
+            element: page(() => import('./features/contacts/ContactDetailPage')),
+          },
+          { path: 'audiences', element: page(() => import('./features/contacts/AudiencesPage')) },
           {
             path: 'settings/team',
             element: page(() => import('./features/organisations/TeamPage')),
