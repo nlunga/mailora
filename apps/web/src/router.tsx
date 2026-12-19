@@ -51,6 +51,14 @@ export const router = createBrowserRouter([
         element: page(() => import('./features/auth/ResetPasswordPage')),
       },
       { path: '/invite', element: page(() => import('./features/invitations/InvitePage')) },
+      {
+        path: '/unsubscribe/test',
+        element: page(() => import('./features/campaigns/TestUnsubscribePage')),
+      },
+      {
+        path: '/unsubscribe/:token',
+        element: page(() => import('./features/campaigns/UnsubscribePage')),
+      },
     ],
   },
   {
@@ -97,6 +105,11 @@ export const router = createBrowserRouter([
           {
             path: 'segments/:id',
             element: page(() => import('./features/segments/SegmentEditorPage')),
+          },
+          { path: 'campaigns', element: page(() => import('./features/campaigns/CampaignsPage')) },
+          {
+            path: 'campaigns/:id',
+            element: page(() => import('./features/campaigns/CampaignPage')),
           },
           { path: 'designs', element: page(() => import('./features/designs/DesignsPage')) },
           { path: 'templates', element: page(() => import('./features/designs/TemplatesPage')) },

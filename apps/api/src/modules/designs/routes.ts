@@ -8,14 +8,16 @@ import {
   designDuplicateSchema,
   designUpdateSchema,
   DESIGN_KINDS,
+  isCampaignEditable,
   starterDocument,
   type DesignKind,
+  type StoredDesignKind,
   type DesignDetail,
   type DesignSaved,
   type DesignSummary,
 } from '@mailora/shared';
 import type { Transaction } from '../../db/client.js';
-import { emailDesigns, users } from '../../db/schema/index.js';
+import { campaigns, emailDesigns, users } from '../../db/schema/index.js';
 import { recordAudit } from '../../lib/audit.js';
 import { AppError, notFound, parseInput } from '../../lib/errors.js';
 import { clientMeta, requireAuth } from '../../lib/http.js';
@@ -23,7 +25,7 @@ import { inActiveOrganisation } from '../../lib/organisation-scope.js';
 import { lockForLimit } from '../contacts/service.js';
 import { withDefaultBrandKit } from '../brand/routes.js';
 import { designVersionRoutes } from './versions.js';
-import { parseDesign, revisionConflict, snapshotIfDue } from './service.js';
+import { parseDesign, requireDesignEditable, revisionConflict, snapshotIfDue } from './service.js';
 
 const idParams = z.object({ id: z.uuid() });
 const listQuery = z.object({ kind: z.enum(DESIGN_KINDS).default('design') });
@@ -43,7 +45,7 @@ const summaryColumns = {
 
 type SummaryRow = {
   id: string;
-  kind: DesignKind;
+  kind: StoredDesignKind;
   name: string;
   category: DesignSummary['category'];
   description: string;
@@ -125,15 +127,34 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
             ...summaryColumns,
             document: emailDesigns.document,
             createdAt: emailDesigns.createdAt,
+            campaignId: campaigns.id,
+            campaignName: campaigns.name,
+            campaignStatus: campaigns.status,
           })
           .from(emailDesigns)
           .leftJoin(users, eq(users.id, emailDesigns.updatedByUserId))
+          .leftJoin(
+            campaigns,
+            and(
+              eq(campaigns.organisationId, organisationId),
+              eq(campaigns.designId, emailDesigns.id),
+            ),
+          )
           .where(and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.id, id)));
         if (!row) throw notFound('Email design not found.');
         return {
           ...summary(row),
           document: row.document,
           createdAt: row.createdAt.toISOString(),
+          campaign:
+            row.campaignId && row.campaignName !== null && row.campaignStatus
+              ? {
+                  id: row.campaignId,
+                  name: row.campaignName,
+                  status: row.campaignStatus,
+                  editable: isCampaignEditable(row.campaignStatus),
+                }
+              : null,
         };
       },
     );
@@ -192,7 +213,7 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
       app.db,
       auth,
       'templates:write',
-      async ({ tx, organisationId }): Promise<DesignSaved> => {
+      async ({ tx, organisationId, role }): Promise<DesignSaved> => {
         const where = and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.id, id));
         const [before] = await tx
           .select({
@@ -204,6 +225,19 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
           .where(where)
           .for('update');
         if (!before) throw notFound('Email design not found.');
+        // Campaign emails: also locks the campaign, so it cannot be scheduled
+        // between this check and the save.
+        if (before.kind === 'campaign') {
+          await requireDesignEditable(tx, organisationId, id, role);
+          // The name follows the campaign's (renamed through the campaign).
+          if (input.name !== undefined && input.name !== before.name) {
+            throw new AppError(
+              409,
+              'CAMPAIGN_NAME',
+              'Rename the campaign instead; its email takes the same name.',
+            );
+          }
+        }
         if (before.revision !== input.revision) throw revisionConflict();
         const [row] = await tx
           .update(emailDesigns)
@@ -262,7 +296,9 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
           .from(emailDesigns)
           .where(and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.id, id)));
         if (!source) throw notFound('Email design not found.');
-        const kind = input.kind ?? source.kind;
+        // A copy of a campaign's email is an ordinary design unless asked otherwise.
+        const kind: DesignKind =
+          input.kind ?? (source.kind === 'campaign' ? 'design' : source.kind);
         await requireRoom(tx, organisationId, kind);
         const category =
           kind === 'template'
@@ -306,9 +342,26 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
     const auth = await requireAuth(request);
     const { id } = parseInput(idParams, request.params);
     await inActiveOrganisation(app.db, auth, 'templates:write', async ({ tx, organisationId }) => {
+      const [target] = await tx
+        .select({ kind: emailDesigns.kind })
+        .from(emailDesigns)
+        .where(and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.id, id)));
+      if (target?.kind === 'campaign') {
+        throw new AppError(
+          409,
+          'CAMPAIGN_EMAIL',
+          'This email belongs to a campaign. Delete the campaign instead.',
+        );
+      }
       const [row] = await tx
         .delete(emailDesigns)
-        .where(and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.id, id)))
+        .where(
+          and(
+            eq(emailDesigns.organisationId, organisationId),
+            eq(emailDesigns.id, id),
+            sql`${emailDesigns.kind} <> 'campaign'`,
+          ),
+        )
         .returning({ name: emailDesigns.name, kind: emailDesigns.kind });
       if (!row) throw notFound('Email design not found.');
       await recordAudit(tx, {

@@ -1,10 +1,16 @@
 /** Helpers shared by the design and version routes. */
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import { DESIGN_LIMITS, type EmailDocument } from '@mailora/shared';
+import {
+  DESIGN_LIMITS,
+  hasPermission,
+  isCampaignEditable,
+  type EmailDocument,
+  type OrganisationRole,
+} from '@mailora/shared';
 import type { Transaction } from '../../db/client.js';
-import { emailDesignVersions } from '../../db/schema/index.js';
-import { AppError } from '../../lib/errors.js';
+import { campaigns, emailDesigns, emailDesignVersions } from '../../db/schema/index.js';
+import { AppError, forbidden, notFound } from '../../lib/errors.js';
 import { documentError } from '../email/routes.js';
 
 /** Like parseInput, but errors keep their full path (e.g. document.rows.0.columns). */
@@ -12,6 +18,43 @@ export function parseDesign<T extends z.ZodType>(schema: T, body: unknown): z.ou
   const parsed = schema.safeParse(body ?? {});
   if (!parsed.success) throw documentError(parsed.error);
   return parsed.data;
+}
+
+/**
+ * Changing a design that belongs to a campaign (ADR-0009) also needs
+ * `campaigns:write`, and the campaign must still be a draft: once scheduled,
+ * its email is fixed. Call with the design row already locked; the campaign
+ * row is locked here (always design first, then campaign, as scheduling does),
+ * so the campaign cannot be scheduled until this transaction ends.
+ */
+export async function requireDesignEditable(
+  tx: Transaction,
+  organisationId: string,
+  designId: string,
+  role: OrganisationRole,
+): Promise<void> {
+  const [design] = await tx
+    .select({ kind: emailDesigns.kind })
+    .from(emailDesigns)
+    .where(and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.id, designId)));
+  if (!design) throw notFound('Email design not found.');
+  if (design.kind !== 'campaign') return;
+  if (!hasPermission(role, 'campaigns:write')) throw forbidden();
+  const [campaign] = await tx
+    .select({ status: campaigns.status })
+    .from(campaigns)
+    .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.designId, designId)))
+    .for('update');
+  // A campaign's email with no campaign row cannot be reached normally; refuse it.
+  if (!campaign || !isCampaignEditable(campaign.status)) throw campaignLocked();
+}
+
+export function campaignLocked(): AppError {
+  return new AppError(
+    409,
+    'CAMPAIGN_LOCKED',
+    'This campaign is scheduled or sent, so its email can no longer be changed. Unschedule it to make changes.',
+  );
 }
 
 export function revisionConflict(): AppError {

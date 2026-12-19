@@ -68,3 +68,22 @@ See `.env.example`. Production additionally requires:
   Nginx must use `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` so the real
   client address is the rightmost entry.
 - `UV_THREADPOOL_SIZE=2` on 2 GB hosts (bounds concurrent Argon2 memory).
+- `UNSUBSCRIBE_SECRET` (at least 32 random characters, the same value for API and worker; both
+  refuse to start in production without it). Changing it breaks unsubscribe links already sent.
+- Campaign delivery (worker, ADR-0010): `DELIVERY_PROVIDER=smtp` with `DELIVERY_SMTP_HOST`
+  (TLS is required: STARTTLS on 587, or 465 with `DELIVERY_SMTP_SECURE=true`), or
+  `DELIVERY_PROVIDER=ses` with `SES_REGION` and AWS credentials from the environment or an
+  instance role. Set `DELIVERY_RATE_PER_SECOND` at or below the provider's sending rate (SES
+  accounts in the sandbox allow 1 per second and only verified recipients). Run one worker
+  process: the rate applies per process.
+
+### Amazon SES events (bounces and complaints)
+
+1. Verify the sending domain in SES (DKIM) and leave the account's sandbox before real sending.
+2. Create an SNS topic and a configuration set whose event destination publishes Bounce,
+   Complaint, Delivery and Reject events to it; set `SES_CONFIGURATION_SET`.
+3. Set `SES_SNS_TOPIC_ARNS` on the API to that topic's ARN, then subscribe
+   `https://<app origin>/api/webhooks/ses` to the topic (HTTPS). The API verifies the signature
+   and confirms the subscription itself; check the API log for `SNS subscription confirmed`.
+4. Nginx must pass `/api/webhooks/` and `/api/unsubscribe/` to the API like any other `/api`
+   path (no authentication in front of them: they are authorised by signatures and tokens).

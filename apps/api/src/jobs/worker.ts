@@ -2,18 +2,34 @@ import type { Logger } from 'pino';
 import type { PgBoss } from 'pg-boss';
 import type { Database } from '../db/client.js';
 import type { Mailer } from '../mail/mailer.js';
+import type { DeliveryProvider } from '../delivery/providers.js';
+import {
+  createRateLimiter,
+  handleCampaignDelivery,
+  type DeliverySettings,
+  type Renderer,
+} from './delivery.js';
 import { handlePlatformEmail } from './platform-email.js';
+import { transactionExecutor } from './tx-executor.js';
 import {
   QUEUES,
   SESSION_CLEANUP_CRON,
   createQueueClient,
   ensureQueues,
+  type CampaignDeliveryJob,
+  type CampaignDispatchJob,
+  type CampaignTestEmailJob,
   type ContactImportJob,
   type PlatformEmailJob,
 } from './queue.js';
+import { handleCampaignDispatch, handleCampaignTestEmail } from './campaigns.js';
 import { processContactImport } from '../modules/imports/process.js';
 import {
+  campaignsInDelivery,
+  campaignsWithDeliveryJob,
+  failStalledCampaigns,
   failStalledImports,
+  purgeOldCampaignTestSends,
   purgeExpiredImportRows,
   purgeExpiredSessions,
   purgeStaleUserTokens,
@@ -30,6 +46,15 @@ export interface WorkerOptions {
   appOrigin: string;
   /** Register recurring schedules (off in tests that drive jobs directly). */
   schedule?: boolean;
+  /** Campaign delivery (ADR-0010). Tests that do not deliver leave it out. */
+  delivery?: {
+    provider: DeliveryProvider;
+    renderer: Renderer;
+    ratePerSecond: number;
+    unsubscribeSecret: string;
+    settings?: Partial<DeliverySettings>;
+    socialIconBaseUrl?: string;
+  };
 }
 
 export interface WorkerHandle {
@@ -57,6 +82,14 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
   await boss.start();
   await ensureQueues(boss);
 
+  /** One waiting delivery job per campaign (the queue's `stately` policy drops duplicates). */
+  const enqueueDelivery = async (job: CampaignDeliveryJob, startAfter?: Date) => {
+    await boss.send(QUEUES.campaignDelivery.name, job, {
+      singletonKey: job.campaignId,
+      ...(startAfter ? { startAfter } : {}),
+    });
+  };
+
   await boss.work(
     QUEUES.sessionCleanup.name,
     { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
@@ -66,11 +99,36 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
       const tokens = await purgeStaleUserTokens(options.db);
       const stalledImports = await failStalledImports(options.db);
       const importRows = await purgeExpiredImportRows(options.db);
-      logger.info(
-        { jobId: job.id, sessions, tokens, stalledImports, importRows },
-        'expired sessions, tokens and import rows purged',
+      const testSends = await purgeOldCampaignTestSends(options.db);
+      const stalledCampaigns = await failStalledCampaigns(options.db);
+      // A lost delivery job must not strand a campaign: give each campaign
+      // waiting for or in delivery a job if it has none. One that has a job
+      // (perhaps delayed by a back-off) keeps it: a new one would take its
+      // place and lose the back-off.
+      const inDelivery = await campaignsInDelivery(options.db);
+      const live = await campaignsWithDeliveryJob(
+        options.db,
+        inDelivery.map((c) => c.campaignId),
       );
-      return { sessions, tokens, stalledImports, importRows };
+      const lost = inDelivery.filter((c) => !live.has(c.campaignId));
+      for (const c of lost) {
+        await enqueueDelivery({ organisationId: c.organisationId, campaignId: c.campaignId });
+      }
+      logger.info(
+        {
+          jobId: job.id,
+          sessions,
+          tokens,
+          stalledImports,
+          importRows,
+          testSends,
+          stalledCampaigns,
+          inDelivery: inDelivery.length,
+          deliveryJobsRestored: lost.length,
+        },
+        'expired sessions, tokens, import rows and test sends purged',
+      );
+      return { sessions, tokens, stalledImports, importRows, testSends };
     },
   );
 
@@ -107,6 +165,96 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     },
   );
 
+  // One dispatch at a time: freezing recipients is a sizeable write.
+  await boss.work<CampaignDispatchJob>(
+    QUEUES.campaignDispatch.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      const started = Date.now();
+      const outcome = await handleCampaignDispatch(options.db, job.data, async (tx, delivery) => {
+        await boss.send(QUEUES.campaignDelivery.name, delivery, {
+          singletonKey: delivery.campaignId,
+          db: transactionExecutor(tx),
+        });
+      });
+      logger.info(
+        { jobId: job.id, campaignId: job.data.campaignId, ms: Date.now() - started, ...outcome },
+        'campaign dispatch processed',
+      );
+      return outcome;
+    },
+  );
+
+  await boss.work<CampaignTestEmailJob>(
+    QUEUES.campaignTestEmail.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      const outcome = await handleCampaignTestEmail(
+        {
+          db: options.db,
+          mailer: options.mailer,
+          appOrigin: options.appOrigin,
+          // The error's kind only: SMTP replies can quote the address.
+          onSendError: (err) =>
+            logger.warn(
+              { jobId: job.id, error: err instanceof Error ? err.name : 'unknown' },
+              'campaign test email not sent',
+            ),
+        },
+        job.data,
+      );
+      // Counts only: never addresses.
+      logger.info({ jobId: job.id, ...outcome }, 'campaign test email processed');
+      return outcome;
+    },
+  );
+
+  // One campaign run at a time per worker: the rate limit is shared, and a
+  // run hands over to the next campaign's job after its time slice.
+  const delivery = options.delivery;
+  // Aborted at shutdown: a run stops taking recipients and puts the rest back.
+  const stopping = new AbortController();
+  if (delivery) {
+    const limiter = createRateLimiter(delivery.ratePerSecond);
+    await boss.work<CampaignDeliveryJob>(
+      QUEUES.campaignDelivery.name,
+      { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+      async ([job]) => {
+        if (!job) return;
+        const started = Date.now();
+        const outcome = await handleCampaignDelivery(
+          {
+            db: options.db,
+            provider: delivery.provider,
+            renderer: delivery.renderer,
+            limiter,
+            appOrigin: options.appOrigin,
+            unsubscribeSecret: delivery.unsubscribeSecret,
+            socialIconBaseUrl: delivery.socialIconBaseUrl,
+            settings: delivery.settings,
+            enqueue: enqueueDelivery,
+            signal: stopping.signal,
+          },
+          job.data,
+        );
+        if (outcome.status === 'continuing' && outcome.throttled) {
+          logger.warn(
+            { campaignId: job.data.campaignId, ratePerSecond: delivery.ratePerSecond },
+            'email provider is throttling: DELIVERY_RATE_PER_SECOND may be above its sending rate',
+          );
+        }
+        // Ids, counts and codes only: never addresses.
+        logger.info(
+          { jobId: job.id, campaignId: job.data.campaignId, ms: Date.now() - started, ...outcome },
+          'campaign delivery run',
+        );
+        return outcome;
+      },
+    );
+  }
+
   if (schedule) {
     await boss.schedule(QUEUES.sessionCleanup.name, SESSION_CLEANUP_CRON);
   }
@@ -116,6 +264,7 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
   return {
     boss,
     stop: async (timeoutSeconds) => {
+      stopping.abort();
       await boss.stop({ graceful: true, timeout: timeoutSeconds * 1000, close: true });
     },
   };

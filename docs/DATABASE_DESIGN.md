@@ -147,6 +147,41 @@ Definitions are compiled to a WHERE clause on `contacts` at each use (ADR-0005).
 - `email_section_versions`: `(organisation_id, section_id)` → `email_sections` (cascade), `version`, `row` (jsonb, validated as one email row, ≤ 50 KB), unique `(section_id, version)`. RLS: SELECT, INSERT and DELETE only. The newest 30 versions are kept.
 - `brand_kits`: `name` (1–60), `is_default`, `kit` (jsonb, validated by `brandKitSchema` on write and again on read), created and updated by and at. A partial unique index on `(organisation_id) where is_default` allows at most one default. At most 20 per organisation. Forced RLS with all four policies.
 
+### Campaigns (migration 0013, ADR-0009)
+
+- `email_designs.kind` also allows `campaign`: each campaign's private email. Design limits count per kind, so campaign emails count only against the campaign limit.
+- `campaigns`: `name` (1–120), `status` (enum `campaign_status`: draft, scheduled, queued, sending, completed, paused, cancelled, failed), `design_id` (unique; composite foreign key `(organisation_id, design_id)` → `email_designs`, `ON DELETE RESTRICT`, so a campaign's email cannot be deleted under it), sender fields, `subject`, `audience_id` and `segment_id` (composite foreign keys with `ON DELETE SET NULL (audience_id)` / `(segment_id)`, which clear only that column and leave `organisation_id` intact; written by hand because Drizzle cannot express a column list), `exclude_audience_ids` and `exclude_segment_ids` (uuid arrays, at most 5 each, checked; ids are validated against the organisation on write and re-checked at send time), `scheduled_at`, `queued_at`, `cancelled_at`, `archived_at`, `recipient_count`, `failure_reason`, created and updated by and at. Unique `(organisation_id, id)`; indexed by `(organisation_id, updated_at desc)`. Forced RLS with all four policies. At most 2,000 per organisation, under `lockForLimit`.
+- `campaign_recipients`: primary key `(campaign_id, contact_id)`; composite foreign keys to `campaigns` and `contacts` (both cascade); `status` checked to `pending` (slice 13 adds delivery states). Written once by a single `INSERT … SELECT` when a scheduled campaign is dispatched. RLS: SELECT, INSERT and DELETE.
+- `campaign_test_sends`: one row per test request, with the rendered HTML, text and merge data, the recipient user ids and status. Content is cleared once sent; rows older than 7 days are deleted by `app_purge_old_campaign_test_sends(batch)`. Forced RLS with all four policies.
+
+**Migration 0014** (review fixes) changes `campaigns_design_fk` to `ON DELETE NO ACTION` (checked at the end of the statement, so organisation deletion never depends on cascade order), allows test-send status `sending`, and adds `app_fail_stalled_campaigns(p_hours)` (`SECURITY DEFINER`, same constraints): campaigns still `scheduled` that many hours after their time become `failed` with a reason and an audit entry, skipping rows a dispatch holds.
+
+**`app_purge_old_campaign_test_sends(p_batch)`** is `SECURITY DEFINER` (owner `mailora_owner`, `search_path = public, pg_temp`) because the hourly cleanup job runs without an organisation context. It marks test sends stalled for an hour (or failed with content left) as failed and clears their content, then deletes at most `p_batch` rows older than 7 days and returns the count; it reads nothing back. EXECUTE is revoked from PUBLIC and granted to `mailora_app`.
+
+### Delivery (migration 0015, ADR-0010)
+
+- `campaign_recipients` gains delivery state and a new identity primary key `id` (the old
+  `(campaign_id, contact_id)` key becomes a unique index, used by the freeze's
+  `ON CONFLICT DO NOTHING`). `contact_id` is nullable: the contact foreign key is now
+  `ON DELETE SET NULL (contact_id)` (hand-written), so a deleted contact keeps its campaign
+  results (AUD-145) and delivery skips it. Columns: `status` (checked: pending, sending, sent,
+  failed, skipped), `failure` (checked list of codes), `attempts` (0–10), `next_attempt_at`,
+  `claimed_at`, `sent_at`, `provider_message_id`, `delivered_at`, `bounced_at`, `bounce_type`
+  (hard, soft), `complained_at`, `unsubscribed_at`. Indexes: `(campaign_id, status, id)` for
+  claiming batches, the log and progress counts; partial, non-unique `(provider_message_id)` for
+  provider events (not unique, so a provider repeating an id cannot make recording a batch fail).
+  RLS now also has an UPDATE policy.
+- `campaigns` gains `started_at`, `completed_at`, `paused_at` and `pause_reason` (set when
+  delivery paused itself).
+- `campaign_contents`: one row per campaign in delivery with the rendered HTML, text and merge
+  data; primary key `campaign_id`, composite foreign key to `campaigns` (cascade). Deleted when
+  delivery completes. Forced RLS (SELECT, INSERT, DELETE).
+- `app_find_campaign_recipient(p_message_id)` (`SECURITY DEFINER`, same constraints as the other
+  functions): for provider webhooks, which arrive without a tenant, returns the organisation,
+  campaign and recipient ids of the one row with that provider message id, and nothing else.
+- `app_campaigns_in_delivery(p_limit)` (`SECURITY DEFINER`): ids of campaigns `queued` or
+  `sending`, for the hourly sweep that re-enqueues their delivery jobs.
+
 Worst-case version storage is 50 snapshots × 200 KB per design before TOAST compression; realistic designs need 1–2 MB each. Byte quotas per organisation come with plans.
 
 **Credential and token functions (migration 0005).** Both are `SECURITY DEFINER`, owned by `mailora_owner`, with `search_path = public, pg_temp`. EXECUTE is revoked from PUBLIC and granted to `mailora_app`.
@@ -186,8 +221,7 @@ handlers re-read data under `withTenant`.
 
 ## Planned entities
 
-Campaigns,
-campaign_recipients, templates and versions, email documents, brand kits, reusable blocks,
+Delivery state for campaign recipients,
 automations/nodes/executions, sending domains, provider configs, delivery events, analytics
 aggregates, API keys, integrations, billing, invitations, user tokens (verification/reset). Each
 is designed in its roadmap slice.

@@ -116,8 +116,12 @@ const DEVICES: Array<{ value: Device; label: string }> = [
 ];
 
 function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: EmailDocument }) {
-  const canWrite = useCan('templates:write');
-  const readOnly = !canWrite;
+  const isCampaign = design.kind === 'campaign';
+  const canWriteCampaigns = useCan('campaigns:write');
+  // A campaign's email (ADR-0009) also needs campaign rights, and only drafts change.
+  const canWrite = useCan('templates:write') && (!isCampaign || canWriteCampaigns);
+  const campaignLocked = isCampaign && !design.campaign?.editable;
+  const readOnly = !canWrite || campaignLocked;
   const session = useSession();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -250,7 +254,17 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
       setCopyError(err instanceof Error ? err.message : 'The email could not be created.');
     }
   };
-  const backTo = isTemplate ? '/app/templates?tab=yours' : '/app/designs';
+  const backTo =
+    isCampaign && design.campaign
+      ? `/app/campaigns/${design.campaign.id}`
+      : isTemplate
+        ? '/app/templates?tab=yours'
+        : '/app/designs';
+  const backLabel = isCampaign
+    ? 'Back to the campaign'
+    : isTemplate
+      ? 'Back to templates'
+      : 'Back to email designs';
   const reload = () => {
     void queryClient.invalidateQueries({
       queryKey: ['organisation', session.activeOrganisation?.id, 'designs'],
@@ -266,8 +280,8 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
               to={backTo}
               onClick={autosave.flush}
               className="flex size-8 items-center justify-center rounded-md text-ink-600 hover:bg-ink-100"
-              aria-label={isTemplate ? 'Back to templates' : 'Back to email designs'}
-              title={isTemplate ? 'Back to templates' : 'Back to email designs'}
+              aria-label={backLabel}
+              title={backLabel}
             >
               <svg className="size-4" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                 <path
@@ -279,9 +293,9 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
                 />
               </svg>
             </Link>
-            {isTemplate && (
+            {(isTemplate || isCampaign) && (
               <span className="rounded bg-brand-50 px-2 py-0.5 text-xs font-medium text-brand-700">
-                Template
+                {isTemplate ? 'Template' : 'Campaign email'}
               </span>
             )}
             <label className="sr-only" htmlFor="design-name">
@@ -291,7 +305,9 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
               id="design-name"
               value={name}
               maxLength={80}
-              readOnly={readOnly}
+              // A campaign's email is named after the campaign (renamed there).
+              readOnly={readOnly || isCampaign}
+              title={isCampaign ? 'Rename the campaign to rename its email' : undefined}
               aria-invalid={!nameCheck.success || undefined}
               aria-describedby={nameCheck.success ? undefined : 'design-name-error'}
               onChange={(e) => setName(e.target.value)}
@@ -305,7 +321,7 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
             )}
             {readOnly ? (
               <span className="rounded bg-ink-100 px-2 py-0.5 text-xs font-medium text-ink-600">
-                View only
+                {campaignLocked && canWrite ? 'Campaign scheduled or sent: view only' : 'View only'}
               </span>
             ) : (
               <SaveIndicator status={autosave.status} savedAt={autosave.savedAt} />

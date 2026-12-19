@@ -26,6 +26,8 @@ export const DESIGN_LIMITS = {
 /** A design is an email; a template is a starting point for new emails. */
 export const DESIGN_KINDS = ['design', 'template'] as const;
 export type DesignKind = (typeof DESIGN_KINDS)[number];
+/** Kinds stored in `email_designs`: a campaign's own email is created only through the campaign. */
+export type StoredDesignKind = DesignKind | 'campaign';
 
 /** Template categories (brief §10). */
 export const TEMPLATE_CATEGORIES = {

@@ -74,6 +74,10 @@ export default defineConfig({
         SMTP_HOST: '127.0.0.1',
         SMTP_PORT: String(SINK_SMTP_PORT),
         SMTP_SECURE: 'false',
+        // Campaign delivery goes to the same local sink: never anywhere real.
+        DELIVERY_PROVIDER: 'smtp',
+        DELIVERY_SMTP_HOST: '127.0.0.1',
+        DELIVERY_SMTP_PORT: String(SINK_SMTP_PORT),
         WORKER_POLL_INTERVAL_SECONDS: '1',
       },
     },

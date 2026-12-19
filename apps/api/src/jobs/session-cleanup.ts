@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
+import { QUEUES } from './queue.js';
 
 export interface SessionCleanupResult {
   deleted: number;
@@ -98,4 +99,63 @@ export async function failStalledImports(
     sql`select app_fail_stalled_imports(${hours}) as n`,
   );
   return Number(result.rows[0]?.n ?? 0);
+}
+
+/** Scheduled campaigns still waiting this long after their time are failed (AUD-136). */
+export const CAMPAIGN_STALL_HOURS = 2;
+
+/**
+ * Fail campaigns whose dispatch never completed (retries exhausted, job
+ * expired, worker down), so none stays "scheduled" in the past.
+ */
+export async function failStalledCampaigns(
+  db: Database,
+  hours = CAMPAIGN_STALL_HOURS,
+): Promise<number> {
+  const result = await db.execute<{ n: number }>(
+    sql`select app_fail_stalled_campaigns(${hours}) as n`,
+  );
+  return Number(result.rows[0]?.n ?? 0);
+}
+
+/**
+ * Clear content of test sends that stalled or failed, and delete rows older
+ * than a week (sent ones were emptied already).
+ */
+export async function purgeOldCampaignTestSends(db: Database, batchSize = 5_000): Promise<number> {
+  const result = await db.execute<{ n: number }>(
+    sql`select app_purge_old_campaign_test_sends(${batchSize}) as n`,
+  );
+  return Number(result.rows[0]?.n ?? 0);
+}
+
+/** Campaigns waiting for or in delivery (ids only), across organisations. */
+export async function campaignsInDelivery(
+  db: Database,
+  limit = 1000,
+): Promise<Array<{ organisationId: string; campaignId: string }>> {
+  const result = await db.execute<{ organisation_id: string; campaign_id: string }>(
+    sql`select organisation_id, campaign_id from app_campaigns_in_delivery(${limit})`,
+  );
+  return result.rows.map((r) => ({ organisationId: r.organisation_id, campaignId: r.campaign_id }));
+}
+
+/**
+ * Of these campaigns, the ones that already have a delivery job waiting,
+ * retrying or running (read from pg-boss's own table).
+ */
+export async function campaignsWithDeliveryJob(
+  db: Database,
+  campaignIds: string[],
+): Promise<Set<string>> {
+  if (campaignIds.length === 0) return new Set();
+  const rows = await db.execute<{ key: string }>(sql`
+    select distinct singleton_key as key from pgboss.job
+    where name = ${QUEUES.campaignDelivery.name}
+      and state in ('created', 'retry', 'active')
+      and singleton_key in (${sql.join(
+        campaignIds.map((id) => sql`${id}`),
+        sql`, `,
+      )})`);
+  return new Set(rows.rows.map((r) => r.key));
 }

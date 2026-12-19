@@ -34,16 +34,23 @@ export function orgSwitcher(page: Page) {
 
 const SINK = 'http://127.0.0.1:8126';
 
+export interface SunkEmail {
+  subject: string;
+  text: string;
+  listUnsubscribe: string | null;
+  listUnsubscribePost: string | null;
+}
+
 /** Wait for an email to `to` (optionally matching `subject`) to reach the SMTP sink. */
 export async function waitForEmail(
   to: string,
   subject?: RegExp,
   timeoutMs = 20_000,
-): Promise<{ subject: string; text: string }> {
+): Promise<SunkEmail> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const res = await fetch(`${SINK}/messages?to=${encodeURIComponent(to)}`);
-    const list = (await res.json()) as Array<{ subject: string; text: string }>;
+    const list = (await res.json()) as SunkEmail[];
     const match = list.reverse().find((m) => !subject || subject.test(m.subject));
     if (match) return match;
     await new Promise((r) => setTimeout(r, 250));

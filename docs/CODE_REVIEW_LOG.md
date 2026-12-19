@@ -349,3 +349,73 @@ The self-review found AUD-059 and AUD-060 (both fixed) and three layout problems
 - Slice 12: campaigns copy the design's document at creation.
 
 **Final status: Approved with follow-ups.**
+
+## 2026-12-19: Slice 12: campaigns
+
+- **Files/modules:**
+  - Shared: `campaigns.ts` (limits, statuses, schemas, free-mail domains), `api-types.ts` (campaign types; `DesignDetail.campaign`), `email/designs.ts` (`StoredDesignKind`).
+  - API: migrations `0013_campaigns` (three tenant tables with forced RLS, composite and `SET NULL (column)` foreign keys, purge function) and `0014_campaign_review_fixes`; `modules/campaigns/{routes,check,recipients}.ts`; design routes, service and versions (campaign emails editable only as drafts, with `campaigns:write`); `renderAsUser` extracted from the preview route; jobs `campaigns.dispatch` and `campaigns.test-email`, transactional enqueue (`tx-executor.ts`), hourly sweeps.
+  - Web: campaign list and campaign pages, builder support for campaign emails, autosave stop on `CAMPAIGN_LOCKED`, `/unsubscribe/test` page, nav item.
+  - Tests: `campaigns.test.ts` (API, 17), `campaigns.test.ts` (shared, 5), `CampaignsPage.test.tsx`, `CampaignPage.test.tsx`, autosave; `campaigns.spec.ts`; screenshots.
+  - Docs: ADR-0009; database, security, performance, testing, architecture and roadmap updates; screenshots in `docs/screenshots/campaigns/`.
+- **Intended behaviour:** brief §11: compose (sender, subject, preview text, audience, segment, exclusions), pre-send checks, test emails, send now or schedule, campaign states. Never include unsubscribed or suppressed contacts. Delivery itself is slice 13: campaigns stop at `queued`, with recipients and email frozen, and nothing is sent to contacts.
+- **Reviewer type:** (1) author self-review, including screenshot inspection and mutation checks; (2) **independent review** by a separate read-only review agent. Fixes for its findings were verified by tests and mutation checks, not re-reviewed.
+
+### Checks executed (final state)
+
+| Command                                   | Result                                                                                                                                                                                                                                                                                              |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                           | Pass: email 33, shared 71, api 283, web 144 (531 tests); build ok; entry chunk 116.2 KB gzip (budget 130); campaign pages 3.3 and 5.2 KB gzip on demand                                                                                                                                             |
+| `npm run e2e` (desktop + Pixel 7)         | Pass: 29 passed, 5 skipped by design. The campaign flow checks the test email in the SMTP sink and the worker queuing a "send now" campaign                                                                                                                                                         |
+| Screenshots                               | Campaign list and campaign page in `docs/screenshots/campaigns/`, reviewed                                                                                                                                                                                                                          |
+| `npm audit --omit=dev --audit-level=high` | 0 high or critical (41 moderate from MJML's dependencies, AUD-091)                                                                                                                                                                                                                                  |
+| Mutation checks (20)                      | 18 caught. Survivors: the test-email limit re-check under its lock (behind a tested pre-check; matters only for concurrent requests); `campaigns:send` on scheduling (equivalent today: no role has `campaigns:write` without `campaigns:send`; the role matrix is tested in `permissions.test.ts`) |
+| Migrations                                | 0013 and 0014 applied to the development, test and E2E databases                                                                                                                                                                                                                                    |
+
+### Findings
+
+- **Independent review:** no P0 or P1. Tenant isolation (RLS on all three tables, composite keys, ids checked against the organisation, members-only test recipients), recipient eligibility (subscribed, active, unsuppressed; exclusions fail closed), lock order, permissions on every design and version write path, the transactional enqueue and the `SECURITY DEFINER` function were traced and held. P2: campaigns could stay "scheduled" forever when dispatch never completed (AUD-136, fixed); test-send content was left behind on failure and retries could resend (AUD-137, fixed). P3: the RESTRICT design key (AUD-139, not reproduced, hardened), a slow count failing campaigns at send time (AUD-140), the send dialog stuck after `RECIPIENTS_CHANGED` (AUD-142), wording that implied delivery (AUD-143), all fixed. P4: AUD-138, 141, 144, 146 and 148 fixed; AUD-145 open for slice 13.
+- **Self-review:** a migration edited after it was applied was rolled back and re-applied on the development and test databases (the test database lacked the purge function until then); migration foreign keys were reordered after their unique indexes; React's purity rule caught a `Date.now()` in render (now the query's fetch time). Mutation checks found two test gaps (a rescheduled campaign's earlier job; excluded segments that are unknown for a contact), both now tested.
+
+### Follow-ups
+
+- Slice 13: deliver `queued` campaigns from `sent_document` and `campaign_recipients`; decide recipient history on contact deletion (AUD-145); load-test counting and freezing (AUD-147); self-host social icons (AUD-092).
+- Slice 14: sender domain verification (the `SENDER_DOMAIN_UNVERIFIED` warning is always shown until then).
+- Later: A/B, automated, transactional and RSS campaigns; sending quotas (billing slice).
+
+**Final status: Approved with follow-ups.**
+
+## 2026-12-19: Slice 13: delivery engine
+
+- **Files/modules:**
+  - Shared: `delivery.ts` (recipient statuses and failures, limits, pause/resume/cancel rules, log query), `api-types.ts` (delivery progress, recipient log, unsubscribe info).
+  - API: migration `0015_delivery_engine` (delivery columns, `campaign_contents`, `SET NULL (contact_id)`, two `SECURITY DEFINER` functions); `delivery/{providers,unsubscribe-token,sns,events,message-id}.ts`; `jobs/delivery.ts` and worker wiring (queue `campaigns.deliver`, stop signal, hourly sweep); public unsubscribe and SES webhook routes; pause, resume, cancel, delete rule and delivery log on campaigns; CSRF exemption for cookieless paths; `tsconfig.build.json` excludes tests.
+  - Web: delivery card and log, pause/resume banners, public `/unsubscribe/:token` page.
+  - Tests: `delivery.test.ts` (29), `delivery-volume.test.ts` (opt-in), provider, token and SNS unit tests, config tests, web delivery and unsubscribe tests; `campaigns.spec.ts` now delivers through the SMTP sink and unsubscribes.
+  - Docs: ADR-0010; database, security, performance, testing, architecture, deployment and roadmap updates; `.env.example`.
+- **Intended behaviour:** brief §12: queue-based sending with rate limits, batching, configurable concurrency, retries, idempotency, provider adapters (SES first), webhook validation, bounces, complaints, suppression, unsubscribe (RFC 8058 one-click), delivery logs, provider health. Never email unsubscribed or suppressed contacts; never send twice.
+- **Reviewer type:** (1) author self-review with mutation checks and a 100,000-recipient volume run; (2) **independent review** by a separate read-only review agent (it ran the delivery tests). Fixes for its findings were verified by tests and mutation checks, not re-reviewed.
+
+### Checks executed (final state)
+
+| Command                                   | Result                                                                                                                                                                                                                                                                                                                                       |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                           | Pass: email 33, shared 71, api 330 (+1 opt-in skipped), web 151 (585 tests); build ok; entry chunk 115.1 KB gzip (budget 130); campaign page 7.0 KB, unsubscribe page 0.7 KB gzip on demand                                                                                                                                                  |
+| `npm run e2e` (desktop + Pixel 7)         | Pass: 29 passed, 5 skipped by design. The campaign flow sends through the local SMTP sink, checks the one-click headers, unsubscribes from the page and by one-click POST. One earlier run failed a password-reset step because I edited `config.ts` mid-run and the E2E API (`tsx watch`) restarted; it passed on rerun and in the full run |
+| Volume (`MAILORA_VOLUME=100000`)          | Count 361 ms, freeze 1.95 s, engine about 1,360 messages a second without a provider, progress 29 ms, log 6 ms (development Mac)                                                                                                                                                                                                             |
+| `npm audit --omit=dev --audit-level=high` | 0 high or critical (41 moderate, AUD-091)                                                                                                                                                                                                                                                                                                    |
+| Mutation checks (8)                       | 8 caught (TESTING_STRATEGY)                                                                                                                                                                                                                                                                                                                  |
+| Migrations                                | 0015 applied to the development, test and E2E databases (the message index was made non-unique after first applying it; patched by hand on development and test)                                                                                                                                                                             |
+
+### Findings
+
+- **Independent review:** no P0 or P1. Claim locking, at-most-once recovery, completion, RLS on the new table and policies, the `SECURITY DEFINER` functions, SNS signature handling, the unsubscribe token and the RFC 8058 headers were traced and held. Six P2s, all fixed: retried timeouts could send twice (AUD-149); early bounces were dropped (AUD-150); a shutdown lost the whole batch (AUD-151); throttling failed recipients (AUD-152); the per-IP unsubscribe limit would block mailbox providers (AUD-153); SES had no request timeout (AUD-154). P3: AUD-155 to 160 and 162 fixed; AUD-161 (suppressing a deleted contact's address) left open as a privacy decision. P4: AUD-163 to 165 fixed, AUD-166 mitigated.
+- **Self-review:** the outage rule first treated a single temporary failure as an outage; a tiny slice ran no batch; a unique index on provider message ids made recording fail when an id repeated (now non-unique, missing ids stored as null); `npm run check` showed the API build compiling tests into `dist/` (AUD-167). AUD-145 (results lost on contact deletion) and AUD-147 (volume) closed.
+
+### Follow-ups
+
+- Slice 14: sending domains (SPF, DKIM, DMARC) and the deliverability dashboard; soft-bounce thresholds; bounce handling for plain SMTP providers.
+- Measure delivery on the target host with a real relay and SES (sandbox), and self-host social icons (AUD-092) before real sending.
+- AUD-161 with the privacy work; a second accepted unsubscribe key for secret rotation.
+
+**Final status: Approved with follow-ups.**

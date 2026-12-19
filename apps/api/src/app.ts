@@ -25,8 +25,16 @@ import { teamRoutes } from './modules/organisations/team-routes.js';
 import { emailRoutes } from './modules/email/routes.js';
 import { designRoutes } from './modules/designs/routes.js';
 import { brandRoutes } from './modules/brand/routes.js';
+import { campaignRoutes } from './modules/campaigns/routes.js';
 import { sectionRoutes } from './modules/sections/routes.js';
 import { templateRoutes } from './modules/templates/routes.js';
+import { unsubscribeRoutes } from './modules/delivery/unsubscribe-routes.js';
+import {
+  confirmSnsSubscription,
+  webhookRoutes,
+  type WebhookDependencies,
+} from './modules/delivery/webhook-routes.js';
+import { createCertificateFetcher } from './delivery/sns.js';
 import { createRenderPool, type RenderPool } from '@mailora/email';
 
 declare module 'fastify' {
@@ -48,6 +56,8 @@ export interface AppDependencies {
   pool: pg.Pool;
   /** Enqueues background jobs (pg-boss in production and tests). */
   jobs: JobSender;
+  /** Outbound calls the SES webhook makes (replaced in tests). */
+  webhooks?: WebhookDependencies;
 }
 
 export async function buildApp({
@@ -55,6 +65,7 @@ export async function buildApp({
   db,
   pool,
   jobs,
+  webhooks,
 }: AppDependencies): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -143,6 +154,16 @@ export async function buildApp({
   await app.register(templateRoutes);
   await app.register(sectionRoutes);
   await app.register(brandRoutes);
+  await app.register(campaignRoutes);
+  await app.register(unsubscribeRoutes);
+  await app.register(
+    webhookRoutes(
+      webhooks ?? {
+        certificates: createCertificateFetcher(),
+        confirmSubscription: confirmSnsSubscription,
+      },
+    ),
+  );
 
   return app;
 }

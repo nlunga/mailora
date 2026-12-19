@@ -202,9 +202,13 @@ describe('useAutosave', () => {
     expect(save.mock.calls[1]![0].document!.settings.preheader).toBe('ab');
   });
 
-  it('stops for good when the design was deleted or edit rights were removed', async () => {
-    for (const status of [404, 403]) {
-      const save = vi.fn(() => Promise.reject(new ApiError(status, 'X', 'No')));
+  it('stops for good when the design was deleted, edit rights were removed or its campaign was scheduled', async () => {
+    for (const [status, code] of [
+      [404, 'X'],
+      [403, 'X'],
+      [409, 'CAMPAIGN_LOCKED'],
+    ] as const) {
+      const save = vi.fn(() => Promise.reject(new ApiError(status, code, 'No')));
       const { hook, change } = setup(save);
       change('x');
       await act(() => vi.advanceTimersByTimeAsync(1000));

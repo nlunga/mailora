@@ -453,3 +453,56 @@ test('capture template, brand kit and history screenshots', async ({ browser }) 
   await page.screenshot({ path: `${TEMPLATES_OUT}/builder-history.png` });
   await context.close();
 });
+
+const CAMPAIGNS_OUT = path.resolve(BUILDER_OUT, '../campaigns');
+
+test('capture campaign screenshots', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await context.newPage();
+  await registerViaUi(page, {
+    name: 'Ada Lovelace',
+    email: uniqueEmail('campaign-shots'),
+    organisationName: 'Analytical Engines',
+  });
+  await page.getByRole('heading', { name: 'Welcome, Ada' }).waitFor();
+  const origin = new URL(page.url()).origin;
+  const post = async (url: string, data: unknown) => {
+    const res = await page.request.post(url, { data, headers: { origin } });
+    expect(res.status(), await res.text()).toBe(201);
+    return ((await res.json()) as { id: string }).id;
+  };
+  const audience = await post('/api/audiences', { name: 'Customers' });
+  for (const name of ['grace', 'alan', 'katherine']) {
+    await post('/api/contacts', {
+      email: uniqueEmail(name),
+      firstName: name,
+      subscriptions: [{ audienceId: audience, status: 'subscribed' }],
+      consentAttested: true,
+    });
+  }
+  const id = await post('/api/campaigns', {
+    name: 'Spring launch',
+    source: { type: 'library', key: 'product-launch' },
+  });
+  await page.request.patch(`/api/campaigns/${id}`, {
+    headers: { origin },
+    data: {
+      fromName: 'Analytical Engines',
+      fromEmail: 'news@analytical.example',
+      subject: 'Meet the Difference Engine, {{contact.first_name|friend}}',
+      audienceId: audience,
+    },
+  });
+  await post('/api/campaigns', { name: 'Monthly newsletter' });
+
+  await page.goto('/app/campaigns');
+  await page.getByRole('link', { name: 'Spring launch' }).waitFor();
+  await page.screenshot({ path: `${CAMPAIGNS_OUT}/campaign-list.png` });
+
+  await page.goto(`/app/campaigns/${id}`);
+  await page.getByText(/3\s+recipients/).waitFor();
+  await page.waitForTimeout(500); // thumbnail
+  await page.screenshot({ path: `${CAMPAIGNS_OUT}/campaign-editor.png`, fullPage: true });
+  await context.close();
+});

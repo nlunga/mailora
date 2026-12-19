@@ -92,6 +92,27 @@
       "when": 1797616723317,
       "tag": "0012_templates_sections_brand",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797620742000,
+      "tag": "0013_campaigns",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1797631781565,
+      "tag": "0014_campaign_review_fixes",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1797654655336,
+      "tag": "0015_delivery_engine",
+      "breakpoints": true
     }
   ]
 }

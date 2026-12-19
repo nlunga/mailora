@@ -39,4 +39,27 @@ describe('loadConfig', () => {
       expect(String(err)).not.toContain('secret-ish');
     }
   });
+
+  it('requires a real unsubscribe secret in production', () => {
+    expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(/UNSUBSCRIBE_SECRET/);
+    expect(() =>
+      loadConfig({ ...base, NODE_ENV: 'production', UNSUBSCRIBE_SECRET: 'x'.repeat(40) }),
+    ).not.toThrow();
+    expect(() => loadConfig({ ...base, UNSUBSCRIBE_SECRET: 'short' })).toThrow(
+      /UNSUBSCRIBE_SECRET/,
+    );
+  });
+
+  it('parses the SNS topics allowed to post SES events', () => {
+    expect(loadConfig(base).SES_SNS_TOPIC_ARNS).toEqual([]);
+    const arns =
+      'arn:aws:sns:eu-west-1:123456789012:ses-events, arn:aws:sns:us-east-1:123456789012:other';
+    expect(loadConfig({ ...base, SES_SNS_TOPIC_ARNS: arns }).SES_SNS_TOPIC_ARNS).toEqual([
+      'arn:aws:sns:eu-west-1:123456789012:ses-events',
+      'arn:aws:sns:us-east-1:123456789012:other',
+    ]);
+    expect(() => loadConfig({ ...base, SES_SNS_TOPIC_ARNS: 'https://evil.example' })).toThrow(
+      /SES_SNS_TOPIC_ARNS/,
+    );
+  });
 });

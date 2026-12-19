@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEV_UNSUBSCRIBE_SECRET } from './delivery/unsubscribe-token.js';
 
 /**
  * Which proxies may set X-Forwarded-For. Never a blanket `true`: that trusts
@@ -20,6 +21,34 @@ const trustProxySchema = z
       .map((p) => p.trim())
       .filter(Boolean);
   });
+
+/** Base URL for social icons in emails (shared with the worker's config). */
+export const socialIconBaseUrlSchema = z
+  .string()
+  .trim()
+  .default('')
+  .refine((v) => v === '' || (/^https:\/\/[^\s"'<>]+\/$/.test(v) && URL.canParse(v)), {
+    message: 'Use an https:// address ending in /',
+  });
+
+/** Comma-separated SNS topic ARNs. */
+const topicArnList = z
+  .string()
+  .trim()
+  .default('')
+  .transform((v) =>
+    v
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean),
+  )
+  .refine(
+    (arns) =>
+      arns.every((a) => /^arn:aws(-cn|-us-gov)?:sns:[a-z0-9-]+:\d{12}:[\w-]{1,256}$/.test(a)),
+    {
+      message: 'Use SNS topic ARNs separated by commas',
+    },
+  );
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -54,15 +83,19 @@ const envSchema = z.object({
    * Where social icons in emails are served from (`<base><network>.png`).
    * Empty uses MJML's icons on Mailjet's CDN, a third party. Must end in /.
    */
-  EMAIL_SOCIAL_ICON_BASE_URL: z
-    .string()
-    .trim()
-    .default('')
-    .refine((v) => v === '' || (/^https:\/\/[^\s"'<>]+\/$/.test(v) && URL.canParse(v)), {
-      message: 'Use an https:// address ending in /',
-    }),
+  EMAIL_SOCIAL_ICON_BASE_URL: socialIconBaseUrlSchema,
   /** Longest an email may take to render (a fresh worker gets 15 s more to start). */
   EMAIL_RENDER_TIMEOUT_MS: z.coerce.number().int().min(3000).max(60_000).default(10_000),
+  /** Verifies unsubscribe links; the worker must sign with the same value (ADR-0010). */
+  UNSUBSCRIBE_SECRET: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(32).default(DEV_UNSUBSCRIBE_SECRET),
+  ),
+  /**
+   * SNS topics allowed to post Amazon SES events to /api/webhooks/ses. Empty
+   * turns the endpoint off (404).
+   */
+  SES_SNS_TOPIC_ARNS: topicArnList,
 });
 
 export type AppConfig = z.infer<typeof envSchema> & { appOrigin: string };
@@ -78,6 +111,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error(
       'Invalid environment configuration:\n  SESSION_ABSOLUTE_TTL_DAYS must be >= SESSION_TTL_DAYS',
     );
+  }
+  if (
+    parsed.data.NODE_ENV === 'production' &&
+    parsed.data.UNSUBSCRIBE_SECRET === DEV_UNSUBSCRIBE_SECRET
+  ) {
+    throw new Error('Invalid environment configuration:\n  UNSUBSCRIBE_SECRET must be set');
   }
   return { ...parsed.data, appOrigin: new URL(parsed.data.APP_ORIGIN).origin };
 }

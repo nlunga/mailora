@@ -21,6 +21,16 @@ export function isTokenApiPath(pathname: string): boolean {
 }
 
 /**
+ * Endpoints that never read the session cookie, so a cross-site request gains
+ * nothing from it: unsubscribe links (authorised by their signed token, and
+ * POSTed by mail clients for RFC 8058 one-click without an Origin header) and
+ * provider webhooks (authorised by their signature).
+ */
+export function isCookielessPath(pathname: string): boolean {
+  return pathname.startsWith('/api/unsubscribe/') || pathname.startsWith('/api/webhooks/');
+}
+
+/**
  * CSRF defence for cookie-authenticated endpoints (OWASP "verify origin with
  * standard headers"). Every state-changing request must come from the app's
  * own origin, except the token-authenticated public API. Complements
@@ -31,7 +41,8 @@ export function registerOriginCheck(app: FastifyInstance): void {
     if (SAFE_METHODS.has(request.method)) return;
     // Decide on the parsed pathname, not the raw target: absolute-form request
     // lines ("POST http://host/api/...") must not slip past a prefix check.
-    if (isTokenApiPath(requestPath(request.url))) return;
+    const path = requestPath(request.url);
+    if (isTokenApiPath(path) || isCookielessPath(path)) return;
 
     const expected = app.config.appOrigin;
     const origin = request.headers.origin;

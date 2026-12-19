@@ -1,7 +1,7 @@
 import pg from 'pg';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import type { MeResponse } from '@mailora/shared';
-import { buildApp } from '../src/app.js';
+import { buildApp, type AppDependencies } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { createDatabase, type DatabaseHandle } from '../src/db/client.js';
 import { handlePlatformEmail } from '../src/jobs/platform-email.js';
@@ -27,7 +27,10 @@ export interface TestContext {
   close: () => Promise<void>;
 }
 
-export async function createTestContext(env: Record<string, string> = {}): Promise<TestContext> {
+export async function createTestContext(
+  env: Record<string, string> = {},
+  deps: Pick<AppDependencies, 'webhooks'> = {},
+): Promise<TestContext> {
   // High default so suites are not throttled; the rate-limit test lowers it explicitly.
   const config = loadConfig({ AUTH_RATE_LIMIT_PER_MINUTE: '10000', ...process.env, ...env });
   const database = createDatabase({
@@ -44,7 +47,7 @@ export async function createTestContext(env: Record<string, string> = {}): Promi
   });
   await jobs.start();
   await ensureQueues(jobs);
-  const app = await buildApp({ config, db: database.db, pool: database.pool, jobs });
+  const app = await buildApp({ config, db: database.db, pool: database.pool, jobs, ...deps });
   const owner = new pg.Pool({ connectionString: process.env.DATABASE_MIGRATION_URL, max: 2 });
   return {
     app,

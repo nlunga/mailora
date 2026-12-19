@@ -39,6 +39,45 @@ export const QUEUES = {
       deleteAfterSeconds: 7 * 24 * 3600,
     },
   },
+  campaignDispatch: {
+    name: 'campaigns.dispatch',
+    options: {
+      // Freezing recipients is one INSERT … SELECT: safe to retry (the
+      // campaign's status is checked under its row lock).
+      retryLimit: 3,
+      retryDelay: 30,
+      retryBackoff: true,
+      expireInSeconds: 15 * 60,
+      deleteAfterSeconds: 30 * 24 * 3600,
+    },
+  },
+  campaignDelivery: {
+    name: 'campaigns.deliver',
+    options: {
+      // One job per campaign at a time (singletonKey = campaign id): at most
+      // one waiting and one running. Each run sends for a slice of time and
+      // queues the next, so campaigns take turns.
+      policy: 'stately',
+      // A failed run leaves its claimed recipients to the at-most-once
+      // recovery; retrying the job is safe.
+      retryLimit: 5,
+      retryDelay: 30,
+      retryBackoff: true,
+      retryDelayMax: 10 * 60,
+      expireInSeconds: 15 * 60,
+      deleteAfterSeconds: 7 * 24 * 3600,
+    },
+  },
+  campaignTestEmail: {
+    name: 'campaigns.test-email',
+    options: {
+      retryLimit: 3,
+      retryDelay: 30,
+      retryBackoff: true,
+      expireInSeconds: 2 * 60,
+      deleteAfterSeconds: 7 * 24 * 3600,
+    },
+  },
 } as const satisfies Record<string, { name: string; options: Omit<Queue, 'name'> }>;
 
 /** Hourly, at a minute chosen to avoid the top-of-hour cron rush. */
@@ -74,11 +113,20 @@ export function createQueueClient(options: {
 /** Create any missing queues. Idempotent; safe on every worker start. */
 export async function ensureQueues(boss: PgBoss): Promise<void> {
   for (const queue of Object.values(QUEUES)) {
-    if (!(await boss.getQueue(queue.name))) {
+    const existing = await boss.getQueue(queue.name);
+    if (!existing) {
       await boss.createQueue(queue.name, queue.options);
-    } else {
-      await boss.updateQueue(queue.name, queue.options);
+      continue;
     }
+    // pg-boss cannot change a queue's policy; a mismatch would silently drop
+    // the deduplication delivery relies on, so refuse to start instead.
+    const { policy, ...updatable } = queue.options as Omit<Queue, 'name'>;
+    if ((existing.policy ?? 'standard') !== (policy ?? 'standard')) {
+      throw new Error(
+        `Queue ${queue.name} has policy ${existing.policy ?? 'standard'}, expected ${policy ?? 'standard'}`,
+      );
+    }
+    await boss.updateQueue(queue.name, updatable);
   }
 }
 
@@ -93,9 +141,18 @@ export type PlatformEmailJob =
   | { kind: 'password-changed'; userId: string }
   | { kind: 'invitation'; organisationId: string; invitationId: string };
 
+/** Runs a query on the caller's connection: lets a job be enqueued inside a transaction. */
+export interface QueueExecutor {
+  executeSql(text: string, values?: unknown[]): Promise<{ rows: unknown[] }>;
+}
+
 /** The only queue operation the API needs. */
 export interface JobSender {
-  send(name: string, data: object, options?: { singletonKey?: string }): Promise<string | null>;
+  send(
+    name: string,
+    data: object,
+    options?: { singletonKey?: string; startAfter?: Date; db?: QueueExecutor },
+  ): Promise<string | null>;
 }
 
 export function enqueuePlatformEmail(
@@ -134,4 +191,22 @@ export function enqueueContactImport(jobs: JobSender, job: ContactImportJob) {
   // A double start is prevented by the import's status check under its row
   // lock, not here: the standard queue policy does not deduplicate jobs.
   return jobs.send(QUEUES.contactImport.name, job);
+}
+
+/**
+ * Campaign jobs carry ids only. A dispatch job queues the campaign at its
+ * scheduled time; it does nothing unless the campaign is still scheduled for
+ * exactly `scheduledAt` (unscheduling or rescheduling leaves stale jobs inert).
+ */
+export interface CampaignDispatchJob {
+  organisationId: string;
+  campaignId: string;
+  scheduledAt: string;
+}
+
+export type { CampaignDeliveryJob } from './delivery.js';
+
+export interface CampaignTestEmailJob {
+  organisationId: string;
+  testSendId: string;
 }

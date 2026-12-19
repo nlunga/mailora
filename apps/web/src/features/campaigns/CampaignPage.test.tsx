@@ -1,0 +1,416 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  starterDocument,
+  type CampaignCheck,
+  type CampaignDelivery,
+  type CampaignDetail,
+  type CampaignRecipientEntry,
+  type OrganisationRole,
+} from '@mailora/shared';
+import { renderRoutes, routeFetch } from '../../test-utils';
+import { AUDIENCE_ID, audiencesBody, meAs, segmentsBody } from '../contacts/fixtures.test-helpers';
+import CampaignPage from './CampaignPage';
+
+afterEach(() => vi.unstubAllGlobals());
+
+const ID = '77777777-7777-4777-8777-777777777777';
+const DESIGN = '66666666-6666-4666-8666-666666666666';
+
+const detail = (over: Partial<CampaignDetail> = {}): CampaignDetail => ({
+  id: ID,
+  name: 'March news',
+  status: 'draft',
+  subject: 'Hello',
+  audience: { id: AUDIENCE_ID, name: 'Newsletter' },
+  recipientCount: null,
+  scheduledAt: null,
+  queuedAt: null,
+  completedAt: null,
+  archivedAt: null,
+  updatedAt: '2026-12-18T10:00:00Z',
+  updatedBy: null,
+  designId: DESIGN,
+  fromName: 'Acme',
+  fromEmail: 'news@acme.example',
+  replyTo: '',
+  preheader: '',
+  segment: null,
+  excludeAudienceIds: [],
+  excludeSegmentIds: [],
+  failureReason: null,
+  cancelledAt: null,
+  createdAt: '2026-12-18T09:00:00Z',
+  delivery: null,
+  ...over,
+});
+
+const ready: CampaignCheck = {
+  ready: true,
+  issues: [
+    {
+      severity: 'warning',
+      field: 'fromEmail',
+      code: 'SENDER_DOMAIN_UNVERIFIED',
+      message: 'acme.example is not verified yet.',
+    },
+  ],
+  recipients: 2,
+  leftOut: 1,
+};
+
+type Handlers = Parameters<typeof routeFetch>[0];
+
+function open(
+  role: OrganisationRole,
+  campaign: CampaignDetail,
+  check: CampaignCheck = ready,
+  extra: Handlers = {},
+) {
+  const sent: Array<{ key: string; body: unknown }> = [];
+  const record =
+    (key: string, status: number, body: unknown = {}) =>
+    (sentBody: unknown) => {
+      sent.push({ key, body: sentBody });
+      return { status, body };
+    };
+  routeFetch({
+    [`GET /api/campaigns/${ID}`]: () => ({ status: 200, body: campaign }),
+    [`GET /api/campaigns/${ID}/check`]: () => ({ status: 200, body: check }),
+    [`PATCH /api/campaigns/${ID}`]: record('patch', 204),
+    [`POST /api/campaigns/${ID}/schedule`]: record('schedule', 200, {
+      status: 'scheduled',
+      scheduledAt: new Date().toISOString(),
+    }),
+    [`POST /api/campaigns/${ID}/test`]: record('test', 202, { sent: 1, remaining: 29 }),
+    'GET /api/audiences': () => ({ status: 200, body: audiencesBody }),
+    'GET /api/segments': () => ({ status: 200, body: segmentsBody }),
+    'GET /api/organisation/members': () => ({
+      status: 200,
+      body: {
+        members: [
+          { userId: 'u1', name: 'Me', email: 'me@example.com', role, joinedAt: '2026-01-01' },
+        ],
+        nextCursor: null,
+      },
+    }),
+    [`GET /api/designs/${DESIGN}`]: () => ({
+      status: 200,
+      body: { id: DESIGN, kind: 'campaign', document: starterDocument(), campaign: null },
+    }),
+    ...extra,
+  });
+  renderRoutes([{ path: '/campaigns/:id', element: <CampaignPage /> }], `/campaigns/${ID}`, (c) =>
+    c.setQueryData(['me'], meAs(role)),
+  );
+  return sent;
+}
+
+describe('CampaignPage', () => {
+  it('saves only the settings that changed, and checks them before sending', async () => {
+    const sent = open('campaign_manager', detail());
+    const subject = await screen.findByRole('textbox', { name: 'Subject' });
+    expect(screen.getByText('All changes saved')).toBeInTheDocument();
+    fireEvent.change(subject, { target: { value: 'Hello {{contact.first_name|there}}' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Sender email' }), {
+      target: { value: 'not an address' },
+    });
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(screen.getByText('Enter a valid email address')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Sender email' }), {
+      target: { value: 'news@acme.example' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      key: 'patch',
+      body: { subject: 'Hello {{contact.first_name|there}}' },
+    });
+  });
+
+  it('shows checks, and asks for confirmation of the recipient count before sending', async () => {
+    const sent = open('campaign_manager', detail());
+    expect(await screen.findByText('acme.example is not verified yet.')).toBeInTheDocument();
+    expect(screen.getByText('Ready to send.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Send campaign…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Send this campaign?' });
+    const send = within(dialog).getByRole('button', { name: 'Send now' });
+    expect(send).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Yes, send to 2 people' }));
+    fireEvent.click(send);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ key: 'schedule', body: { sendAt: 'now', confirmRecipients: 2 } });
+  });
+
+  it('cannot be sent while the checks have errors', async () => {
+    open('campaign_manager', detail(), {
+      ready: false,
+      issues: [
+        {
+          severity: 'error',
+          field: 'subject',
+          code: 'SUBJECT_MISSING',
+          message: 'Enter a subject line.',
+        },
+      ],
+      recipients: 2,
+      leftOut: 0,
+    });
+    // Shown in the checks and beside the field.
+    expect(await screen.findAllByText('Enter a subject line.')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Send campaign…' })).toBeDisabled();
+  });
+
+  it('sends a test to the chosen members', async () => {
+    const sent = open('campaign_manager', detail());
+    const box = await screen.findByRole('checkbox', { name: 'Me (me@example.com)' });
+    expect(box).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Send test' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ key: 'test', body: { userIds: ['u1'] } });
+    expect(await screen.findByText(/29 more tests can be sent this hour/)).toBeInTheDocument();
+  });
+
+  it('is read-only once scheduled, and for members who cannot edit campaigns', async () => {
+    open('campaign_manager', detail({ status: 'scheduled', scheduledAt: '2027-01-01T09:00:00Z' }));
+    expect(await screen.findByText(/Unschedule it to make changes/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Subject' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /Send campaign/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'View email' })).toBeInTheDocument();
+  });
+
+  it('shows nothing to change to analysts', async () => {
+    open('analyst', detail());
+    expect(await screen.findByRole('textbox', { name: 'Subject' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Send test' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Send campaign/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the new count when recipients changed, and asks for confirmation again', async () => {
+    let checks = 0;
+    const sent = open('campaign_manager', detail(), ready, {
+      [`GET /api/campaigns/${ID}/check`]: () => {
+        checks += 1;
+        return { status: 200, body: checks === 1 ? ready : { ...ready, recipients: 3 } };
+      },
+      [`POST /api/campaigns/${ID}/schedule`]: (body) => {
+        sent.push({ key: 'schedule', body });
+        return sent.length === 1
+          ? {
+              status: 409,
+              body: {
+                error: {
+                  code: 'RECIPIENTS_CHANGED',
+                  message: 'The number of recipients changed to 3. Check it and confirm again.',
+                },
+              },
+            }
+          : { status: 200, body: { status: 'scheduled', scheduledAt: new Date().toISOString() } };
+      },
+    });
+    await screen.findByText('Ready to send.');
+    fireEvent.click(screen.getByRole('button', { name: 'Send campaign…' }));
+    const dialog = screen.getByRole('dialog', { name: 'Send this campaign?' });
+    expect(within(dialog).getByText(/pause or cancel it while it sends/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Yes, send to 2 people' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send now' }));
+    expect(await within(dialog).findByText(/changed to 3/)).toBeInTheDocument();
+    // The new count, unconfirmed.
+    const again = await within(dialog).findByRole('checkbox', { name: 'Yes, send to 3 people' });
+    expect(again).not.toBeChecked();
+    expect(within(dialog).getByRole('button', { name: 'Send now' })).toBeDisabled();
+    fireEvent.click(again);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Send now' }));
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]).toEqual({ key: 'schedule', body: { sendAt: 'now', confirmRecipients: 3 } });
+  });
+
+  it('offers a copy to try again when a campaign was not sent', async () => {
+    const copied: unknown[] = [];
+    open(
+      'campaign_manager',
+      detail({ status: 'failed', failureReason: 'Not sent: no audience.' }),
+      ready,
+      {
+        [`POST /api/campaigns/${ID}/duplicate`]: (body) => {
+          copied.push(body);
+          return { status: 201, body: { id: '55555555-5555-4555-8555-555555555555' } };
+        },
+      },
+    );
+    expect(await screen.findByText('Not sent: no audience.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate to try again' }));
+    await waitFor(() => expect(copied).toHaveLength(1));
+  });
+});
+
+const progress = (over: Partial<CampaignDelivery> = {}): CampaignDelivery => ({
+  total: 5,
+  pending: 2,
+  sending: 0,
+  sent: 2,
+  failed: 1,
+  skipped: 0,
+  delivered: 1,
+  bounced: 0,
+  complained: 0,
+  unsubscribed: 0,
+  startedAt: '2026-12-19T09:00:00Z',
+  completedAt: null,
+  pausedAt: null,
+  pauseReason: null,
+  ...over,
+});
+
+const entry = (id: number, over: Partial<CampaignRecipientEntry> = {}): CampaignRecipientEntry => ({
+  id,
+  contact: { id: `c${id}`, email: `person${id}@example.org`, name: '' },
+  status: 'sent',
+  failure: null,
+  attempts: 1,
+  sentAt: '2026-12-19T09:01:00Z',
+  deliveredAt: null,
+  bouncedAt: null,
+  bounceType: null,
+  complainedAt: null,
+  unsubscribedAt: null,
+  ...over,
+});
+
+describe('CampaignPage delivery', () => {
+  const sending = detail({
+    status: 'sending',
+    recipientCount: 5,
+    queuedAt: '2026-12-19T09:00:00Z',
+    delivery: progress(),
+  });
+
+  it('shows progress and the delivery log, and lets senders pause', async () => {
+    const sent = open('campaign_manager', sending, ready, {
+      [`GET /api/campaigns/${ID}/recipients`]: () => ({
+        status: 200,
+        body: {
+          recipients: [
+            entry(1, { deliveredAt: '2026-12-19T09:02:00Z' }),
+            entry(2, { status: 'failed', failure: 'refused_by_provider', sentAt: null }),
+          ],
+          next: 2,
+        },
+      }),
+      [`GET /api/campaigns/${ID}/recipients?after=2`]: () => ({
+        status: 200,
+        body: { recipients: [entry(3, { contact: null })], next: null },
+      }),
+      [`GET /api/campaigns/${ID}/recipients?status=failed`]: () => ({
+        status: 200,
+        body: {
+          recipients: [
+            entry(2, { status: 'failed', failure: 'refused_by_provider', sentAt: null }),
+          ],
+          next: null,
+        },
+      }),
+      [`POST /api/campaigns/${ID}/pause`]: (body) => {
+        sent.push({ key: 'pause', body });
+        return { status: 204 };
+      },
+    });
+    expect(await screen.findByText('Sending: 2 of 5 sent so far.')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'Delivery progress' })).toHaveAttribute(
+      'aria-valuenow',
+      '60',
+    );
+    expect(await screen.findByText('person1@example.org')).toBeInTheDocument();
+    expect(screen.getByText(/The email provider refused this message/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    expect(await screen.findByText('Deleted contact')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show more' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Show' }), {
+      target: { value: 'failed' },
+    });
+    await waitFor(() => expect(screen.queryByText('person1@example.org')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    await waitFor(() => expect(sent.map((s) => s.key)).toContain('pause'));
+  });
+
+  it('explains an automatic pause and resumes', async () => {
+    const sent = open(
+      'campaign_manager',
+      detail({
+        status: 'paused',
+        recipientCount: 5,
+        queuedAt: '2026-12-19T09:00:00Z',
+        delivery: progress({
+          pauseReason: 'Paused: the email provider refused to send (smtp_eauth).',
+        }),
+      }),
+      ready,
+      {
+        [`GET /api/campaigns/${ID}/recipients`]: () => ({
+          status: 200,
+          body: { recipients: [], next: null },
+        }),
+        [`POST /api/campaigns/${ID}/resume`]: (body) => {
+          sent.push({ key: 'resume', body });
+          return { status: 204 };
+        },
+      },
+    );
+    expect(await screen.findByText(/refused to send \(smtp_eauth\)/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(sent.map((s) => s.key)).toContain('resume'));
+  });
+
+  it('says who was never sent to when a campaign is cancelled part-way', async () => {
+    open(
+      'campaign_manager',
+      detail({
+        status: 'cancelled',
+        recipientCount: 5,
+        queuedAt: '2026-12-19T09:00:00Z',
+        cancelledAt: '2026-12-19T09:05:00Z',
+        delivery: progress(),
+      }),
+      ready,
+      {
+        [`GET /api/campaigns/${ID}/recipients`]: () => ({
+          status: 200,
+          body: {
+            recipients: [entry(1), entry(4, { status: 'pending', sentAt: null })],
+            next: null,
+          },
+        }),
+      },
+    );
+    expect(await screen.findByText('Never sent', { selector: 'dt' })).toBeInTheDocument();
+    // ("Waiting" stays as a filter option for the log.)
+    expect(screen.queryByText('Waiting', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(await screen.findByText('Never sent: the campaign stopped first')).toBeInTheDocument();
+    expect(screen.getAllByText('Never sent')).toHaveLength(2); // the count and the badge
+  });
+
+  it('shows the result to read-only members without the controls', async () => {
+    open(
+      'read_only',
+      detail({
+        status: 'completed',
+        recipientCount: 5,
+        queuedAt: '2026-12-19T09:00:00Z',
+        completedAt: '2026-12-19T09:10:00Z',
+        delivery: progress({ pending: 0, sent: 4, completedAt: '2026-12-19T09:10:00Z' }),
+      }),
+      ready,
+      {
+        [`GET /api/campaigns/${ID}/recipients`]: () => ({
+          status: 200,
+          body: { recipients: [entry(1)], next: null },
+        }),
+      },
+    );
+    expect(await screen.findByText(/Sent to 4 of 5 recipients/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Cancel campaign/ })).not.toBeInTheDocument();
+    expect(await screen.findByText('person1@example.org')).toBeInTheDocument();
+  });
+});

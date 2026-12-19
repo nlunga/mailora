@@ -11,6 +11,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   uniqueIndex,
@@ -18,7 +19,10 @@ import {
 } from 'drizzle-orm/pg-core';
 import type {
   BrandKit,
-  DesignKind,
+  MergeFields,
+  RecipientFailure,
+  RecipientStatus,
+  StoredDesignKind,
   EmailDocument,
   EmailRow,
   ImportOptions,
@@ -27,6 +31,7 @@ import type {
   TemplateCategory,
 } from '@mailora/shared';
 import {
+  CAMPAIGN_STATUSES,
   CONSENT_SOURCES,
   CONTACT_EMAIL_STATUSES,
   CONTACT_EVENT_KINDS,
@@ -540,8 +545,11 @@ export const emailDesigns = pgTable(
     organisationId: uuid('organisation_id')
       .notNull()
       .references(() => organisations.id, { onDelete: 'cascade' }),
-    /** `design` (an email) or `template` (a starting point for new emails). */
-    kind: text('kind').$type<DesignKind>().notNull().default('design'),
+    /**
+     * `design` (an email), `template` (a starting point for new emails) or
+     * `campaign` (a campaign's own email, ADR-0009).
+     */
+    kind: text('kind').$type<StoredDesignKind>().notNull().default('design'),
     name: text('name').notNull(),
     /** Templates only (TEMPLATE_CATEGORIES). */
     category: text('category').$type<TemplateCategory>(),
@@ -560,7 +568,7 @@ export const emailDesigns = pgTable(
     uniqueIndex('email_designs_org_id_key').on(t.organisationId, t.id),
     index('email_designs_org_updated_idx').on(t.organisationId, t.kind, t.updatedAt.desc()),
     check('email_designs_name_length', sql`char_length(${t.name}) between 1 and 80`),
-    check('email_designs_kind', sql`${t.kind} in ('design', 'template')`),
+    check('email_designs_kind', sql`${t.kind} in ('design', 'template', 'campaign')`),
     check(
       'email_designs_category',
       sql`${t.category} is null or (${t.kind} = 'template' and ${t.category} in ('newsletter', 'announcement', 'promotion', 'product_launch', 'welcome', 'event', 'ecommerce', 'abandoned_cart', 'transactional', 'seasonal'))`,
@@ -693,5 +701,219 @@ export const brandKits = pgTable(
       .where(sql`${t.isDefault}`),
     check('brand_kits_name_length', sql`char_length(${t.name}) between 1 and 60`),
     check('brand_kits_kit_object', sql`jsonb_typeof(${t.kit}) = 'object'`),
+  ],
+);
+
+// ---- Campaigns (slice 12, ADR-0009) ----------------------------------------------
+
+export const campaignStatus = pgEnum('campaign_status', CAMPAIGN_STATUSES);
+
+/**
+ * A campaign: sender, subject, recipients and its own email (`design_id`, a
+ * design of kind `campaign`). `audience_id` and `segment_id` also have
+ * organisation-scoped foreign keys that clear only that column when the
+ * audience or segment is deleted (`ON DELETE SET NULL (col)`, PostgreSQL 15+),
+ * written by hand in migration 0013 because Drizzle cannot express them.
+ * Exclusion lists are checked on use: a deleted one is reported as a problem.
+ */
+export const campaigns = pgTable(
+  'campaigns',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    status: campaignStatus('status').notNull().default('draft'),
+    designId: uuid('design_id').notNull(),
+    fromName: text('from_name').notNull().default(''),
+    fromEmail: text('from_email').notNull().default(''),
+    replyTo: text('reply_to').notNull().default(''),
+    subject: text('subject').notNull().default(''),
+    audienceId: uuid('audience_id'),
+    segmentId: uuid('segment_id'),
+    excludeAudienceIds: uuid('exclude_audience_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    excludeSegmentIds: uuid('exclude_segment_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    scheduledAt: timestamp('scheduled_at', { withTimezone: true }),
+    queuedAt: timestamp('queued_at', { withTimezone: true }),
+    /** Delivery (ADR-0010): first send, end, and a pause with its reason. */
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    pausedAt: timestamp('paused_at', { withTimezone: true }),
+    /** Set when delivery paused itself; null when a person paused it. */
+    pauseReason: text('pause_reason'),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+    /** Frozen with the recipients when the campaign is queued. */
+    recipientCount: integer('recipient_count'),
+    /** The email exactly as queued: delivery renders this, never the editable copy. */
+    sentDocument: jsonb('sent_document').$type<EmailDocument>(),
+    failureReason: text('failure_reason'),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    updatedByUserId: uuid('updated_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('campaigns_org_id_key').on(t.organisationId, t.id),
+    uniqueIndex('campaigns_design_key').on(t.designId),
+    index('campaigns_org_updated_idx').on(t.organisationId, t.updatedAt.desc()),
+    foreignKey({
+      name: 'campaigns_design_fk',
+      columns: [t.organisationId, t.designId],
+      foreignColumns: [emailDesigns.organisationId, emailDesigns.id],
+      // NO ACTION, not RESTRICT: checked at the end of the statement, so deleting
+      // an organisation (which cascades to both tables) succeeds, while deleting
+      // a campaign's email on its own is still refused (AUD-139).
+    }).onDelete('no action'),
+    check('campaigns_name_length', sql`char_length(${t.name}) between 1 and 120`),
+    check(
+      'campaigns_exclusions',
+      sql`cardinality(${t.excludeAudienceIds}) <= 5 and cardinality(${t.excludeSegmentIds}) <= 5`,
+    ),
+    check(
+      'campaigns_schedule',
+      sql`${t.status} not in ('scheduled', 'queued') or ${t.scheduledAt} is not null`,
+    ),
+    check(
+      'campaigns_recipient_count_nonnegative',
+      sql`${t.recipientCount} is null or ${t.recipientCount} >= 0`,
+    ),
+  ],
+);
+
+/**
+ * The recipients frozen when a campaign is queued (ADR-0009), with their
+ * delivery state (ADR-0010). Addresses are read from `contacts` when each is
+ * sent, so a contact deleted before its turn is never emailed. The row stays
+ * when the contact is deleted later (`contact_id` is cleared by a hand-written
+ * `ON DELETE SET NULL (contact_id)` foreign key in migration 0015, which
+ * Drizzle cannot express), so the campaign's results stay complete (AUD-145).
+ */
+export const campaignRecipients = pgTable(
+  'campaign_recipients',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    organisationId: uuid('organisation_id').notNull(),
+    campaignId: uuid('campaign_id').notNull(),
+    contactId: uuid('contact_id'),
+    status: text('status').$type<RecipientStatus>().notNull().default('pending'),
+    failure: text('failure').$type<RecipientFailure>(),
+    attempts: smallint('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    /** The provider's id for the message: how bounce and complaint events find the recipient. */
+    providerMessageId: text('provider_message_id'),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+    bouncedAt: timestamp('bounced_at', { withTimezone: true }),
+    bounceType: text('bounce_type').$type<'hard' | 'soft'>(),
+    complainedAt: timestamp('complained_at', { withTimezone: true }),
+    unsubscribedAt: timestamp('unsubscribed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('campaign_recipients_campaign_contact_key').on(t.campaignId, t.contactId),
+    // Claiming the next batch, the log by status and the progress counts.
+    index('campaign_recipients_campaign_status_idx').on(t.campaignId, t.status, t.id),
+    index('campaign_recipients_contact_idx').on(t.organisationId, t.contactId),
+    // Not unique: a provider repeating an id must not make recording a
+    // batch's outcomes fail (events then match the first row).
+    index('campaign_recipients_message_idx')
+      .on(t.providerMessageId)
+      .where(sql`${t.providerMessageId} is not null`),
+    foreignKey({
+      name: 'campaign_recipients_campaign_fk',
+      columns: [t.organisationId, t.campaignId],
+      foreignColumns: [campaigns.organisationId, campaigns.id],
+    }).onDelete('cascade'),
+    check(
+      'campaign_recipients_status',
+      sql`${t.status} in ('pending', 'sending', 'sent', 'failed', 'skipped')`,
+    ),
+    check(
+      'campaign_recipients_failure',
+      sql`${t.failure} is null or ${t.failure} in ('rejected', 'refused_by_provider', 'gave_up', 'unknown_outcome', 'unsubscribed', 'not_active', 'suppressed', 'contact_deleted')`,
+    ),
+    check(
+      'campaign_recipients_bounce_type',
+      sql`${t.bounceType} is null or ${t.bounceType} in ('hard', 'soft')`,
+    ),
+    check('campaign_recipients_attempts', sql`${t.attempts} between 0 and 10`),
+  ],
+);
+
+/**
+ * A queued campaign's email rendered once (ADR-0010): HTML and text with
+ * opaque merge tokens, filled in for each recipient as it is sent. Deleted
+ * when delivery ends; `campaigns.sent_document` keeps the design.
+ */
+export const campaignContents = pgTable(
+  'campaign_contents',
+  {
+    organisationId: uuid('organisation_id').notNull(),
+    campaignId: uuid('campaign_id').primaryKey(),
+    html: text('html').notNull(),
+    text: text('text').notNull(),
+    merge: jsonb('merge').$type<MergeFields>().notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'campaign_contents_campaign_fk',
+      columns: [t.organisationId, t.campaignId],
+      foreignColumns: [campaigns.organisationId, campaigns.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * Test emails (ADR-0009): rendered once in the API, personalised and sent by
+ * the worker to members of the organisation (by user id; no addresses are
+ * stored). The rendered content is cleared once sent.
+ */
+export const campaignTestSends = pgTable(
+  'campaign_test_sends',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    campaignId: uuid('campaign_id').notNull(),
+    requestedByUserId: uuid('requested_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    userIds: uuid('user_ids').array().notNull(),
+    subject: text('subject').notNull(),
+    html: text('html'),
+    text: text('text'),
+    merge: jsonb('merge').$type<MergeFields>(),
+    status: text('status')
+      .$type<'queued' | 'sending' | 'sent' | 'failed'>()
+      .notNull()
+      .default('queued'),
+    sentCount: integer('sent_count').notNull().default(0),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('campaign_test_sends_org_created_idx').on(t.organisationId, t.createdAt.desc()),
+    foreignKey({
+      name: 'campaign_test_sends_campaign_fk',
+      columns: [t.organisationId, t.campaignId],
+      foreignColumns: [campaigns.organisationId, campaigns.id],
+    }).onDelete('cascade'),
+    check(
+      'campaign_test_sends_status',
+      sql`${t.status} in ('queued', 'sending', 'sent', 'failed')`,
+    ),
+    check('campaign_test_sends_recipients', sql`cardinality(${t.userIds}) between 1 and 5`),
   ],
 );

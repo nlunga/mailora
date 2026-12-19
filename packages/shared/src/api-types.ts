@@ -1,7 +1,9 @@
 import type { OrganisationRole, Permission } from './permissions.js';
 import type { EmailDocument, EmailRow } from './email/document.js';
 import type { BrandKit } from './email/brand.js';
-import type { DesignKind, TemplateCategory } from './email/designs.js';
+import type { StoredDesignKind, TemplateCategory } from './email/designs.js';
+import type { CampaignStatus } from './campaigns.js';
+import type { RecipientFailure, RecipientStatus } from './delivery.js';
 import type { SectionCategory } from './email/sections.js';
 import type { EmailIssue } from './email/lint.js';
 import type { MergeFields } from './email/merge-tags.js';
@@ -225,7 +227,7 @@ export interface EmailPreview {
 
 export interface DesignSummary {
   id: string;
-  kind: DesignKind;
+  kind: StoredDesignKind;
   name: string;
   /** Templates only. */
   category: TemplateCategory | null;
@@ -241,6 +243,8 @@ export interface DesignSummary {
 export interface DesignDetail extends DesignSummary {
   document: EmailDocument;
   createdAt: string;
+  /** For a campaign's own email: the campaign, and whether it can still be edited. */
+  campaign: { id: string; name: string; status: CampaignStatus; editable: boolean } | null;
 }
 
 export interface DesignSaved {
@@ -297,4 +301,121 @@ export interface SegmentPreview {
   count: number;
   /** The newest matching contacts, up to SEGMENT_LIMITS.sampleSize. */
   sample: ContactSummary[];
+}
+
+export interface CampaignSummary {
+  id: string;
+  name: string;
+  status: CampaignStatus;
+  subject: string;
+  audience: { id: string; name: string } | null;
+  /** Frozen when the campaign is queued; null before. */
+  recipientCount: number | null;
+  scheduledAt: string | null;
+  queuedAt: string | null;
+  /** When delivery finished (status `completed`). */
+  completedAt: string | null;
+  archivedAt: string | null;
+  updatedAt: string;
+  updatedBy: { id: string; name: string } | null;
+}
+
+export interface CampaignDetail extends CampaignSummary {
+  designId: string;
+  fromName: string;
+  fromEmail: string;
+  replyTo: string;
+  /** The email's preview text (stored in its document). */
+  preheader: string;
+  segment: { id: string; name: string } | null;
+  excludeAudienceIds: string[];
+  excludeSegmentIds: string[];
+  /** Why a campaign was not sent (status `failed`). */
+  failureReason: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  /** Delivery progress, from the moment the campaign is queued. */
+  delivery: CampaignDelivery | null;
+}
+
+/** Delivery progress (ADR-0010). Counts are of the frozen recipients. */
+export interface CampaignDelivery {
+  total: number;
+  pending: number;
+  sending: number;
+  sent: number;
+  failed: number;
+  skipped: number;
+  /** Reported by the email provider after sending, where it supports it. */
+  delivered: number;
+  bounced: number;
+  complained: number;
+  unsubscribed: number;
+  startedAt: string | null;
+  completedAt: string | null;
+  pausedAt: string | null;
+  /** Why delivery paused itself (provider refusing or unavailable); null when a person paused it. */
+  pauseReason: string | null;
+}
+
+export interface CampaignRecipientEntry {
+  id: number;
+  /** Null when the contact was deleted after sending. */
+  contact: { id: string; email: string; name: string } | null;
+  status: RecipientStatus;
+  failure: RecipientFailure | null;
+  attempts: number;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  bouncedAt: string | null;
+  bounceType: 'hard' | 'soft' | null;
+  complainedAt: string | null;
+  unsubscribedAt: string | null;
+}
+
+export interface CampaignRecipientPage {
+  recipients: CampaignRecipientEntry[];
+  /** Pass as `after` for the next page; null on the last page. */
+  next: number | null;
+}
+
+/** What the public unsubscribe page shows for a link. */
+export interface UnsubscribeInfo {
+  organisationName: string;
+  /** The audience the link unsubscribes from; null when it no longer exists. */
+  audienceName: string | null;
+  /** Already unsubscribed (or the contact no longer exists): nothing more will be sent. */
+  unsubscribed: boolean;
+}
+
+/** Where a campaign issue is: a setting, or a place in the email. */
+export type CampaignIssueField =
+  | 'fromName'
+  | 'fromEmail'
+  | 'replyTo'
+  | 'subject'
+  | 'audienceId'
+  | 'segmentId'
+  | 'excludeAudienceIds'
+  | 'excludeSegmentIds'
+  | 'content';
+
+export interface CampaignIssue extends EmailIssue {
+  field: CampaignIssueField;
+}
+
+export interface CampaignCheck {
+  /** No errors: the campaign can be scheduled or sent. */
+  ready: boolean;
+  issues: CampaignIssue[];
+  /** Contacts it would go to now; null when the recipients are not set up. */
+  recipients: number | null;
+  /** Audience members (after the segment) left out: unsubscribed, pending, bounced, suppressed or excluded. */
+  leftOut: number | null;
+}
+
+export interface CampaignTestSent {
+  sent: number;
+  /** Test emails the organisation can still send this hour. */
+  remaining: number;
 }

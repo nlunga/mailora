@@ -40,6 +40,41 @@ export function documentError(error: z.ZodError): AppError {
   return new AppError(400, 'VALIDATION_FAILED', 'The email design has problems.', fieldErrors);
 }
 
+/**
+ * Users with a render in progress, per app. Rendering shares one worker across
+ * all organisations, so each user gets one render at a time: a burst from one
+ * account cannot fill the queue for everyone else.
+ */
+const renderingByApp = new WeakMap<FastifyInstance, Set<string>>();
+
+/**
+ * Run a render for a user, at most one at a time per user (429
+ * RENDER_IN_PROGRESS otherwise), mapping render pool errors to clear responses.
+ */
+export async function renderAsUser<T>(
+  app: FastifyInstance,
+  userId: string,
+  log: FastifyBaseLogger,
+  fn: () => Promise<T>,
+): Promise<T> {
+  let rendering = renderingByApp.get(app);
+  if (!rendering) renderingByApp.set(app, (rendering = new Set()));
+  // Claim the slot before any await, so parallel requests cannot all pass the check.
+  if (rendering.has(userId)) {
+    throw new AppError(
+      429,
+      'RENDER_IN_PROGRESS',
+      'A preview is already being made. Wait for it to finish.',
+    );
+  }
+  rendering.add(userId);
+  try {
+    return await fn().catch((err: unknown) => renderError(err, log));
+  } finally {
+    rendering.delete(userId);
+  }
+}
+
 function renderError(err: unknown, log: FastifyBaseLogger): never {
   if (err instanceof RenderPoolError) {
     if (err.code === 'RENDER_BUSY') {
@@ -66,13 +101,6 @@ function renderError(err: unknown, log: FastifyBaseLogger): never {
 }
 
 export async function emailRoutes(app: FastifyInstance) {
-  /**
-   * Users with a render in progress. Rendering shares one worker across all
-   * organisations, so each user gets one render at a time: a burst from one
-   * account cannot fill the queue for everyone else.
-   */
-  const rendering = new Set<string>();
-
   /** Render an unsaved design to HTML and plain text, with design and compatibility issues. */
   app.post('/api/email/preview', previewLimit, async (request) => {
     const auth = await requireAuth(request);
@@ -80,17 +108,7 @@ export async function emailRoutes(app: FastifyInstance) {
     if (!parsed.success) throw documentError(parsed.error);
     const { document, subject } = parsed.data;
 
-    // Claim the slot before any await, so parallel requests cannot all pass the check.
-    if (rendering.has(auth.user.id)) {
-      throw new AppError(
-        429,
-        'RENDER_IN_PROGRESS',
-        'A preview is already being made. Wait for it to finish.',
-      );
-    }
-    rendering.add(auth.user.id);
-    let result: RenderResult;
-    try {
+    const result: RenderResult = await renderAsUser(app, auth.user.id, request.log, async () => {
       const fieldKeys = await inActiveOrganisation(
         app.db,
         auth,
@@ -104,16 +122,12 @@ export async function emailRoutes(app: FastifyInstance) {
         },
       );
       // The database transaction is closed before the (slower) render.
-      result = await app.renderer
-        .render(document, {
-          mergeTags: knownMergeTags(fieldKeys),
-          title: subject,
-          socialIconBaseUrl: app.config.EMAIL_SOCIAL_ICON_BASE_URL || undefined,
-        })
-        .catch((err: unknown) => renderError(err, request.log));
-    } finally {
-      rendering.delete(auth.user.id);
-    }
+      return app.renderer.render(document, {
+        mergeTags: knownMergeTags(fieldKeys),
+        title: subject,
+        socialIconBaseUrl: app.config.EMAIL_SOCIAL_ICON_BASE_URL || undefined,
+      });
+    });
 
     const response: EmailPreview = {
       html: result.html,

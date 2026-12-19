@@ -102,6 +102,61 @@ Visual regression baselines once the design stabilises; load tests for imports a
 - `e2e/tests/templates.spec.ts` (desktop and Pixel 7): create a brand kit, search, filter and preview the library, use a template with the kit applied, see an off-brand warning, save as template and find it; save a section, use it in another email, publish version 2, and update the first email's copy only when chosen; name a version, change the design, restore it and find the "before a restore" snapshot. The section and history flows run on desktop only.
 - `e2e/tests/email-screenshots.spec.ts` captures the template library, brand kit editor, a saved-section copy and version history (`docs/screenshots/templates/`).
 
+## Campaigns (slice 12)
+
+- `apps/api/test/campaigns.test.ts`: create from each source, list and archive; settings saved with preheader and name synced into the email; checks (sender, free-mail domain, subject merge tags, missing audience, unsubscribe link); recipient counting leaves out pending, unsubscribed and suppressed contacts and applies exclusions; scheduling locks the email for every design write path; dispatch freezes recipients, fails with a reason when no longer sendable, and ignores stale jobs after unschedule, cancel or delete; a rolled-back schedule leaves no job; test emails reach members only, are personalised, cleared and rate-limited; isolation between organisations; role permissions (campaign managers send, designers and analysts cannot change campaigns or their emails). Review fixes: stalled scheduled campaigns failed with an audit entry; test sends at most once with content cleared on failure; stalled test sends cleared and old ones purged; organisation deletion with campaigns; a rescheduled campaign's earlier job does nothing; excluded segments keep contacts for whom they are unknown; free-mail subdomains.
+- `packages/shared/src/campaigns.test.ts`: settings, schedule and test schemas; which statuses can be edited, deleted and archived.
+- Web: `CampaignsPage.test.tsx` (list, status lines, delete only where allowed, create from a template, read-only members), `CampaignPage.test.tsx` (only changed settings saved, field errors, checks, confirmation with the recipient count, a changed count confirmed again, send blocked by errors, test sends, read-only when scheduled and for analysts, duplicate to try again), `use-autosave.test.ts` (`CAMPAIGN_LOCKED` stops saving).
+- `e2e/tests/campaigns.spec.ts` (desktop and Pixel 7): create from a saved email, fix the checks, send a test and read it in the SMTP sink, schedule (email becomes view only), unschedule, send now (slice 13 extends this to delivery).
+- `e2e/tests/email-screenshots.spec.ts` captures the campaign list and campaign page (`docs/screenshots/campaigns/`).
+
+## Delivery (slice 13)
+
+- `apps/api/test/delivery.test.ts` (real database, real renderer, in-memory provider):
+  - sends to every recipient, personalised, with a signed one-click unsubscribe link in the
+    headers and the footer, then completes, clears the rendered copy and audits;
+  - consent re-checked at send time (unsubscribed, bounced, suppressed list, deleted contact all
+    skipped with their reason);
+  - temporary errors retried after a delay and given up after 3 attempts; refused messages fail;
+  - an outage backs off without using attempts and pauses after the last back-off; a systemic
+    refusal and a batch refused in full pause with recipients put back; resume queues a job;
+  - time slices hand over to a continuation; pause and cancel stop the next run; a stale claim
+    becomes `unknown_outcome` and is never resent; a campaign that started cannot be deleted;
+  - a document that cannot render fails the campaign before sending;
+  - unsubscribe: the GET changes nothing; one-click (form and multipart) and the page's POST
+    unsubscribe once, with one history entry and the campaign's count; forged and altered tokens
+    are refused; a deleted contact is handled;
+  - SES events with real SNS signatures (throwaway certificate made by openssl at test time):
+    deliveries, soft then hard bounces, complaints, matching by the quoted Message-ID, repeats
+    applied once; altered messages, other topics, off-host certificates, malformed bodies and
+    off-host subscription URLs refused; the endpoint is off without an allowed topic;
+  - the delivery log pages by keyset and filters by status; other organisations get 404;
+    read-only members cannot pause, resume or cancel; the hourly sweep finds campaigns in
+    delivery across organisations; every table with `organisation_id` has forced RLS.
+- Review fixes (`delivery safeguards` block): each send recorded before the next message (an
+  immediate bounce finds it, id without angle brackets); consent and the campaign's status checked
+  before every message (unsubscribes and a pause during a batch); throttling backs off without
+  counting and pauses only if nothing gets through; unknown outcomes never retried; a shutdown puts
+  back everyone not yet tried; refusal and outage rules on small batches; resume brings a
+  backed-off job forward and the sweep only restores lost jobs; cancelling drops the rendered
+  copy; a render failure leaves the campaign deletable; unsubscribe limited per link; an
+  unmatched event for very recent mail gets a 503 so SNS retries. **Mutation-checked** (8
+  deliberate breaks, each caught): the per-message subscription check, unknown outcomes not
+  retried, the stop signal, resume bringing the job forward, the per-link limit, the recent-event
+  retry, the small-batch refusal rule and message id normalising.
+- Volume: `test/delivery-volume.test.ts`, opt-in with `MAILORA_VOLUME` (see PERFORMANCE_STRATEGY).
+- Unit tests: `unsubscribe-token.test.ts` (round trip, every altered character, other secret),
+  `providers.test.ts` (error classes, including which failures are safe to retry, throttling and
+  unknown outcomes, and message id normalising; the SMTP adapter against a real local SMTP server, checking
+  the one-click headers on the wire), `sns.test.ts` (both signature versions, SNS host rules,
+  certificate cache), `jobs/delivery.test.ts` (rate limiter), and the worker and API config tests.
+- Web: `CampaignPage.test.tsx` (progress, the log with paging and filter, pause, an automatic
+  pause's reason and resume, read-only members), `CampaignsPage.test.tsx` (sending and sent status
+  lines), `UnsubscribePage.test.tsx` (asks first, then one click; already unsubscribed; bad link).
+- `e2e/tests/campaigns.spec.ts` (desktop and Pixel 7) now sends the campaign for real through the
+  local SMTP sink, checks the delivered email's subject and `List-Unsubscribe` headers, opens the
+  footer link, unsubscribes, posts one-click as a mail client would, and sees the result counted.
+
 ## Email in tests (slice 5)
 
 - **API integration tests:**

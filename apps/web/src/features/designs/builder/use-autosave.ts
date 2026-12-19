@@ -165,14 +165,20 @@ export function useAutosave({
           setStatus('conflict');
           setMessage(err.message);
         }
-      } else if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
+      } else if (
+        err instanceof ApiError &&
+        (err.status === 403 || err.status === 404 || err.code === 'CAMPAIGN_LOCKED')
+      ) {
+        // Refused for good: retrying would be refused again.
         stopped.current = true;
         if (mounted.current) {
           setStatus('failed');
           setMessage(
             err.status === 404
               ? 'This design was deleted, so your changes cannot be saved.'
-              : 'You no longer have permission to edit this design.',
+              : err.code === 'CAMPAIGN_LOCKED'
+                ? 'This campaign was scheduled, so its email can no longer be changed. Unschedule it to edit, or save your version as a new design.'
+                : 'You no longer have permission to edit this design.',
           );
         }
       } else if (err instanceof ApiError && err.status === 413) {

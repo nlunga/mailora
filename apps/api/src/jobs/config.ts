@@ -1,5 +1,13 @@
 import { z } from 'zod';
+import { socialIconBaseUrlSchema } from '../config.js';
+import type { DeliveryProviderConfig } from '../delivery/providers.js';
+import { DEV_UNSUBSCRIBE_SECRET } from '../delivery/unsubscribe-token.js';
 import type { MailTransportConfig } from '../mail/mailer.js';
+
+const booleanFlag = z
+  .enum(['true', 'false'])
+  .default('false')
+  .transform((v) => v === 'true');
 
 const workerEnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -29,6 +37,36 @@ const workerEnvSchema = z.object({
     .transform((v) => v === 'true'),
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
+
+  // ---- Campaign delivery (ADR-0010) ----
+  /** `smtp`: a provider's SMTP relay (a local catcher in development). `ses`: Amazon SES API. */
+  DELIVERY_PROVIDER: z.enum(['smtp', 'ses']).default('smtp'),
+  /** Required in production for `smtp`; defaults to a local catcher otherwise. */
+  DELIVERY_SMTP_HOST: z.string().min(1).optional(),
+  DELIVERY_SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
+  DELIVERY_SMTP_SECURE: booleanFlag,
+  DELIVERY_SMTP_USER: z.string().optional(),
+  DELIVERY_SMTP_PASSWORD: z.string().optional(),
+  /** Required for `ses`. Credentials come from the standard AWS environment or role. */
+  SES_REGION: z
+    .string()
+    .regex(/^[a-z]{2}(-[a-z]+)+-\d$/, 'Use an AWS region such as eu-west-1')
+    .optional(),
+  /** SES configuration set that publishes bounce and complaint events. */
+  SES_CONFIGURATION_SET: z.string().min(1).max(64).optional(),
+  /** Messages per second across all campaigns (keep within the provider's limit). */
+  DELIVERY_RATE_PER_SECOND: z.coerce.number().min(0.1).max(500).default(10),
+  /** Messages in flight at once. */
+  DELIVERY_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(4),
+  /** Recipients claimed per batch. */
+  DELIVERY_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),
+  /** Signs unsubscribe links; the API must use the same value. At least 32 characters. */
+  UNSUBSCRIBE_SECRET: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(32).default(DEV_UNSUBSCRIBE_SECRET),
+  ),
+  /** Base URL for social icons in emails (same setting as the API's). */
+  EMAIL_SOCIAL_ICON_BASE_URL: socialIconBaseUrlSchema,
 });
 
 export type WorkerConfig = z.infer<typeof workerEnvSchema>;
@@ -45,6 +83,12 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     if (parsed.data.MAIL_TRANSPORT === 'smtp' && !parsed.data.SMTP_HOST) {
       problems.push('SMTP_HOST must be set');
     }
+    if (parsed.data.UNSUBSCRIBE_SECRET === DEV_UNSUBSCRIBE_SECRET) {
+      problems.push('UNSUBSCRIBE_SECRET must be set');
+    }
+    if (parsed.data.DELIVERY_PROVIDER === 'smtp' && !parsed.data.DELIVERY_SMTP_HOST) {
+      problems.push('DELIVERY_SMTP_HOST must be set (or use DELIVERY_PROVIDER=ses)');
+    }
     // Emailed links carry one-time tokens; they must not travel over plain HTTP.
     if (new URL(parsed.data.APP_ORIGIN).protocol !== 'https:') {
       problems.push('APP_ORIGIN must use https');
@@ -52,6 +96,11 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     if (problems.length > 0) {
       throw new Error(`Invalid worker configuration:\n  ${problems.join('\n  ')}`);
     }
+  }
+  if (parsed.data.DELIVERY_PROVIDER === 'ses' && !parsed.data.SES_REGION) {
+    throw new Error(
+      'Invalid worker configuration:\n  SES_REGION must be set for DELIVERY_PROVIDER=ses',
+    );
   }
   return parsed.data;
 }
@@ -69,5 +118,26 @@ export function mailTransportConfig(config: WorkerConfig): MailTransportConfig {
     requireTLS: config.NODE_ENV === 'production' && !config.SMTP_SECURE,
     user: config.SMTP_USER,
     password: config.SMTP_PASSWORD,
+  };
+}
+
+export function deliveryProviderConfig(config: WorkerConfig): DeliveryProviderConfig {
+  if (config.DELIVERY_PROVIDER === 'ses') {
+    return {
+      kind: 'ses',
+      region: config.SES_REGION!,
+      configurationSet: config.SES_CONFIGURATION_SET,
+    };
+  }
+  return {
+    kind: 'smtp',
+    host: config.DELIVERY_SMTP_HOST ?? '127.0.0.1',
+    port: config.DELIVERY_SMTP_PORT,
+    secure: config.DELIVERY_SMTP_SECURE,
+    // As for platform email: no silent fallback to plain text in production.
+    requireTLS: config.NODE_ENV === 'production' && !config.DELIVERY_SMTP_SECURE,
+    user: config.DELIVERY_SMTP_USER,
+    password: config.DELIVERY_SMTP_PASSWORD,
+    maxConnections: Math.min(config.DELIVERY_CONCURRENCY, 5),
   };
 }

@@ -14,6 +14,9 @@ interface Message {
   to: string;
   subject: string;
   text: string;
+  /** Raw List-Unsubscribe and List-Unsubscribe-Post header values (campaigns). */
+  listUnsubscribe: string | null;
+  listUnsubscribePost: string | null;
   receivedAt: string;
 }
 const messages: Message[] = [];
@@ -26,10 +29,16 @@ const smtp = new SMTPServer({
     simpleParser(stream)
       .then((mail) => {
         const to = Array.isArray(mail.to) ? mail.to[0] : mail.to;
+        const header = (key: string) => {
+          const line = mail.headerLines.find((h) => h.key === key)?.line;
+          return line ? line.slice(line.indexOf(':') + 1).trim() : null;
+        };
         messages.push({
           to: to?.value[0]?.address ?? '',
           subject: mail.subject ?? '',
           text: mail.text ?? '',
+          listUnsubscribe: header('list-unsubscribe'),
+          listUnsubscribePost: header('list-unsubscribe-post'),
           receivedAt: new Date().toISOString(),
         });
         callback();

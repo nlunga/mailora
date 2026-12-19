@@ -93,6 +93,38 @@ In the browser (headless Chromium on this Mac, development build, 493-block desi
 - Version history adds at most one snapshot per design every 10 minutes of editing, pruned to 25 (plus up to 25 named). Worst case 10 MB per design before TOAST compression; byte quotas come with plans.
 - Bundle: entry chunk 115.8 KB gzip (budget 130 KB). Opening the builder loads about 36 KB gzip across its chunks (builder 16.8, shared canvas 11.5, inspector fields and dialog 5.1, preview 2.6); the templates and brand kit pages are 3.5 and 3.2 KB and reuse the canvas chunk.
 
+### Campaigns (slice 12, 2026-12-19)
+
+- Recipient counts reuse the segment SQL (ADR-0005) plus anti-joins for the suppression list and exclusions, inside a savepoint with the segment statement timeout. A slow segment becomes a check issue, not a failed request.
+- Freezing recipients is one `INSERT … SELECT` in the dispatch job, with a 120 s statement timeout and the worker's concurrency of 1, so one large campaign cannot occupy more than one connection.
+- Test emails render once per request in the existing render pool (one render per user at a time); the worker only fills in merge values.
+- Counting and freezing at 100,000 contacts: measured with slice 13 (below).
+- Bundle: the campaign list and campaign pages are 3.3 and 5.2 KB gzip; the entry chunk is 116.2 KB (budget 130 KB).
+
+### Campaign delivery (slice 13, 2026-12-19)
+
+Measured on this Mac against the local PostgreSQL test database (not the target host) with
+`MAILORA_VOLUME=100000 npx vitest run test/delivery-volume.test.ts` (opt-in; skipped in normal
+runs). One organisation, 100,002 subscribed recipients, a 6 KB email:
+
+| Step                                                           | Result                                                    |
+| -------------------------------------------------------------- | --------------------------------------------------------- |
+| Recipient count (`GET /check`)                                 | 361 ms                                                    |
+| Freeze (dispatch job, one `INSERT … SELECT`)                   | 1.95 s                                                    |
+| Delivery engine, provider and rate limit removed               | 73.3 s for 100,002 (about 1,360 a second), 3 runs of 30 s |
+| Test process memory during delivery (RSS)                      | 39 → 59 MB                                                |
+| Campaign page progress (`GET /api/campaigns/:id`) mid-delivery | 29 ms (polled every 4 s while sending)                    |
+| Delivery log page (all / filtered by status)                   | 6 ms / 3 ms                                               |
+
+- The engine (claim, per-message consent query, personalising, recording each send) is about
+  100 times faster than the default `DELIVERY_RATE_PER_SECOND` of 10, so the provider's rate is
+  the limit: 100,000 recipients take about 2.8 hours at 10 a second, 33 minutes at 50.
+- Each message costs two short transactions (the consent check and, for a send, the record);
+  one delivery run at a time per worker holds one connection.
+- Memory stays flat: a batch (50 by default) is in memory at a time, and the rendered email is
+  stored once per campaign, not per recipient.
+- Still to measure on the target host, with a real SMTP relay and SES.
+
 ## Budgets
 
 | Resource       | Budget (2 GB host)                                                                           |

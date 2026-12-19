@@ -1,13 +1,13 @@
 # Project Status
 
-_Last updated: 2026-12-18_
+_Last updated: 2026-12-19_
 
-|                               |                                                                                                                                                                           |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                                                                                   |
-| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                                                                                   |
-| Branch / last verified commit | `main` / `a6615dd` (slices 1–10, pushed); slice 11 verified locally, not yet committed                                                                                    |
-| Current phase                 | Slices 1–11 delivered (… saved designs + visual builder, templates, version history, saved sections, brand kits). Next: 11b (image uploads and library) or 12 (campaigns) |
+|                               |                                                                                                                                                                  |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                                                                          |
+| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                                                                          |
+| Branch / last verified commit | `main` / `4a1c3cd` (slices 1–11, pushed)                                                                                                                         |
+| Current phase                 | Slices 1–13 delivered (… campaigns and the delivery engine). Uncommitted: slices 12 and 13. Next: 14 (sending domains and deliverability) or 11b (image uploads) |
 
 ## Implemented and verified
 
@@ -32,6 +32,8 @@ _Last updated: 2026-12-18_
 - Email document model and renderer (slice 9): versioned, validated design documents (rows, columns, ten block types, structured rich text); merge tags with fallbacks, filled per context so values cannot become markup or unsafe links; design lint (links, images, alt text, contrast, merge tags, unsubscribe link); MJML 5 rendering to responsive HTML and plain text in a single lazily started worker thread with timeouts, queue limits and caching (ADR-0006); `POST /api/email/preview`.
 - Saved email designs and builder (slice 10): designs saved with revision checks so concurrent edits are refused rather than overwritten (ADR-0007); full-screen builder with a component library (10 blocks, 10 ready-made sections, 6 layouts), drag and drop with click and keyboard alternatives, inline rich-text editing (safe marks and links only), properties inspector (styles, spacing, columns, responsive visibility, email settings), undo/redo, autosave, design checks by block, a real rendered preview at desktop, tablet and mobile widths with sample data, and export (HTML with merge tags, plain text, design JSON). Not yet: image uploads, test sends, version history, brand kits and reusable sections.
 - Templates, history, sections and brand kits (slice 11, ADR-0008): templates are designs of kind `template` with categories and descriptions; 10 built-in templates (search, category filter, previews, thumbnails from the canvas); save as template and create an email from one; design version history (automatic snapshots at most every 10 minutes, named versions, restore that can be undone); saved sections inserted as copies, versioned, updated only when chosen, publishing refused unless from the latest version; brand kits (logo, colours, fonts, button style; one default applied to new designs; apply in one undoable step; off-brand warnings). Image uploads and library are slice 11b.
+- Campaigns (slice 12, ADR-0009): each campaign owns a private copy of its email (from a saved email, template, built-in template or blank), edited in the builder only while a draft; sender, subject, preview text, audience, optional segment and up to 5 excluded audiences and segments; pre-send checks with a live recipient count (subscribed, active, unsuppressed contacts only); test emails to up to 5 organisation members (30 per hour), personalised, sent at most once and cleared afterwards; send now or schedule (≤ 365 days) after confirming the count; unschedule, cancel, duplicate, archive and delete by status. At its time a dispatch job (enqueued in the scheduling transaction) re-checks the campaign and freezes its recipients and email (`queued`) or fails it with a reason; campaigns stuck past their time are failed hourly.
+- Delivery engine (slice 13, ADR-0010): a time-sliced delivery job per campaign sends through an SMTP relay or Amazon SES at a configured rate; consent and the campaign's status are checked again just before every message; each send is recorded with the provider's message id at once; sending is at most once (uncertain outcomes are never retried); throttling and outages back off, and systemic or wholesale refusals pause the campaign with a reason; pause, resume and cancel; a shutdown puts untried recipients back. Signed unsubscribe links with RFC 8058 one-click headers and a public page that asks first. SNS-verified SES events record deliveries, bounces (hard bounces mark the address bounced) and complaints (address suppressed). Campaign page shows progress and a paged delivery log. Measured at 100,002 recipients (development Mac). No real campaign has been sent: development and tests use a local SMTP sink and an in-memory provider.
 - Tooling: npm workspaces, ESLint, Prettier, Vitest, Playwright (desktop + mobile), CI workflow.
 
 ## Partially implemented
@@ -42,23 +44,27 @@ _Last updated: 2026-12-18_
 ## Outstanding (see roadmap)
 
 Everything else in the brief: MFA, provider-specific (API) transports for platform email, background (asynchronous) exports, builder image uploads/library, test sends and version history, conditional content, templates, brand kits, reusable sections,
-campaigns, delivery providers and webhooks, deliverability, analytics/dashboard, automations,
+A/B, automated, transactional and RSS campaigns, sending domains and deliverability, bounce handling for plain SMTP providers, analytics/dashboard, automations,
 forms, public API, billing, super-admin portal, resource monitoring, HTML docs site, user manual,
 deployment guides and verification.
 
 ## Known defects / open findings
 
-Open: AUD-002, AUD-058, AUD-126 (P3); AUD-012, AUD-023, AUD-037, AUD-055, AUD-131, AUD-134 (P4). Mitigated: AUD-010, AUD-032.
+Open: AUD-002, AUD-058, AUD-126, AUD-161 (P3); AUD-012, AUD-023, AUD-037, AUD-055, AUD-131, AUD-134 (P4). Mitigated: AUD-010, AUD-032, AUD-166 (slice 13).
 Mitigated (slice 9): AUD-092, AUD-095. Mitigated (slice 10): AUD-120. Mitigated (slice 11): AUD-125. Accepted: AUD-001, AUD-004 (product decision pending), AUD-024, AUD-039, AUD-040, AUD-054, AUD-067, AUD-068, AUD-070, AUD-072, AUD-076, AUD-091, AUD-104, AUD-107, AUD-114, AUD-118, AUD-119, AUD-129, AUD-132, AUD-135. No open P0–P2. Details: [`audits/CODEBASE_AUDIT.md`](audits/CODEBASE_AUDIT.md).
 
-## Quality gates (last run 2026-12-18)
+## Quality gates (last run 2026-12-19)
 
-`npm run check` passed (format, lint, typecheck, 498 tests, build). `npm run e2e` passed: 27 tests,
-5 skips by design. Slice 11: 22 mutation checks, 19 caught (3 survivors each covered by a tested first layer). Slice 6: 17 mutation checks, 16 caught (the survivor is covered by a second layer). Slice 7: 24 mutation checks, all caught. Slice 8: 18 mutation checks, all caught. Slice 10: 34 mutation checks, 31 caught (3 survivors each covered by a tested second layer). Slice 9: 32 mutation checks, 31 caught (1 equivalent; the redundant code was deleted). `npm audit --omit=dev`: 0 high or critical; 41 moderate from MJML's dependencies, accepted (AUD-091). Known baseline: 4 moderate
+`npm run check` passed (format, lint, typecheck, 585 tests, build). `npm run e2e` passed: 29 tests,
+5 skips by design. Slice 13: 8 mutation checks, all caught. Slice 12: 20 mutation checks, 18 caught (survivors: the test-email limit re-check under its lock, behind a tested pre-check; `campaigns:send` on scheduling, equivalent today because no role has `campaigns:write` without it). Slice 11: 22 mutation checks, 19 caught (3 survivors each covered by a tested first layer). Slice 6: 17 mutation checks, 16 caught (the survivor is covered by a second layer). Slice 7: 24 mutation checks, all caught. Slice 8: 18 mutation checks, all caught. Slice 10: 34 mutation checks, 31 caught (3 survivors each covered by a tested second layer). Slice 9: 32 mutation checks, 31 caught (1 equivalent; the redundant code was deleted). `npm audit --omit=dev`: 0 high or critical; 41 moderate from MJML's dependencies, accepted (AUD-091). Known baseline: 4 moderate
 dev-only advisories (AUD-001); local Node 22.12 is below ESLint's stated engine floor, but lint
 runs (AUD-002).
 
 ## Resource observations
+
+Delivery (slice 13, development Mac, test database): 100,002 recipients counted in 361 ms and frozen in 1.95 s; the engine without a provider handles about 1,360 messages a second (the configured rate, 10 a second by default, is the limit); test process memory 39 → 59 MB; progress query 29 ms. Campaign page 7.0 KB gzip; entry chunk 115.1 KB gzip.
+
+Campaigns (slice 12): campaign list and campaign page 3.3 and 5.2 KB gzip on demand; entry chunk 116.2 KB gzip.
 
 Templates (slice 11): built-in library response 41 KB (5.2 KB gzip); thumbnails rendered in the browser; entry chunk 115.9 KB gzip; opening the builder loads about 36 KB gzip in chunks.
 
@@ -72,7 +78,7 @@ not re-measured with the API's new send-only queue client). Web entry chunk 115 
 ## Architectural decisions
 
 ADR-0001 modular monolith/stack · ADR-0002 PostgreSQL job queue (pg-boss, implemented) · ADR-0003 RLS tenant
-isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time · ADR-0006 email document model and renderer · ADR-0007 saved designs and builder · ADR-0008 templates, sections, version history and brand kits.
+isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time · ADR-0006 email document model and renderer · ADR-0007 saved designs and builder · ADR-0008 templates, sections, version history and brand kits · ADR-0009 campaigns · ADR-0010 delivery engine.
 
 ## Code reviews
 
@@ -85,6 +91,8 @@ isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time ·
 2026-12-18 slice 9: self-review + independent review + independent re-review. Approved with follow-ups.
 2026-12-18 slice 10: self-review + independent review (fixes verified by tests, mutation checks and measurement, not re-reviewed). Approved with follow-ups.
 2026-12-18 slice 11: self-review + independent review (fixes verified by tests and mutation checks, not re-reviewed). Approved with follow-ups.
+2026-12-19 slice 12: self-review + independent review (fixes verified by tests and mutation checks, not re-reviewed). Approved with follow-ups.
+2026-12-19 slice 13: self-review + independent review (six P2s fixed; fixes verified by tests and mutation checks, not re-reviewed). Approved with follow-ups.
 
 ## Local environment notes
 
@@ -97,6 +105,7 @@ isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time ·
 
 1. Owner decision: AUD-004 (defer sign-in on registration until the email is verified, or keep the current behaviour).
 2. Confirm CI passes on GitHub.
-3. Slice 11b: image uploads and library (resolves AUD-120), saved sections listed without rows (AUD-126). Campaigns (slice 12) must copy the design document at creation, freeze segment recipients at send time, render the stored document, add builder test sends, and self-host social icons (AUD-092).
-4. Measure email rendering and the builder (production build) on the target VPS / modest hardware.
-5. Deployment phase: Nginx `client_max_body_size` ≥ `IMPORT_MAX_BYTES`; measure import/export on the target host.
+3. Before any real sending: self-host social icons (AUD-092); try SES in its sandbox with verified test addresses; measure delivery on the target host.
+4. Slice 14: sending domains (SPF, DKIM, DMARC) and the deliverability dashboard; soft-bounce thresholds. Slice 11b: image uploads and library (AUD-120), saved sections listed without rows (AUD-126).
+5. Measure email rendering and the builder (production build) on the target VPS / modest hardware.
+6. Deployment phase: Nginx `client_max_body_size` ≥ `IMPORT_MAX_BYTES`; measure import/export on the target host.

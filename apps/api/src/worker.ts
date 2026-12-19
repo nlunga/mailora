@@ -1,7 +1,9 @@
 import { pino } from 'pino';
 import { createDatabase } from './db/client.js';
 import { checkRestrictedRole } from './db/role-check.js';
-import { loadWorkerConfig, mailTransportConfig } from './jobs/config.js';
+import { createRenderPool } from '@mailora/email';
+import { createDeliveryProvider } from './delivery/providers.js';
+import { deliveryProviderConfig, loadWorkerConfig, mailTransportConfig } from './jobs/config.js';
 import { createMailer } from './mail/mailer.js';
 import { startWorker } from './jobs/worker.js';
 import { serializeError } from './lib/log-serializers.js';
@@ -32,6 +34,14 @@ if (roleProblem) {
 }
 
 const mailer = createMailer(mailTransportConfig(config), logger);
+// Campaign delivery: the provider and a render worker that starts on first
+// use and is released when idle (ADR-0006).
+const provider = await createDeliveryProvider(deliveryProviderConfig(config));
+const renderer = createRenderPool();
+logger.info(
+  { provider: provider.name, ratePerSecond: config.DELIVERY_RATE_PER_SECOND },
+  'campaign delivery configured',
+);
 
 const worker = await startWorker({
   connectionString: config.DATABASE_URL,
@@ -41,6 +51,14 @@ const worker = await startWorker({
   logger,
   mailer,
   appOrigin: new URL(config.APP_ORIGIN).origin,
+  delivery: {
+    provider,
+    renderer,
+    ratePerSecond: config.DELIVERY_RATE_PER_SECOND,
+    unsubscribeSecret: config.UNSUBSCRIBE_SECRET,
+    settings: { batchSize: config.DELIVERY_BATCH_SIZE, concurrency: config.DELIVERY_CONCURRENCY },
+    socialIconBaseUrl: config.EMAIL_SOCIAL_ICON_BASE_URL || undefined,
+  },
 });
 
 let shuttingDown = false;
@@ -56,6 +74,8 @@ async function shutdown(signal: string): Promise<void> {
   try {
     await worker.stop(config.WORKER_SHUTDOWN_TIMEOUT_SECONDS);
     mailer.close();
+    provider.close();
+    await renderer.close();
     await database.close();
     process.exit(0);
   } catch (err) {

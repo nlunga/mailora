@@ -16,14 +16,18 @@ flowchart LR
 ```
 
 Implemented today: browser → API → PostgreSQL, and the worker (`apps/api/src/worker.ts`) consuming
-pg-boss queues in PostgreSQL. Email provider integration and production Nginx/Docker configuration
-are planned (see roadmap).
+pg-boss queues in PostgreSQL and sending campaign email through one delivery provider (SMTP relay
+or Amazon SES, ADR-0010). SES reports bounces, complaints and deliveries to the API through SNS
+(`POST /api/webhooks/ses`). Production Nginx/Docker configuration is planned (see roadmap).
 
 ### Background jobs
 
-| Queue                         | Trigger           | Handler                                                                                    | Policy                                |
-| ----------------------------- | ----------------- | ------------------------------------------------------------------------------------------ | ------------------------------------- |
-| `maintenance.session-cleanup` | cron `17 * * * *` | `jobs/session-cleanup.ts`: deletes expired sessions in 5,000-row batches (max 100 per run) | 3 retries with backoff, 10 min expiry |
+| Queue                         | Trigger                                                                                                                                                               | Handler                                                                                                                                                                                      | Policy                                                                                      |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `maintenance.session-cleanup` | cron `17 * * * *`                                                                                                                                                     | `jobs/session-cleanup.ts`: deletes expired sessions in 5,000-row batches (max 100 per run)                                                                                                   | 3 retries with backoff, 10 min expiry                                                       |
+| `campaigns.dispatch`          | `startAfter` at the scheduled time, enqueued in the scheduling transaction                                                                                            | `jobs/campaigns.ts`: re-checks the campaign, freezes recipients, marks it queued or failed (ADR-0009)                                                                                        | concurrency 1                                                                               |
+| `campaigns.test-email`        | test send request                                                                                                                                                     | `jobs/campaigns.ts`: personalises and sends stored test renders to members, then clears them                                                                                                 | concurrency 1                                                                               |
+| `campaigns.deliver`           | enqueued with the campaign's queueing (and on resume); re-enqueued by itself after each ~30 s slice, and by the hourly sweep for any campaign still queued or sending | `jobs/delivery.ts`: renders once, claims batches (`SKIP LOCKED`), re-checks consent, sends at `DELIVERY_RATE_PER_SECOND`, records outcomes, pauses on provider trouble, completes (ADR-0010) | `stately` (one waiting + one running per campaign), concurrency 1, 5 retries, 15 min expiry |
 
 Queues and their policies are declared once in `jobs/queue.ts` and created or updated idempotently at
 worker start.
@@ -75,6 +79,12 @@ Templates are designs of kind `template` edited by the same builder; built-in te
 Saved sections (`modules/sections`) are copied into designs with a version link. Snapshots
 (`designs/versions.ts`) are taken while saving, and brand kits (`modules/brand`) are applied by
 the shared pure `applyBrandKit` and checked by `brandIssues`.
+
+Campaigns (`modules/campaigns`, ADR-0009) own a design of kind `campaign`, edited by the same
+builder while the campaign is a draft. `check.ts` runs the pre-send checks, `recipients.ts` builds
+the recipient query (segment SQL plus suppression and exclusions) used for counts and for the
+one-time freeze, and scheduling enqueues the dispatch job inside its transaction
+(`jobs/tx-executor.ts`). Delivery of queued campaigns is slice 13.
 
 ### Request lifecycle (organisation-scoped endpoint)
 

@@ -1,0 +1,273 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import {
+  CAMPAIGN_STATUS_LABELS,
+  campaignNameSchema,
+  isCampaignArchivable,
+  isCampaignDeletable,
+  type CampaignCreateInput,
+  type CampaignStatus,
+  type CampaignSummary,
+} from '@mailora/shared';
+import { Alert } from '../../components/ui/Alert';
+import { Badge } from '../../components/ui/Badge';
+import { Button } from '../../components/ui/Button';
+import { Card } from '../../components/ui/Card';
+import { ConfirmButton } from '../../components/ui/ConfirmButton';
+import { Dialog } from '../../components/ui/Dialog';
+import { PageHeader } from '../../components/ui/PageHeader';
+import { SelectField } from '../../components/ui/SelectField';
+import { Spinner } from '../../components/ui/Spinner';
+import { TextField } from '../../components/ui/TextField';
+import { timeAgo } from '../../lib/time';
+import { useCan } from '../auth/session';
+import { useDesigns, useTemplateLibrary } from '../designs/api';
+import {
+  useCampaignAction,
+  useCampaigns,
+  useCreateCampaign,
+  useDeleteCampaign,
+  useDuplicateCampaign,
+} from './api';
+
+export const STATUS_TONES: Record<
+  CampaignStatus,
+  'neutral' | 'brand' | 'success' | 'warning' | 'danger'
+> = {
+  draft: 'neutral',
+  scheduled: 'brand',
+  queued: 'brand',
+  sending: 'brand',
+  completed: 'success',
+  paused: 'warning',
+  cancelled: 'neutral',
+  failed: 'danger',
+};
+
+export function formatWhen(iso: string) {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function statusLine(c: CampaignSummary) {
+  if (c.status === 'scheduled' && c.scheduledAt) return `Sends ${formatWhen(c.scheduledAt)}`;
+  const recipients = c.recipientCount?.toLocaleString();
+  if (c.status === 'queued' && recipients) return `${recipients} recipients, sending shortly`;
+  if (c.status === 'sending' && recipients) return `Sending to ${recipients} recipients`;
+  if (c.status === 'paused') return 'Paused';
+  if (c.status === 'completed' && recipients && c.completedAt) {
+    return `Sent to ${recipients} recipients ${formatWhen(c.completedAt)}`;
+  }
+  return `Edited ${timeAgo(c.updatedAt)}${c.updatedBy ? ` by ${c.updatedBy.name}` : ''}`;
+}
+
+export default function CampaignsPage() {
+  const canWrite = useCan('campaigns:write');
+  const [archived, setArchived] = useState(false);
+  const campaigns = useCampaigns(archived);
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const duplicate = useDuplicateCampaign();
+  const remove = useDeleteCampaign();
+  const action = useCampaignAction();
+  const onError = { onError: (err: Error) => setError(err.message) };
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Campaigns"
+        description="Compose, check and schedule emails to your audiences."
+        actions={canWrite && <Button onClick={() => setCreating(true)}>New campaign</Button>}
+      />
+      <div className="flex gap-2" role="group" aria-label="Show">
+        <Button
+          size="sm"
+          variant={archived ? 'secondary' : 'primary'}
+          aria-pressed={!archived}
+          onClick={() => setArchived(false)}
+        >
+          Current
+        </Button>
+        <Button
+          size="sm"
+          variant={archived ? 'primary' : 'secondary'}
+          aria-pressed={archived}
+          onClick={() => setArchived(true)}
+        >
+          Archived
+        </Button>
+      </div>
+      {error && <Alert tone="danger">{error}</Alert>}
+      {campaigns.isPending && (
+        <div className="flex justify-center py-12 text-ink-500">
+          <Spinner className="size-5" label="Loading campaigns" />
+        </div>
+      )}
+      {campaigns.isError && <Alert tone="danger">{campaigns.error.message}</Alert>}
+      {campaigns.data && campaigns.data.length === 0 && (
+        <Card className="p-8 text-center text-sm text-ink-600">
+          {archived
+            ? 'No archived campaigns.'
+            : canWrite
+              ? 'No campaigns yet. Create one to start writing to your audience.'
+              : 'No campaigns yet.'}
+        </Card>
+      )}
+      {campaigns.data && campaigns.data.length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {campaigns.data.map((c) => (
+            <li key={c.id}>
+              <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <Link
+                      to={`/app/campaigns/${c.id}`}
+                      className="truncate font-medium text-ink-900 hover:underline"
+                    >
+                      {c.name}
+                    </Link>
+                    <Badge tone={STATUS_TONES[c.status]}>{CAMPAIGN_STATUS_LABELS[c.status]}</Badge>
+                  </div>
+                  <p className="mt-1 truncate text-sm text-ink-500">
+                    {c.subject || 'No subject yet'}
+                    {c.audience && ` · ${c.audience.name}`} · {statusLine(c)}
+                  </p>
+                </div>
+                {canWrite && (
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      onClick={() =>
+                        duplicate.mutate(c.id, {
+                          ...onError,
+                          onSuccess: ({ id }) => navigate(`/app/campaigns/${id}`),
+                        })
+                      }
+                      aria-label={`Duplicate ${c.name}`}
+                    >
+                      Duplicate
+                    </Button>
+                    {(archived || isCampaignArchivable(c.status)) && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          action.mutate(
+                            { id: c.id, action: archived ? 'unarchive' : 'archive' },
+                            onError,
+                          )
+                        }
+                        aria-label={`${archived ? 'Unarchive' : 'Archive'} ${c.name}`}
+                      >
+                        {archived ? 'Unarchive' : 'Archive'}
+                      </Button>
+                    )}
+                    {isCampaignDeletable(c.status) && (
+                      <ConfirmButton
+                        size="sm"
+                        variant="ghost"
+                        confirmLabel="Confirm delete"
+                        aria-label={`Delete ${c.name}`}
+                        onConfirm={() => remove.mutate(c.id, onError)}
+                      >
+                        Delete
+                      </ConfirmButton>
+                    )}
+                  </div>
+                )}
+              </Card>
+            </li>
+          ))}
+        </ul>
+      )}
+      {creating && <NewCampaignDialog onClose={() => setCreating(false)} />}
+    </div>
+  );
+}
+
+function NewCampaignDialog({ onClose }: { onClose: () => void }) {
+  const [name, setName] = useState('');
+  const [source, setSource] = useState('blank');
+  const library = useTemplateLibrary();
+  const templates = useDesigns('template');
+  const designs = useDesigns('design');
+  const create = useCreateCampaign();
+  const navigate = useNavigate();
+  const nameCheck = campaignNameSchema.safeParse(name);
+
+  const options = [
+    { value: 'blank', label: 'A blank email' },
+    ...(templates.data ?? []).map((t) => ({
+      value: `design:${t.id}`,
+      label: `Your template: ${t.name}`,
+    })),
+    ...(designs.data ?? []).map((d) => ({
+      value: `design:${d.id}`,
+      label: `Your email: ${d.name}`,
+    })),
+    ...(library.data ?? []).map((t) => ({
+      value: `library:${t.key}`,
+      label: `Mailora template: ${t.name}`,
+    })),
+  ];
+
+  const submit = () => {
+    if (!nameCheck.success) return;
+    const [type, ref] = source.split(':') as [string, string | undefined];
+    const body: CampaignCreateInput = {
+      name: nameCheck.data,
+      source:
+        type === 'design'
+          ? { type: 'design', id: ref! }
+          : type === 'library'
+            ? { type: 'library', key: ref! }
+            : { type: 'blank' },
+    };
+    create.mutate(body, { onSuccess: ({ id }) => navigate(`/app/campaigns/${id}`) });
+  };
+
+  return (
+    <Dialog
+      title="New campaign"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={submit} disabled={!nameCheck.success} loading={create.isPending}>
+            Create campaign
+          </Button>
+        </>
+      }
+    >
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <TextField
+          label="Campaign name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          hint="For your team; recipients don't see it."
+          error={name && !nameCheck.success ? nameCheck.error.issues[0]?.message : undefined}
+          autoFocus
+        />
+        <SelectField
+          label="Start from"
+          value={source}
+          onChange={(e) => setSource(e.target.value)}
+          options={options}
+        />
+        <p className="text-xs text-ink-500">
+          The campaign gets its own copy of the email: changing it never changes the original.
+        </p>
+        {create.isError && <Alert tone="danger">{create.error.message}</Alert>}
+      </form>
+    </Dialog>
+  );
+}

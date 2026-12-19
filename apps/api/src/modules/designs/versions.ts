@@ -19,7 +19,12 @@ import { recordAudit } from '../../lib/audit.js';
 import { AppError, notFound, parseInput } from '../../lib/errors.js';
 import { clientMeta, requireAuth } from '../../lib/http.js';
 import { inActiveOrganisation } from '../../lib/organisation-scope.js';
-import { parseDesign, pruneAutoVersions, revisionConflict } from './service.js';
+import {
+  parseDesign,
+  pruneAutoVersions,
+  requireDesignEditable,
+  revisionConflict,
+} from './service.js';
 
 const designParams = z.object({ id: z.uuid() });
 const versionParams = z.object({ id: z.uuid(), versionId: z.uuid() });
@@ -134,9 +139,10 @@ export async function designVersionRoutes(app: FastifyInstance): Promise<void> {
       app.db,
       auth,
       'templates:write',
-      async ({ tx, organisationId }) => {
+      async ({ tx, organisationId, role }) => {
         // The lock also serialises the named-version limit for this design.
         const design = await findDesign(tx, organisationId, id, true);
+        await requireDesignEditable(tx, organisationId, id, role);
         const [named] = await tx
           .select({ n: count() })
           .from(emailDesignVersions)
@@ -194,8 +200,9 @@ export async function designVersionRoutes(app: FastifyInstance): Promise<void> {
       app.db,
       auth,
       'templates:write',
-      async ({ tx, organisationId }): Promise<DesignSaved> => {
+      async ({ tx, organisationId, role }): Promise<DesignSaved> => {
         const design = await findDesign(tx, organisationId, id, true);
+        await requireDesignEditable(tx, organisationId, id, role);
         if (design.revision !== input.revision) throw revisionConflict();
         const [version] = await tx
           .select({
@@ -249,24 +256,31 @@ export async function designVersionRoutes(app: FastifyInstance): Promise<void> {
   app.delete('/api/designs/:id/versions/:versionId', async (request, reply) => {
     const auth = await requireAuth(request);
     const { id, versionId } = parseInput(versionParams, request.params);
-    await inActiveOrganisation(app.db, auth, 'templates:write', async ({ tx, organisationId }) => {
-      const [row] = await tx
-        .delete(emailDesignVersions)
-        .where(
-          and(versionWhere(organisationId, id, versionId), eq(emailDesignVersions.kind, 'named')),
-        )
-        .returning({ label: emailDesignVersions.label });
-      if (!row) throw notFound('Named version not found.');
-      await recordAudit(tx, {
-        organisationId,
-        actorUserId: auth.user.id,
-        action: 'design.version_deleted',
-        targetType: 'email_design',
-        targetId: id,
-        metadata: { versionId, label: row.label },
-        ipAddress: clientMeta(request).ipAddress,
-      });
-    });
+    await inActiveOrganisation(
+      app.db,
+      auth,
+      'templates:write',
+      async ({ tx, organisationId, role }) => {
+        await findDesign(tx, organisationId, id, true);
+        await requireDesignEditable(tx, organisationId, id, role);
+        const [row] = await tx
+          .delete(emailDesignVersions)
+          .where(
+            and(versionWhere(organisationId, id, versionId), eq(emailDesignVersions.kind, 'named')),
+          )
+          .returning({ label: emailDesignVersions.label });
+        if (!row) throw notFound('Named version not found.');
+        await recordAudit(tx, {
+          organisationId,
+          actorUserId: auth.user.id,
+          action: 'design.version_deleted',
+          targetType: 'email_design',
+          targetId: id,
+          metadata: { versionId, label: row.label },
+          ipAddress: clientMeta(request).ipAddress,
+        });
+      },
+    );
     reply.code(204);
   });
 }
