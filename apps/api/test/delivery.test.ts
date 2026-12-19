@@ -651,6 +651,7 @@ describe('unsubscribe links', () => {
       );
     expect((await membership()).rows[0]?.status).toBe('subscribed');
 
+    await ctx.owner.query(`delete from analytics_dirty`);
     // RFC 8058 one-click: a form POST from the mail provider, no cookie, no Origin.
     const oneClick = await ctx.app.inject({
       method: 'POST',
@@ -663,6 +664,8 @@ describe('unsubscribe links', () => {
       status: 'unsubscribed',
       source: 'unsubscribe_link',
     });
+    // The campaign's report picks the unsubscribe up at the next rollup.
+    expect((await ctx.owner.query(`select 1 from analytics_dirty`)).rowCount).toBe(1);
     // The page's button, later: still fine, still one history entry.
     const again = await ctx.app.inject({
       method: 'POST',
@@ -763,7 +766,11 @@ describe('SES events', () => {
 
   it('records deliveries, soft and hard bounces and complaints, once each', async () => {
     const { t, s, id } = await delivered();
+    await ctx.owner.query(`delete from analytics_dirty`);
     expect((await notify(sesEvent('Delivery', 'ses-ann'))).statusCode).toBe(200);
+    // Reports pick the change up at the next rollup (ADR-0012).
+    const dirty = await ctx.owner.query(`select campaign_id from analytics_dirty`);
+    expect(dirty.rows).toEqual([{ campaign_id: id }]);
 
     // Eve was sent through SMTP: matched by the Message-ID header SES quotes.
     const eveBounce = (bounceType: string) =>

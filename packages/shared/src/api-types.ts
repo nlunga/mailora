@@ -4,6 +4,7 @@ import type { BrandKit } from './email/brand.js';
 import type { StoredDesignKind, TemplateCategory } from './email/designs.js';
 import type { CampaignStatus } from './campaigns.js';
 import type { RecipientFailure, RecipientStatus } from './delivery.js';
+import type { CampaignLinkStat, CampaignTimelinePoint } from './analytics.js';
 import type {
   DkimStatus,
   DmarcStatus,
@@ -343,6 +344,8 @@ export interface CampaignDetail extends CampaignSummary {
   createdAt: string;
   /** Delivery progress, from the moment the campaign is queued. */
   delivery: CampaignDelivery | null;
+  trackOpens: boolean;
+  trackClicks: boolean;
 }
 
 /** Delivery progress (ADR-0010). Counts are of the frozen recipients. */
@@ -520,4 +523,130 @@ export interface DeliverabilityOverview {
     dailyAverage: number;
   };
   warnings: DomainIssue[];
+}
+
+/** Counts of a campaign (or a period) in the shape every report shares (ADR-0012). */
+export interface EngagementTotals {
+  sent: number;
+  /** Confirmed delivered by the provider (SES only), or null when it does not report it. */
+  delivered: number | null;
+  hardBounces: number;
+  softBounces: number;
+  complaints: number;
+  unsubscribes: number;
+  /** People who opened, of any kind (measured: includes privacy proxies and scanners). */
+  opensUnique: number;
+  /** People who opened, automated opens excluded (estimated). */
+  opensHumanUnique: number;
+  clicksUnique: number;
+  /** Clickers whose click did not look like a security scanner (estimated). */
+  clicksHumanUnique: number;
+}
+
+export interface EngagementRates {
+  /** Of emails sent less bounces. Null when nothing was sent. */
+  openRate: number | null;
+  clickRate: number | null;
+  /** Clickers among people who opened. */
+  clickToOpenRate: number | null;
+  bounceRate: number | null;
+  complaintRate: number | null;
+  unsubscribeRate: number | null;
+}
+
+export interface CampaignReport {
+  campaignId: string;
+  name: string;
+  status: CampaignStatus;
+  startedAt: string | null;
+  completedAt: string | null;
+  trackOpens: boolean;
+  trackClicks: boolean;
+  /** When the figures were computed (they refresh every few minutes). */
+  refreshedAt: string;
+  recipients: number;
+  failed: number;
+  skipped: number;
+  totals: EngagementTotals & { opensTotal: number; clicksTotal: number };
+  rates: EngagementRates;
+  links: CampaignLinkStat[];
+  /** Opens by device class and email client (people only; estimated). */
+  devices: Record<string, number>;
+  clients: Record<string, number>;
+  timeline: CampaignTimelinePoint[];
+}
+
+export interface CampaignPerformanceRow {
+  id: string;
+  name: string;
+  status: CampaignStatus;
+  startedAt: string | null;
+  audienceName: string | null;
+  totals: EngagementTotals;
+  rates: EngagementRates;
+}
+
+export interface AnalyticsDay {
+  day: string;
+  sent: number;
+  humanOpens: number;
+  humanClicks: number;
+  bounces: number;
+  complaints: number;
+  unsubscribes: number;
+  newSubscriptions: number;
+  unsubscribedContacts: number;
+}
+
+export interface AnalyticsPeriod {
+  from: string;
+  to: string;
+  sent: number;
+  delivered: number;
+  hardBounces: number;
+  softBounces: number;
+  complaints: number;
+  unsubscribes: number;
+  humanOpens: number;
+  humanClicks: number;
+  campaignsSent: number;
+  newContacts: number;
+  newSubscriptions: number;
+  unsubscribedContacts: number;
+  /** Of campaigns that started in the period (their engagement so far), not of the daily counts. */
+  rates: EngagementRates;
+}
+
+export interface AnalyticsActivity {
+  action: string;
+  label: string;
+  targetType: string | null;
+  targetId: string | null;
+  name: string | null;
+  at: string;
+}
+
+export interface AnalyticsOverview {
+  current: AnalyticsPeriod;
+  previous: AnalyticsPeriod;
+  contacts: { total: number; activeSubscribers: number };
+  days: AnalyticsDay[];
+  campaigns: CampaignPerformanceRow[];
+  activity: AnalyticsActivity[];
+  /** The oldest figure shown was computed at this time (they refresh every few minutes). */
+  refreshedAt: string | null;
+}
+
+export interface AudienceReportRow {
+  id: string;
+  name: string;
+  subscribed: number;
+  pending: number;
+  unsubscribed: number;
+  newSubscriptions: number;
+  unsubscribesInPeriod: number;
+  campaignsSent: number;
+  /** Across campaigns sent to the audience in the period (estimated, people only). */
+  openRate: number | null;
+  clickRate: number | null;
 }

@@ -43,6 +43,7 @@ import type { RenderResult } from '@mailora/email';
 import type { Database, Transaction } from '../db/client.js';
 import {
   campaignContents,
+  campaignLinks,
   campaignRecipients,
   campaigns,
   customFields,
@@ -57,6 +58,7 @@ import {
   unsubscribePageUrl,
 } from '../delivery/unsubscribe-token.js';
 import { dkimKeyContext } from '../delivery/dkim.js';
+import { personaliseTracking, prepareTracking, signTrackingToken } from '../delivery/tracking.js';
 import { recordAudit } from '../lib/audit.js';
 import type { SecretBox } from '../lib/secret-box.js';
 import type { DomainPolicy } from '../modules/campaigns/check.js';
@@ -315,10 +317,17 @@ export async function handleCampaignDelivery(
       await t.run((tx) => failCampaign(tx, job, reason));
       return { status: 'failed', reason };
     }
-    content = rendered;
-    const toStore = rendered;
-    await t.run((tx) =>
-      tx
+    // Engagement tracking (ADR-0012): number the links and mark where the
+    // open image goes. The numbering depends only on the links, so a second
+    // run preparing the same email numbers them the same way.
+    const tracked = prepareTracking(rendered.html, {
+      trackOpens: campaign.trackOpens,
+      trackClicks: campaign.trackClicks,
+    });
+    content = { ...rendered, html: tracked.html };
+    const toStore = content;
+    await t.run(async (tx) => {
+      await tx
         .insert(campaignContents)
         .values({
           organisationId: job.organisationId,
@@ -327,8 +336,21 @@ export async function handleCampaignDelivery(
           text: toStore.text,
           merge: toStore.merge,
         })
-        .onConflictDoNothing(),
-    );
+        .onConflictDoNothing();
+      if (tracked.links.length > 0) {
+        await tx
+          .insert(campaignLinks)
+          .values(
+            tracked.links.map((url, idx) => ({
+              organisationId: job.organisationId,
+              campaignId: job.campaignId,
+              idx,
+              url,
+            })),
+          )
+          .onConflictDoNothing();
+      }
+    });
   }
 
   const context: MessageContext = {
@@ -624,7 +646,21 @@ export function buildMessage(ctx: MessageContext, recipient: Recipient): Deliver
     replyTo: campaign.replyTo || undefined,
     to: recipient.email,
     subject: personaliseText(campaign.subject, merge),
-    html: fillMergeFields(content.html, content.merge, merge, 'html'),
+    // Tracking links first, so nothing in a contact's data can become one.
+    html: fillMergeFields(
+      personaliseTracking(
+        content.html,
+        deps.appOrigin,
+        signTrackingToken(deps.unsubscribeSecret, {
+          organisationId: job.organisationId,
+          campaignId: job.campaignId,
+          recipientId: recipient.id,
+        }),
+      ),
+      content.merge,
+      merge,
+      'html',
+    ),
     text: fillMergeFields(content.text, content.merge, merge, 'text'),
     headers: {
       // RFC 8058 one-click unsubscribe: mail clients POST to this URL.

@@ -11,6 +11,7 @@
  *
  * A GET never unsubscribes: link scanners open links in emails.
  */
+import { quietRoute } from '../analytics/tracking-routes.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { z } from 'zod';
@@ -31,6 +32,7 @@ import {
 } from '../../delivery/unsubscribe-token.js';
 import { AppError, parseInput } from '../../lib/errors.js';
 import { clientMeta } from '../../lib/http.js';
+import { markCampaignChanged } from '../analytics/dirty.js';
 import { recordContactEvents } from '../contacts/service.js';
 
 const tokenParams = z.object({ token: z.string().min(1).max(200) });
@@ -98,7 +100,7 @@ export async function unsubscribeRoutes(app: FastifyInstance): Promise<void> {
     },
   };
 
-  app.get('/api/unsubscribe/:token', { config: { rateLimit } }, async (request) => {
+  app.get('/api/unsubscribe/:token', { ...quietRoute, config: { rateLimit } }, async (request) => {
     const { token } = parseInput(tokenParams, request.params);
     const target = verifyUnsubscribeToken(app.config.UNSUBSCRIBE_SECRET, token);
     if (!target) throw invalidLink();
@@ -136,7 +138,7 @@ export async function unsubscribeRoutes(app: FastifyInstance): Promise<void> {
     );
   });
 
-  app.post('/api/unsubscribe/:token', { config: { rateLimit } }, async (request) => {
+  app.post('/api/unsubscribe/:token', { ...quietRoute, config: { rateLimit } }, async (request) => {
     const { token } = parseInput(tokenParams, request.params);
     const target = verifyUnsubscribeToken(app.config.UNSUBSCRIBE_SECRET, token);
     if (!target) throw invalidLink();
@@ -202,6 +204,7 @@ export async function unsubscribeRoutes(app: FastifyInstance): Promise<void> {
               isNull(campaignRecipients.unsubscribedAt),
             ),
           );
+        await markCampaignChanged(tx, target.organisationId, target.campaignId);
       },
     );
     return { unsubscribed: true };

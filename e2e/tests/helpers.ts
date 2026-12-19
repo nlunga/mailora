@@ -37,6 +37,7 @@ const SINK = 'http://127.0.0.1:8126';
 export interface SunkEmail {
   subject: string;
   text: string;
+  html: string;
   listUnsubscribe: string | null;
   listUnsubscribePost: string | null;
 }

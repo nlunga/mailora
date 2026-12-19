@@ -454,3 +454,47 @@ The self-review found AUD-059 and AUD-060 (both fixed) and three layout problems
 - Slice 15: analytics and custom tracking domains.
 
 **Final status: Approved with follow-ups.**
+
+## 2026-12-19: Slice 15: engagement tracking and analytics
+
+- **Scope:**
+  - Shared: `analytics.ts` (limits, range and comparison schemas, labels, rate helper), API types, `trackOpens`/`trackClicks` on campaigns.
+  - API: migrations `0017_analytics` (five tables with forced RLS, three `SECURITY DEFINER` functions, engagement columns and indexes) and `0018_analytics_review` (delivered index, DELETE policy, `app_dirty_campaigns`); `delivery/tracking.ts`; tracking in the delivery job; public tracking routes; analytics routes (overview, campaigns, compare, audiences, report, three CSV exports); `stats.ts`, `dirty.ts`; the `analytics.rollup` queue and job; dirty marking from SES events and unsubscribes.
+  - Web: the dashboard (replacing the overview), the Reports page (performance, comparison, audiences, export), the campaign report card, tracking settings, the Reports nav item, a two-series trend chart with table views.
+  - Tests: `tracking.test.ts`, `analytics.test.ts`, additions to `delivery.test.ts` and the volume test, shared `analytics.test.ts`, web `AnalyticsPage.test.tsx` and campaign page additions, the E2E campaign flow (open, click, report, dashboard); the mail sink keeps HTML.
+  - Docs: ADR-0012; database, security, architecture, deployment, performance, testing and roadmap updates.
+- **Intended behaviour:** brief §7 (dashboard with ranges and comparisons), §15 (campaign reports, links, devices, clients, timeline, audience growth, comparisons, exports) and §2.5 (low resource use), with opens and clicks reported as estimates.
+- **Reviewer type:** (1) author self-review with mutation checks, rendered screenshots of the dashboard and reports page (mocked data) and a 100,000-recipient measurement; (2) **independent review** by a separate read-only review agent (it ran the analytics tests and probed routes with `app.inject`). Fixes for its findings were verified by tests and mutation checks, not re-reviewed.
+
+### Checks executed (final state)
+
+| Command                           | Result                                                                                                                                                                                                                                               |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                   | Pass: email 33, shared 80, api 402 (+1 opt-in skipped), web 164 (679 tests); build ok; entry chunk 116.6 KB gzip (budget 130)                                                                                                                        |
+| `npm run e2e` (desktop + Pixel 7) | Pass: 31 passed, 5 skipped by design                                                                                                                                                                                                                 |
+| Volume (`MAILORA_VOLUME=100000`)  | After the fixes: record an open 0.30 ms; rollup 164 ms over 47,214 events; report 7 ms (114 ms computed on view); dashboard 111 ms (30 days) / 89 ms (366 days); activity CSV 0.70 s for 8 MB; engine 1,527 a second with tracking (development Mac) |
+| `npm audit --omit=dev`            | 0 high or critical (41 moderate, AUD-091)                                                                                                                                                                                                            |
+| Mutation checks (17)              | 17 caught (13 before the review, of which 4 first survived and led to new tests; 4 for its fixes)                                                                                                                                                    |
+| Migrations                        | 0017 and 0018 applied to the development, test and E2E databases; 0017's `analytics_dirty` SELECT policy was added by hand on the development and test databases that had applied it before the fix (0017 is not yet committed)                      |
+
+### Findings
+
+- **Independent review:** no P0 or P1.
+  - Traced and held: token construction and verification, no open redirect, the `SECURITY DEFINER` functions (search path, grants, organisation matching, caps under lock), RLS on all five tables, tenant filtering in every query, merge-field ordering, CSV neutralisation and the export permission and audit, the aggregates and the chart table views.
+  - Two P2s, both fixed: some link addresses broke sending or clicking (AUD-185), and request logs paired tracking tokens with IP addresses (AUD-186).
+  - P3, all fixed: AUD-187 (period rates), AUD-188 (index), AUD-189 (lost rollup marks).
+  - P4: AUD-192, 194 and 195 fixed; AUD-193 mitigated (per-IP limit for invalid tokens in slice 21).
+- **Self-review:**
+  - Found by tests: AUD-184 (`ON CONFLICT` needs a SELECT policy).
+  - Impossible dates: AUD-190.
+  - Found by E2E: a report computed early stayed stale (AUD-191).
+  - Four test gaps found by mutation checks: AUD-196.
+  - The dashboard first dropped the "You're working in …" line that specs and users rely on (restored).
+  - Chart axis text was scaled down to about 7 px and the last date label was clipped; seen in screenshots and fixed.
+
+### Follow-ups
+
+- Custom tracking domains (slice 21); a per-IP limit for invalid tracking tokens (AUD-193, slice 21); conversions (slice 18); automation activity on the dashboard (slice 16).
+- Measure the rollup and tracking endpoints on the target host.
+
+**Final status: Approved with follow-ups.**

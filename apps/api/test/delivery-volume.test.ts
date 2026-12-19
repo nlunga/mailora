@@ -154,5 +154,89 @@ describe.runIf(VOLUME > 0)(`delivery at ${VOLUME} recipients`, () => {
     );
     expect(overview.statusCode).toBe(200);
     expect(overview.json<DeliverabilityOverview>().totals.sent).toBe(expected);
+
+    // Analytics (slice 15). Recording through the function, one call per hit,
+    // as the tracking endpoints do, for a sample of recipients.
+    const sample = await ctx.owner.query<{ id: string }>(
+      `select id from campaign_recipients where campaign_id = $1 order by id limit 2000`,
+      [id],
+    );
+    const recordStart = performance.now();
+    for (const r of sample.rows) {
+      await ctx.owner.query(
+        `select app_record_email_event($1, $2, $3, 'open', null, 'person', 'apple_mail', 'mobile')`,
+        [t.orgId, id, r.id],
+      );
+    }
+    const recordMs = performance.now() - recordStart;
+    console.log(
+      `record open: ${sample.rows.length} in ${Math.round(recordMs)} ms ` +
+        `(${(recordMs / sample.rows.length).toFixed(2)} ms each, sequential)`,
+    );
+    // Then engagement across the campaign in bulk: 40% open, 5% click.
+    await ctx.owner.query(
+      `with o as (
+         update campaign_recipients set opened_at = sent_at + interval '1 hour',
+           human_opened_at = sent_at + interval '1 hour', open_count = 1
+         where campaign_id = $1 and random() < 0.4 returning id, organisation_id
+       )
+       insert into email_events (organisation_id, campaign_id, recipient_id, kind, agent, client, device)
+       select organisation_id, $1, id, 'open', 'person', 'apple_mail', 'mobile' from o`,
+      [id],
+    );
+    await ctx.owner.query(
+      `with c as (
+         update campaign_recipients set clicked_at = sent_at + interval '2 hours',
+           human_clicked_at = sent_at + interval '2 hours', click_count = 1
+         where campaign_id = $1 and opened_at is not null and random() < 0.125
+         returning id, organisation_id
+       )
+       insert into email_events (organisation_id, campaign_id, recipient_id, kind, link_idx, agent, client, device)
+       select organisation_id, $1, id, 'click', 0, 'person', 'browser', 'desktop' from c`,
+      [id],
+    );
+    await ctx.owner.query('analyze');
+    const events = await ctx.owner.query<{ n: number }>(
+      `select count(*)::int as n from email_events where campaign_id = $1`,
+      [id],
+    );
+    await ctx.owner.query(
+      `insert into analytics_dirty (organisation_id, campaign_id) values ($1, $2) on conflict do nothing`,
+      [t.orgId, id],
+    );
+    const { handleAnalyticsRollup } = await import('../src/jobs/analytics.js');
+    const rolled = await timed(`analytics rollup (${events.rows[0]!.n} events)`, () =>
+      handleAnalyticsRollup(ctx.database.db),
+    );
+    expect(rolled.campaigns).toBe(1);
+    const report = await timed('campaign report (from rollup)', () =>
+      t.api('GET', `/api/campaigns/${id}/report`),
+    );
+    expect(report.statusCode).toBe(200);
+    await ctx.owner.query(`delete from campaign_stats where campaign_id = $1`, [id]);
+    const inline = await timed('campaign report (computed on view)', () =>
+      t.api('GET', `/api/campaigns/${id}/report`),
+    );
+    expect(inline.json().totals.sent).toBe(expected);
+    const dash = await timed('analytics overview (30 days)', () =>
+      t.api('GET', '/api/analytics/overview'),
+    );
+    expect(dash.statusCode).toBe(200);
+    const year = await timed('analytics overview (366 days)', () =>
+      t.api(
+        'GET',
+        `/api/analytics/overview?from=${new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10)}`,
+      ),
+    );
+    expect(year.statusCode).toBe(200);
+    const csvMemory = process.memoryUsage().rss;
+    const csv = await timed('recipient activity CSV', () =>
+      t.api('GET', `/api/campaigns/${id}/activity.csv`),
+    );
+    expect(csv.statusCode).toBe(200);
+    console.log(
+      `activity CSV: ${Math.round(csv.body.length / 2 ** 20)} MB, RSS ` +
+        `${Math.round(csvMemory / 2 ** 20)} → ${Math.round(process.memoryUsage().rss / 2 ** 20)} MB (inject buffers the body)`,
+    );
   });
 });

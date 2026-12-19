@@ -3,6 +3,7 @@ import {
   bigint,
   boolean,
   check,
+  date,
   foreignKey,
   index,
   inet,
@@ -19,6 +20,8 @@ import {
 } from 'drizzle-orm/pg-core';
 import type {
   BrandKit,
+  CampaignLinkStat,
+  CampaignTimelinePoint,
   DkimStatus,
   DmarcStatus,
   DomainCheckDetail,
@@ -308,6 +311,13 @@ export const audienceMemberships = pgTable(
     primaryKey({ name: 'audience_memberships_pkey', columns: [t.audienceId, t.contactId] }),
     index('audience_memberships_contact_idx').on(t.organisationId, t.contactId),
     index('audience_memberships_audience_status_idx').on(t.organisationId, t.audienceId, t.status),
+    // Audience growth on the dashboard (slice 15): subscriptions and unsubscribes by day.
+    index('audience_memberships_org_subscribed_idx')
+      .on(t.organisationId, t.subscribedAt)
+      .where(sql`${t.subscribedAt} is not null`),
+    index('audience_memberships_org_unsubscribed_idx')
+      .on(t.organisationId, t.unsubscribedAt)
+      .where(sql`${t.unsubscribedAt} is not null`),
     foreignKey({
       name: 'audience_memberships_audience_fk',
       columns: [t.organisationId, t.audienceId],
@@ -764,6 +774,9 @@ export const campaigns = pgTable(
     /** The email exactly as queued: delivery renders this, never the editable copy. */
     sentDocument: jsonb('sent_document').$type<EmailDocument>(),
     failureReason: text('failure_reason'),
+    /** Engagement tracking (ADR-0012): an open pixel, and links through Mailora. */
+    trackOpens: boolean('track_opens').notNull().default(true),
+    trackClicks: boolean('track_clicks').notNull().default(true),
     createdByUserId: uuid('created_by_user_id').references(() => users.id, {
       onDelete: 'set null',
     }),
@@ -828,6 +841,17 @@ export const campaignRecipients = pgTable(
     bounceType: text('bounce_type').$type<'hard' | 'soft'>(),
     complainedAt: timestamp('complained_at', { withTimezone: true }),
     unsubscribedAt: timestamp('unsubscribed_at', { withTimezone: true }),
+    /**
+     * Engagement (ADR-0012): first open and click of any kind, the first
+     * that looked like a person (not a privacy proxy or security scanner),
+     * and capped counts of each.
+     */
+    openedAt: timestamp('opened_at', { withTimezone: true }),
+    humanOpenedAt: timestamp('human_opened_at', { withTimezone: true }),
+    openCount: smallint('open_count').notNull().default(0),
+    clickedAt: timestamp('clicked_at', { withTimezone: true }),
+    humanClickedAt: timestamp('human_clicked_at', { withTimezone: true }),
+    clickCount: smallint('click_count').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -853,6 +877,17 @@ export const campaignRecipients = pgTable(
     index('campaign_recipients_org_unsubscribed_idx')
       .on(t.organisationId, t.unsubscribedAt)
       .where(sql`${t.unsubscribedAt} is not null`),
+    // Daily deliveries for the analytics rollup (slice 15 review).
+    index('campaign_recipients_org_delivered_idx')
+      .on(t.organisationId, t.deliveredAt)
+      .where(sql`${t.deliveredAt} is not null`),
+    // Daily engagement (slice 15): people opening or clicking, by the day they first did.
+    index('campaign_recipients_org_human_opened_idx')
+      .on(t.organisationId, t.humanOpenedAt)
+      .where(sql`${t.humanOpenedAt} is not null`),
+    index('campaign_recipients_org_human_clicked_idx')
+      .on(t.organisationId, t.humanClickedAt)
+      .where(sql`${t.humanClickedAt} is not null`),
     foreignKey({
       name: 'campaign_recipients_campaign_fk',
       columns: [t.organisationId, t.campaignId],
@@ -871,6 +906,10 @@ export const campaignRecipients = pgTable(
       sql`${t.bounceType} is null or ${t.bounceType} in ('hard', 'soft')`,
     ),
     check('campaign_recipients_attempts', sql`${t.attempts} between 0 and 10`),
+    check(
+      'campaign_recipients_engagement_counts',
+      sql`${t.openCount} between 0 and 50 and ${t.clickCount} between 0 and 100`,
+    ),
   ],
 );
 
@@ -1006,5 +1045,144 @@ export const sendingDomains = pgTable(
       'sending_domains_spf_lookups',
       sql`${t.spfLookups} is null or ${t.spfLookups} between 0 and 100`,
     ),
+  ],
+);
+
+/**
+ * The links of a campaign's email, numbered when it is prepared for sending
+ * (ADR-0012). A tracked click names a campaign and a number, and is only
+ * ever redirected to the address stored here.
+ */
+export const campaignLinks = pgTable(
+  'campaign_links',
+  {
+    organisationId: uuid('organisation_id').notNull(),
+    campaignId: uuid('campaign_id').notNull(),
+    idx: smallint('idx').notNull(),
+    url: text('url').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'campaign_links_pkey', columns: [t.campaignId, t.idx] }),
+    foreignKey({
+      name: 'campaign_links_campaign_fk',
+      columns: [t.organisationId, t.campaignId],
+      foreignColumns: [campaigns.organisationId, campaigns.id],
+    }).onDelete('cascade'),
+    check('campaign_links_idx', sql`${t.idx} between 0 and 499`),
+    check('campaign_links_url', sql`char_length(${t.url}) between 8 and 2048`),
+  ],
+);
+
+/**
+ * Opens and clicks as they arrive (ADR-0012). No IP address or user agent is
+ * kept: only a device class, an email client family and whether the request
+ * looked automated. Written only by `app_record_email_event`.
+ */
+export const emailEvents = pgTable(
+  'email_events',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    organisationId: uuid('organisation_id').notNull(),
+    campaignId: uuid('campaign_id').notNull(),
+    recipientId: bigint('recipient_id', { mode: 'number' })
+      .notNull()
+      .references(() => campaignRecipients.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<'open' | 'click'>().notNull(),
+    linkIdx: smallint('link_idx'),
+    agent: text('agent').$type<'person' | 'privacy_proxy' | 'scanner'>().notNull(),
+    client: text('client').notNull(),
+    device: text('device').notNull(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('email_events_campaign_idx').on(t.campaignId, t.kind, t.occurredAt),
+    index('email_events_recipient_idx').on(t.recipientId),
+    foreignKey({
+      name: 'email_events_campaign_fk',
+      columns: [t.organisationId, t.campaignId],
+      foreignColumns: [campaigns.organisationId, campaigns.id],
+    }).onDelete('cascade'),
+    check('email_events_kind', sql`${t.kind} in ('open', 'click')`),
+    check('email_events_agent', sql`${t.agent} in ('person', 'privacy_proxy', 'scanner')`),
+    check('email_events_link', sql`(${t.kind} = 'click') = (${t.linkIdx} is not null)`),
+  ],
+);
+
+/** A campaign's figures, recomputed by the analytics rollup (ADR-0012). */
+export const campaignStats = pgTable(
+  'campaign_stats',
+  {
+    campaignId: uuid('campaign_id').primaryKey(),
+    organisationId: uuid('organisation_id').notNull(),
+    refreshedAt: timestamp('refreshed_at', { withTimezone: true }).notNull().defaultNow(),
+    recipients: integer('recipients').notNull().default(0),
+    sent: integer('sent').notNull().default(0),
+    delivered: integer('delivered').notNull().default(0),
+    failed: integer('failed').notNull().default(0),
+    skipped: integer('skipped').notNull().default(0),
+    hardBounces: integer('hard_bounces').notNull().default(0),
+    softBounces: integer('soft_bounces').notNull().default(0),
+    complaints: integer('complaints').notNull().default(0),
+    unsubscribes: integer('unsubscribes').notNull().default(0),
+    opensUnique: integer('opens_unique').notNull().default(0),
+    opensHumanUnique: integer('opens_human_unique').notNull().default(0),
+    opensTotal: integer('opens_total').notNull().default(0),
+    clicksUnique: integer('clicks_unique').notNull().default(0),
+    clicksHumanUnique: integer('clicks_human_unique').notNull().default(0),
+    clicksTotal: integer('clicks_total').notNull().default(0),
+    links: jsonb('links').$type<CampaignLinkStat[]>().notNull().default([]),
+    devices: jsonb('devices').$type<Record<string, number>>().notNull().default({}),
+    clients: jsonb('clients').$type<Record<string, number>>().notNull().default({}),
+    timeline: jsonb('timeline').$type<CampaignTimelinePoint[]>().notNull().default([]),
+  },
+  (t) => [
+    index('campaign_stats_org_idx').on(t.organisationId),
+    foreignKey({
+      name: 'campaign_stats_campaign_fk',
+      columns: [t.organisationId, t.campaignId],
+      foreignColumns: [campaigns.organisationId, campaigns.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/** An organisation's campaign figures by UTC day, from the rollup (ADR-0012). */
+export const orgDailyStats = pgTable(
+  'org_daily_stats',
+  {
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    day: date('day', { mode: 'string' }).notNull(),
+    sent: integer('sent').notNull().default(0),
+    delivered: integer('delivered').notNull().default(0),
+    hardBounces: integer('hard_bounces').notNull().default(0),
+    softBounces: integer('soft_bounces').notNull().default(0),
+    complaints: integer('complaints').notNull().default(0),
+    unsubscribes: integer('unsubscribes').notNull().default(0),
+    /** People who first opened (or clicked) that day; proxies and scanners excluded. */
+    humanOpens: integer('human_opens').notNull().default(0),
+    humanClicks: integer('human_clicks').notNull().default(0),
+  },
+  (t) => [primaryKey({ name: 'org_daily_stats_pkey', columns: [t.organisationId, t.day] })],
+);
+
+/**
+ * Campaigns whose figures changed since the last rollup (an open, click,
+ * provider event or unsubscribe). Marked with insert-if-absent, taken by
+ * `app_take_dirty_campaigns`.
+ */
+export const analyticsDirty = pgTable(
+  'analytics_dirty',
+  {
+    campaignId: uuid('campaign_id').primaryKey(),
+    organisationId: uuid('organisation_id').notNull(),
+    markedAt: timestamp('marked_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: 'analytics_dirty_campaign_fk',
+      columns: [t.organisationId, t.campaignId],
+      foreignColumns: [campaigns.organisationId, campaigns.id],
+    }).onDelete('cascade'),
   ],
 );

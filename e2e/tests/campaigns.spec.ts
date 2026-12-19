@@ -36,6 +36,9 @@ async function seed(page: Page): Promise<string> {
   return reader;
 }
 
+const BROWSER =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+
 test('compose, check, test, schedule, send a campaign, and unsubscribe from it', async ({
   page,
 }) => {
@@ -99,6 +102,35 @@ test('compose, check, test, schedule, send a campaign, and unsubscribe from it',
   const delivered = await waitForEmail(reader, /^Hi Rae$/);
   expect(delivered.listUnsubscribePost).toBe('List-Unsubscribe=One-Click');
   expect(delivered.listUnsubscribe).toMatch(/^<http:\/\/localhost:\d+\/api\/unsubscribe\/[\w-]+>$/);
+
+  // Opening it (images on) and clicking a link are recorded and reported.
+  const pixel = delivered.html.match(/<img src="(https?:\/\/[^"]+\/api\/t\/o\/[\w-]+\.gif)"/)?.[1];
+  expect(pixel).toBeTruthy();
+  const opened = await page.request.get(pixel!, { headers: { 'user-agent': BROWSER } });
+  expect(opened.headers()['content-type']).toBe('image/gif');
+  const tracked = delivered.html.match(/href="(https?:\/\/[^"]+\/api\/t\/c\/[\w-]+\/\d+)"/)?.[1];
+  expect(tracked).toBeTruthy();
+  const clicked = await page.request.get(tracked!, {
+    headers: { 'user-agent': BROWSER },
+    maxRedirects: 0,
+  });
+  expect(clicked.status()).toBe(302);
+  expect(clicked.headers().location).toMatch(/^https?:\/\//);
+  await page.goto(`/app/campaigns`);
+  await page.getByRole('link', { name: 'March news' }).click();
+  // A report refreshes on view once its figures are 15 s old, so reload
+  // until the open shows. The open counts as a person; the click came
+  // seconds after delivery, as a link scanner's would, so it is measured but
+  // not counted as a person.
+  const report = page.getByRole('region', { name: 'Report' });
+  await expect(async () => {
+    await page.reload();
+    await expect(report.getByText('1 person', { exact: true })).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 40_000, intervals: [3_000] });
+  await expect(report.getByText('0 people · 0.0% of openers')).toBeVisible();
+  await expect(report.getByText(/^https:\/\/example\.com\/?$/)).toBeVisible();
+  await page.goto(`/app`);
+  await expect(page.getByRole('region', { name: 'Key figures' })).toBeVisible();
 
   // The footer link opens a page that asks before unsubscribing.
   const footer = delivered.text.match(/https?:\/\/[^\s/]+(\/unsubscribe\/[\w-]+)/)?.[1];

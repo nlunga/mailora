@@ -11,6 +11,7 @@ import {
 } from './delivery.js';
 import { handlePlatformEmail } from './platform-email.js';
 import { handleDomainCheck, handleDomainRemove } from './domains.js';
+import { handleAnalyticsRollup } from './analytics.js';
 import type { TxtResolver } from '../delivery/dns-check.js';
 import type { ProviderDomains } from '../delivery/provider-domains.js';
 import type { SecretBox } from '../lib/secret-box.js';
@@ -18,6 +19,7 @@ import type { DomainPolicy } from '../modules/campaigns/check.js';
 import { transactionExecutor } from './tx-executor.js';
 import {
   QUEUES,
+  ANALYTICS_ROLLUP_CRON,
   SESSION_CLEANUP_CRON,
   createQueueClient,
   ensureQueues,
@@ -310,7 +312,19 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     },
   );
 
+  await boss.work(
+    QUEUES.analyticsRollup.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      const outcome = await handleAnalyticsRollup(options.db);
+      if (outcome.campaigns > 0) logger.info({ jobId: job.id, ...outcome }, 'analytics rolled up');
+      return outcome;
+    },
+  );
+
   if (schedule) {
+    await boss.schedule(QUEUES.analyticsRollup.name, ANALYTICS_ROLLUP_CRON);
     await boss.schedule(QUEUES.sessionCleanup.name, SESSION_CLEANUP_CRON);
   }
 

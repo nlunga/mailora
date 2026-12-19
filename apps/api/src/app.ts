@@ -31,6 +31,8 @@ import { templateRoutes } from './modules/templates/routes.js';
 import { unsubscribeRoutes } from './modules/delivery/unsubscribe-routes.js';
 import { deliverabilityRoutes } from './modules/domains/deliverability-routes.js';
 import { sendingDomainRoutes } from './modules/domains/routes.js';
+import { trackingRoutes } from './modules/analytics/tracking-routes.js';
+import { analyticsRoutes } from './modules/analytics/routes.js';
 import {
   confirmSnsSubscription,
   webhookRoutes,
@@ -159,7 +161,9 @@ export async function buildApp({
   await app.register(campaignRoutes);
   await app.register(sendingDomainRoutes);
   await app.register(deliverabilityRoutes);
+  await app.register(analyticsRoutes);
   await app.register(unsubscribeRoutes);
+  await app.register(trackingRoutes);
   await app.register(
     webhookRoutes(
       webhooks ?? {

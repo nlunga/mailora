@@ -112,6 +112,10 @@ export const router = createBrowserRouter([
             element: page(() => import('./features/campaigns/CampaignPage')),
           },
           {
+            path: 'analytics',
+            element: page(() => import('./features/analytics/AnalyticsPage')),
+          },
+          {
             path: 'deliverability',
             element: page(() => import('./features/deliverability/DeliverabilityPage')),
           },

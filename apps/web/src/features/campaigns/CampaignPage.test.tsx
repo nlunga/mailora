@@ -10,6 +10,7 @@ import {
 } from '@mailora/shared';
 import { renderRoutes, routeFetch } from '../../test-utils';
 import { AUDIENCE_ID, audiencesBody, meAs, segmentsBody } from '../contacts/fixtures.test-helpers';
+import { report } from '../analytics/fixtures.test-helpers';
 import CampaignPage from './CampaignPage';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -38,6 +39,8 @@ const detail = (over: Partial<CampaignDetail> = {}): CampaignDetail => ({
   segment: null,
   excludeAudienceIds: [],
   excludeSegmentIds: [],
+  trackOpens: true,
+  trackClicks: true,
   failureReason: null,
   cancelledAt: null,
   createdAt: '2026-12-18T09:00:00Z',
@@ -77,6 +80,10 @@ function open(
   routeFetch({
     [`GET /api/campaigns/${ID}`]: () => ({ status: 200, body: campaign }),
     [`GET /api/campaigns/${ID}/check`]: () => ({ status: 200, body: check }),
+    [`GET /api/campaigns/${ID}/report`]: () => ({
+      status: 200,
+      body: report({ campaignId: ID }),
+    }),
     [`PATCH /api/campaigns/${ID}`]: record('patch', 204),
     [`POST /api/campaigns/${ID}/schedule`]: record('schedule', 200, {
       status: 'scheduled',
@@ -126,6 +133,14 @@ describe('CampaignPage', () => {
       key: 'patch',
       body: { subject: 'Hello {{contact.first_name|there}}' },
     });
+  });
+
+  it('saves the tracking settings', async () => {
+    const sent = open('campaign_manager', detail());
+    fireEvent.click(await screen.findByLabelText(/Track clicks/));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ key: 'patch', body: { trackClicks: false } });
   });
 
   it('shows checks, and asks for confirmation of the recipient count before sending', async () => {
@@ -412,5 +427,21 @@ describe('CampaignPage delivery', () => {
     expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Cancel campaign/ })).not.toBeInTheDocument();
     expect(await screen.findByText('person1@example.org')).toBeInTheDocument();
+    // The report, with estimates labelled; read-only members cannot export addresses.
+    const card = await screen.findByRole('region', { name: 'Report' });
+    await within(card).findByText('Opened (estimated)');
+    expect(within(card).getByText('Opened (estimated)')).toBeInTheDocument();
+    expect(within(card).getByText('42.0%')).toBeInTheDocument();
+    expect(within(card).getByText('Your provider does not report deliveries')).toBeInTheDocument();
+    expect(within(card).getByText('https://example.com/read')).toBeInTheDocument();
+    expect(within(card).getByText('Apple Mail')).toBeInTheDocument();
+    expect(within(card).getByRole('img', { name: /per hour after sending/ })).toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: 'Export report' })).toHaveAttribute(
+      'href',
+      `/api/campaigns/${ID}/report.csv`,
+    );
+    expect(
+      within(card).queryByRole('link', { name: /recipient activity/ }),
+    ).not.toBeInTheDocument();
   });
 });

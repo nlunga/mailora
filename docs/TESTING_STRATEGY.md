@@ -186,6 +186,67 @@ Visual regression baselines once the design stabilises; load tests for imports a
   worker's check (not found, or could not check without a network), checks again and removes it.
   E2E runs with `SENDING_DOMAIN_POLICY=warn` because it has no real DNS.
 
+## Engagement tracking and analytics (slice 15)
+
+- `test/tracking.test.ts`:
+  - token round trip; tampering, other secrets and junk are refused;
+  - link numbering: distinct links once; merge-token, `mailto:` and anchor links left alone; the
+    500-link cap; nothing when tracking is off;
+  - per-recipient filling;
+  - user-agent classification: Apple Mail, MPP, the Gmail proxy, browsers, Outlook, scanners,
+    `HEAD`.
+- `test/analytics.test.ts`, through the real delivery job and HTTP routes:
+  - links are rewritten and the open image added, and none of it happens when tracking is off;
+  - links that don't parse are left untracked; older stored non-ASCII addresses redirect encoded;
+  - a failed rollup keeps its marks; period rates come from the campaigns that started in it;
+  - opens recorded as people or privacy proxies; forged tokens get the image and record nothing;
+  - clicks redirect only to the stored address; unknown numbers, tampered tokens and stored
+    non-web addresses get a 404;
+  - scanners: `HEAD`, and clicks within 10 seconds;
+  - the per-recipient caps; other organisations' ids match nothing;
+  - dirty marking and the rollup's campaign and daily figures;
+  - the report, both before the first rollup and refreshed when stale;
+  - the dashboard: comparison period, campaigns, activity, range validation, impossible dates;
+  - comparison and audience reports, with isolation;
+  - the three CSV exports; the activity export's permission and audit;
+  - the rate formulas.
+- `test/delivery.test.ts` checks that SES events and unsubscribes mark the campaign for the
+  rollup.
+- Mutation checks, 17 of 17 caught. Four cover the review fixes: normalised links, the safe
+  `Location`, period rates from campaigns, and marks kept on a failed rollup. The other 13:
+  - token MAC;
+  - skipping personalised links;
+  - the link cap;
+  - `HEAD` counted as a scanner;
+  - privacy proxy detection;
+  - http(s)-only redirects;
+  - tracking settings applied at send;
+  - report refresh when stale;
+  - the export audit;
+  - bounces excluded from rates;
+  - "delivered" hidden without SES;
+  - SES events marking dirty;
+  - unsubscribes marking dirty.
+- `MAILORA_VOLUME=100000 npx vitest run test/delivery-volume.test.ts` also measures recording,
+  the rollup, reports, the dashboard and the activity CSV at 100,002 recipients.
+- Shared: `analytics.test.ts` (range defaults, limits, impossible dates, previous period, safe
+  division, comparison ids).
+- Web:
+  - `AnalyticsPage.test.tsx`: dashboard figures with changes coloured by meaning, both charts
+    with table views, campaigns and activity, range change, the empty state, the reports page
+    comparison (including ties) and the audience table.
+  - `CampaignPage.test.tsx`: the report card (estimates labelled, delivered unknown with SMTP,
+    links, devices, the timeline, exports hidden without `contacts:export`) and saving the
+    tracking settings.
+- `e2e/tests/campaigns.spec.ts`:
+  1. Sends a campaign.
+  2. Fetches the open image and follows the tracked link from the sunk HTML.
+  3. Reloads the campaign until the report shows the open as a person. The click, seconds after
+     delivery, shows as measured but not a person.
+  4. Opens the dashboard.
+
+  The mail sink now also keeps each message's HTML.
+
 ## Email in tests (slice 5)
 
 - **API integration tests:**

@@ -97,3 +97,14 @@ See `.env.example`. Production additionally requires:
    and confirms the subscription itself; check the API log for `SNS subscription confirmed`.
 4. Nginx must pass `/api/webhooks/` and `/api/unsubscribe/` to the API like any other `/api`
    path (no authentication in front of them: they are authorised by signatures and tokens).
+
+### Engagement tracking (slice 15, ADR-0012)
+
+- Nginx must pass `/api/t/` (open images and click redirects) to the API with no
+  authentication and no caching. The API sends `Cache-Control: no-store` itself.
+- Tracking URLs use `APP_ORIGIN`, so changing the origin breaks tracking in emails already sent.
+  `UNSUBSCRIBE_SECRET` also signs tracking tokens, and changing it does the same.
+- Set `DELIVERY_PROVIDER` on the API to the worker's value. Reports show "delivered" only for
+  `ses`, which reports deliveries.
+- The worker schedules `analytics.rollup` every five minutes. Dashboard figures are at most that
+  old.

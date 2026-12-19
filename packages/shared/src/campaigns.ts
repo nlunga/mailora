@@ -104,6 +104,9 @@ export const campaignUpdateSchema = z
     segmentId: z.uuid().nullable(),
     excludeAudienceIds: idList,
     excludeSegmentIds: idList,
+    /** Engagement tracking (ADR-0012). */
+    trackOpens: z.boolean(),
+    trackClicks: z.boolean(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Change at least one setting');

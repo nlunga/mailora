@@ -44,6 +44,7 @@ import {
 } from './api';
 import { STATUS_TONES, formatWhen } from './CampaignsPage';
 import { DeliveryCard } from './DeliveryCard';
+import { ReportCard } from './ReportCard';
 
 const DesignThumbnail = lazy(() => import('../designs/builder/Thumbnail'));
 const PreviewPane = lazy(() =>
@@ -68,6 +69,7 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
   const canWrite = useCan('campaigns:write');
   const canSend = useCan('campaigns:send');
   const canSeeContacts = useCan('contacts:read');
+  const canReadReports = useCan('analytics:read');
   const editable = canWrite && isCampaignEditable(campaign.status) && !campaign.archivedAt;
   const check = useCampaignCheck(campaign.id);
 
@@ -100,6 +102,12 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
               live={campaign.status === 'queued' || campaign.status === 'sending'}
               stopped={campaign.status === 'cancelled' || campaign.status === 'failed'}
               canSeeContacts={canSeeContacts}
+            />
+          )}
+          {campaign.delivery?.startedAt && canReadReports && (
+            <ReportCard
+              campaignId={campaign.id}
+              live={campaign.status === 'queued' || campaign.status === 'sending'}
             />
           )}
           {/* Remount with fresh values whenever the saved campaign changes. */}
@@ -293,6 +301,8 @@ function SettingsForm({
     segmentId: campaign.segment?.id ?? null,
     excludeAudienceIds: campaign.excludeAudienceIds,
     excludeSegmentIds: campaign.excludeSegmentIds,
+    trackOpens: campaign.trackOpens,
+    trackClicks: campaign.trackClicks,
   };
   const [values, setValues] = useState(initial);
   const audiences = useAudiences();
@@ -427,6 +437,24 @@ function SettingsForm({
           />
           <p className="text-xs text-ink-500">
             Unsubscribed, pending, bounced and suppressed contacts are always left out.
+          </p>
+        </fieldset>
+        <fieldset disabled={!editable} className="flex flex-col gap-3">
+          <legend className="mb-2 text-base font-semibold text-ink-900">Tracking</legend>
+          <Checkbox
+            label="Track opens (adds a small invisible image)"
+            checked={values.trackOpens}
+            onChange={(e) => set('trackOpens', e.target.checked)}
+          />
+          <Checkbox
+            label="Track clicks (links go through Mailora, then straight on)"
+            checked={values.trackClicks}
+            onChange={(e) => set('trackClicks', e.target.checked)}
+          />
+          <p className="text-xs text-ink-500">
+            Opens are an estimate: some mail apps load images for the reader (Apple Mail Privacy
+            Protection) and others block them. Mailora reports automated opens and clicks
+            separately.
           </p>
         </fieldset>
         {update.isError &&

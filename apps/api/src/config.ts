@@ -139,6 +139,8 @@ const envSchema = z.object({
   SENDING_SPF_INCLUDE: spfIncludeSchema,
   /** The worker's sending rate (same variable), shown on the deliverability page. */
   DELIVERY_RATE_PER_SECOND: z.coerce.number().min(0.1).max(500).default(10),
+  /** Read by reports: only SES reports deliveries (ADR-0012). */
+  DELIVERY_PROVIDER: z.enum(['smtp', 'ses']).default('smtp'),
 });
 
 export type AppConfig = z.infer<typeof envSchema> & { appOrigin: string };

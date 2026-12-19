@@ -2,12 +2,12 @@
 
 _Last updated: 2026-12-19_
 
-|                               |                                                                                                                        |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                                |
-| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                                |
-| Branch / last verified commit | `main` / `8554e3f` (slices 1–13, pushed)                                                                               |
-| Current phase                 | Slices 1–14 delivered (… delivery engine, sending domains and deliverability); slice 14 uncommitted, awaiting approval |
+|                               |                                                                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                                               |
+| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                                               |
+| Branch / last verified commit | `main` / `d42d3cf` (slices 1–14, pushed)                                                                                              |
+| Current phase                 | Slices 1–15 delivered (… sending domains, deliverability, engagement tracking and analytics); slice 15 uncommitted, awaiting approval |
 
 ## Implemented and verified
 
@@ -35,6 +35,7 @@ _Last updated: 2026-12-19_
 - Campaigns (slice 12, ADR-0009): each campaign owns a private copy of its email (from a saved email, template, built-in template or blank), edited in the builder only while a draft; sender, subject, preview text, audience, optional segment and up to 5 excluded audiences and segments; pre-send checks with a live recipient count (subscribed, active, unsuppressed contacts only); test emails to up to 5 organisation members (30 per hour), personalised, sent at most once and cleared afterwards; send now or schedule (≤ 365 days) after confirming the count; unschedule, cancel, duplicate, archive and delete by status. At its time a dispatch job (enqueued in the scheduling transaction) re-checks the campaign and freezes its recipients and email (`queued`) or fails it with a reason; campaigns stuck past their time are failed hourly.
 - Delivery engine (slice 13, ADR-0010): a time-sliced delivery job per campaign sends through an SMTP relay or Amazon SES at a configured rate; consent and the campaign's status are checked again just before every message; each send is recorded with the provider's message id at once; sending is at most once (uncertain outcomes are never retried); throttling and outages back off, and systemic or wholesale refusals pause the campaign with a reason; pause, resume and cancel; a shutdown puts untried recipients back. Signed unsubscribe links with RFC 8058 one-click headers and a public page that asks first. SNS-verified SES events record deliveries, bounces (hard bounces mark the address bounced) and complaints (address suppressed). Campaign page shows progress and a paged delivery log. Measured at 100,002 recipients (development Mac). No real campaign has been sent: development and tests use a local SMTP sink and an in-memory provider.
 - Sending domains and deliverability (slice 14, ADR-0011): add a domain and Mailora generates its DKIM key (2048-bit RSA, sealed with AES-256-GCM under `DATA_ENCRYPTION_KEY`) and shows the one record to publish, plus a suggested DMARC record (and SPF when `SENDING_SPF_INCLUDE` is set); the worker checks DKIM, SPF and DMARC on creation, on "Check now" and hourly, keeping the last status through lookup failures, and with SES registers the domain under its own key without ever touching an identity it did not create. Under `SENDING_DOMAIN_POLICY=require` (production) campaigns send only from verified domains or their subdomains, DKIM-signed, and pause if the domain is lost. The Deliverability page shows warnings, domains, 30-day sends with a chart and table, bounce and complaint rates against thresholds, reasons recipients were not sent, suppression and automatic pauses; the domain page lists copyable records and plain-language issues. No real DNS or SES account has been used: tests use a fake resolver and a fake SES API.
+- Engagement tracking and analytics (slice 15, ADR-0012): signed per-recipient open images and click redirects (no open redirect; no IP address or user agent stored or logged); opens and clicks classified as people, Apple privacy proxy or scanners, with estimates labelled; five-minute rollups into campaign and daily stats; dashboard (date ranges, comparison with the previous period, sends and engagement charts with table views, campaign performance, recent activity), Reports page (performance, side-by-side comparison, audience report), campaign report card (links, devices, mail apps, 72-hour timeline), CSV exports (report, campaign list, audited recipient activity); tracking can be turned off per campaign.
 - Tooling: npm workspaces, ESLint, Prettier, Vitest, Playwright (desktop + mobile), CI workflow.
 
 ## Partially implemented
@@ -45,19 +46,19 @@ _Last updated: 2026-12-19_
 ## Outstanding (see roadmap)
 
 Everything else in the brief: MFA, provider-specific (API) transports for platform email, background (asynchronous) exports, builder image uploads/library, test sends and version history, conditional content, templates, brand kits, reusable sections,
-A/B, automated, transactional and RSS campaigns, DKIM key rotation, custom MAIL FROM and tracking domains, bounce handling for plain SMTP providers, analytics/dashboard, automations,
+A/B, automated, transactional and RSS campaigns, DKIM key rotation, custom MAIL FROM and tracking domains, bounce handling for plain SMTP providers, geography and conversions in reports, automations,
 forms, public API, billing, super-admin portal, resource monitoring, HTML docs site, user manual,
 deployment guides and verification.
 
 ## Known defects / open findings
 
-Open: AUD-002, AUD-058, AUD-126, AUD-161, AUD-173 (P3); AUD-012, AUD-023, AUD-037, AUD-055, AUD-131, AUD-134, AUD-177, AUD-178, AUD-183 (P4). Mitigated: AUD-010, AUD-032, AUD-166 (slice 13).
+Open: AUD-002, AUD-058, AUD-126, AUD-161, AUD-173 (P3); AUD-012, AUD-023, AUD-037, AUD-055, AUD-131, AUD-134, AUD-177, AUD-178, AUD-183 (P4). Mitigated: AUD-010, AUD-032, AUD-166 (slice 13), AUD-193 (slice 15).
 Mitigated (slice 9): AUD-092, AUD-095. Mitigated (slice 10): AUD-120. Mitigated (slice 11): AUD-125. Accepted: AUD-001, AUD-004 (product decision pending), AUD-024, AUD-039, AUD-040, AUD-054, AUD-067, AUD-068, AUD-070, AUD-072, AUD-076, AUD-091, AUD-104, AUD-107, AUD-114, AUD-118, AUD-119, AUD-129, AUD-132, AUD-135, AUD-180. No open P0–P2. Details: [`audits/CODEBASE_AUDIT.md`](audits/CODEBASE_AUDIT.md).
 
 ## Quality gates (last run 2026-12-19)
 
-`npm run check` passed (format, lint, typecheck, 636 tests, build). `npm run e2e` passed: 31 tests,
-5 skips by design. Slice 14: 13 mutation checks, all caught. Slice 13: 8 mutation checks, all caught. Slice 12: 20 mutation checks, 18 caught (survivors: the test-email limit re-check under its lock, behind a tested pre-check; `campaigns:send` on scheduling, equivalent today because no role has `campaigns:write` without it). Slice 11: 22 mutation checks, 19 caught (3 survivors each covered by a tested first layer). Slice 6: 17 mutation checks, 16 caught (the survivor is covered by a second layer). Slice 7: 24 mutation checks, all caught. Slice 8: 18 mutation checks, all caught. Slice 10: 34 mutation checks, 31 caught (3 survivors each covered by a tested second layer). Slice 9: 32 mutation checks, 31 caught (1 equivalent; the redundant code was deleted). `npm audit --omit=dev`: 0 high or critical; 41 moderate from MJML's dependencies, accepted (AUD-091). Known baseline: 4 moderate
+`npm run check` passed (format, lint, typecheck, 679 tests, build). `npm run e2e` passed: 31 tests,
+5 skips by design. Slice 15: 17 mutation checks, all caught. Slice 14: 13 mutation checks, all caught. Slice 13: 8 mutation checks, all caught. Slice 12: 20 mutation checks, 18 caught (survivors: the test-email limit re-check under its lock, behind a tested pre-check; `campaigns:send` on scheduling, equivalent today because no role has `campaigns:write` without it). Slice 11: 22 mutation checks, 19 caught (3 survivors each covered by a tested first layer). Slice 6: 17 mutation checks, 16 caught (the survivor is covered by a second layer). Slice 7: 24 mutation checks, all caught. Slice 8: 18 mutation checks, all caught. Slice 10: 34 mutation checks, 31 caught (3 survivors each covered by a tested second layer). Slice 9: 32 mutation checks, 31 caught (1 equivalent; the redundant code was deleted). `npm audit --omit=dev`: 0 high or critical; 41 moderate from MJML's dependencies, accepted (AUD-091). Known baseline: 4 moderate
 dev-only advisories (AUD-001); local Node 22.12 is below ESLint's stated engine floor, but lint
 runs (AUD-002).
 

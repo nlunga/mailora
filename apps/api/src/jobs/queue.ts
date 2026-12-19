@@ -78,6 +78,17 @@ export const QUEUES = {
       deleteAfterSeconds: 7 * 24 * 3600,
     },
   },
+  analyticsRollup: {
+    name: 'analytics.rollup',
+    options: {
+      // Scheduled every 5 minutes; one run at a time is enough.
+      policy: 'singleton',
+      retryLimit: 1,
+      retryDelay: 60,
+      expireInSeconds: 10 * 60,
+      deleteAfterSeconds: 24 * 3600,
+    },
+  },
   domainCheck: {
     name: 'domains.check',
     options: {
@@ -102,6 +113,9 @@ export const QUEUES = {
     },
   },
 } as const satisfies Record<string, { name: string; options: Omit<Queue, 'name'> }>;
+
+/** Every 5 minutes (ADR-0012). */
+export const ANALYTICS_ROLLUP_CRON = '*/5 * * * *';
 
 /** Hourly, at a minute chosen to avoid the top-of-hour cron rush. */
 export const SESSION_CLEANUP_CRON = '17 * * * *';

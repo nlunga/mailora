@@ -18,6 +18,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.js';
 import { campaignRecipients, contacts } from '../db/schema/index.js';
 import { withTenant } from '../db/tenant.js';
+import { markCampaignChanged } from '../modules/analytics/dirty.js';
 import { recordContactEvents } from '../modules/contacts/service.js';
 import type { SesEvent } from './sns.js';
 
@@ -73,6 +74,8 @@ export async function applyProviderEvent(db: Database, event: SesEvent): Promise
     { organisationId: found.organisationId, userId: null },
     async (tx): Promise<EventOutcome> => {
       const ctx = { organisationId: found.organisationId, actorUserId: null, ipAddress: null };
+      // The campaign's figures change: the analytics rollup picks it up.
+      await markCampaignChanged(tx, found.organisationId, found.campaignId);
       if (type === 'Bounce' || type === 'Complaint') {
         // Contact before recipient (see above).
         const [link] = await tx.select({ contactId: r.contactId }).from(r).where(recipient);

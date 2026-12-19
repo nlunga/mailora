@@ -202,6 +202,59 @@ Definitions are compiled to a WHERE clause on `contacts` at each use (ADR-0005).
   `campaign_recipients` where each is not null, and `(organisation_id, email_status)` on
   `contacts` where the status is not `active`.
 
+### Engagement tracking and analytics (migration 0017, ADR-0012)
+
+- `campaigns.track_opens`, `campaigns.track_clicks`: booleans, default true, editable while the
+  campaign is a draft.
+- `campaign_recipients` engagement columns:
+  - `opened_at` and `human_opened_at`: first open of any kind, and first open by a person.
+  - `clicked_at` and `human_clicked_at`: the same for clicks.
+  - `open_count` and `click_count`: smallint counters, with a check constraint capping them at
+    50 and 100.
+  - Partial indexes on `(organisation_id, human_opened_at)` and
+    `(organisation_id, human_clicked_at)`.
+- `campaign_links`: `(campaign_id, idx)` primary key (idx 0–499), `organisation_id`, and `url`
+  (8–2048 characters). Composite foreign key to the campaign, with cascade. Written at render
+  time.
+- `email_events`: append-only.
+  - Columns: bigint id, organisation, campaign, `recipient_id` (cascade), `kind`
+    (`open`/`click`), `link_idx` (clicks only, by check constraint), `agent`
+    (`person`/`privacy_proxy`/`scanner`), `client`, `device`, `occurred_at`.
+  - Indexes: `(campaign_id, kind, occurred_at)` and `recipient_id`.
+  - It has no IP address or user agent column.
+- `campaign_stats`: one row per campaign.
+  - Integer counts: sent, delivered, failed, skipped, bounces, complaints, unsubscribes, opens
+    and clicks (all, people, total).
+  - jsonb columns: `links`, `devices`, `clients` and `timeline`.
+  - `refreshed_at`.
+- `org_daily_stats`: `(organisation_id, day)` primary key. Sends, deliveries, bounces,
+  complaints, unsubscribes, people opening and people clicking, per UTC day.
+- `analytics_dirty`: `campaign_id` primary key with `marked_at`. A campaign is marked by an open,
+  a click, an SES event or an unsubscribe, with insert-if-absent.
+- RLS policies:
+
+  | Table                               | Policies                                                        |
+  | ----------------------------------- | --------------------------------------------------------------- |
+  | `campaign_links`                    | SELECT, INSERT                                                  |
+  | `email_events`                      | SELECT (rows are written only by the function)                  |
+  | `campaign_stats`, `org_daily_stats` | SELECT, INSERT, UPDATE                                          |
+  | `analytics_dirty`                   | SELECT, INSERT (`ON CONFLICT` also needs SELECT), DELETE (0018) |
+
+- `SECURITY DEFINER` functions (owner `mailora_owner`, pinned `search_path`, EXECUTE only for
+  `mailora_app`):
+  - `app_record_email_event(org, campaign, recipient, kind, link_idx, agent, client, device)`:
+    locks the recipient, applies the 10-second scanner rule and the caps, records the event and
+    marks the campaign dirty. It returns the link to redirect to, `''` for an open, or NULL.
+  - `app_dirty_campaigns(limit)` (0018, replacing 0017's `app_take_dirty_campaigns`): lists marks
+    oldest first. The rollup deletes each organisation's marks inside the transaction that
+    refreshes it.
+  - `app_campaigns_for_rollup(limit)`: campaigns that are queued, sending or paused, completed in
+    the last 2 hours, or started without stats.
+- Migration 0018 adds a partial index on `campaign_recipients (organisation_id, delivered_at)`
+  for the daily rollup.
+- `audience_memberships` partial indexes on `(organisation_id, subscribed_at)` and
+  `(organisation_id, unsubscribed_at)` serve subscriber growth.
+
 Worst-case version storage is 50 snapshots × 200 KB per design before TOAST compression; realistic designs need 1–2 MB each. Byte quotas per organisation come with plans.
 
 **Credential and token functions (migration 0005).** Both are `SECURITY DEFINER`, owned by `mailora_owner`, with `search_path = public, pg_temp`. EXECUTE is revoked from PUBLIC and granted to `mailora_app`.
@@ -241,6 +294,5 @@ handlers re-read data under `withTenant`.
 
 ## Planned entities
 
-Automations/nodes/executions, provider configs, delivery events, analytics
-aggregates, API keys, integrations, billing, invitations, user tokens (verification/reset). Each
+Automations/nodes/executions, provider configs, API keys, integrations, billing, invitations, user tokens (verification/reset). Each
 is designed in its roadmap slice.

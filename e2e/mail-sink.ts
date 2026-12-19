@@ -14,6 +14,7 @@ interface Message {
   to: string;
   subject: string;
   text: string;
+  html: string;
   /** Raw List-Unsubscribe and List-Unsubscribe-Post header values (campaigns). */
   listUnsubscribe: string | null;
   listUnsubscribePost: string | null;
@@ -37,6 +38,7 @@ const smtp = new SMTPServer({
           to: to?.value[0]?.address ?? '',
           subject: mail.subject ?? '',
           text: mail.text ?? '',
+          html: typeof mail.html === 'string' ? mail.html : '',
           listUnsubscribe: header('list-unsubscribe'),
           listUnsubscribePost: header('list-unsubscribe-post'),
           receivedAt: new Date().toISOString(),

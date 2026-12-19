@@ -91,6 +91,20 @@ const NAV: NavItem[] = [
     ),
   },
   {
+    to: '/app/analytics',
+    label: 'Reports',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path
+          d="M3.5 16.5h13M6 13.5V9M10 13.5V5M14 13.5v-6"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    ),
+  },
+  {
     to: '/app/deliverability',
     label: 'Deliverability',
     icon: (

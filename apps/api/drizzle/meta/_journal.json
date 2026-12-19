@@ -120,6 +120,20 @@
       "when": 1797658756685,
       "tag": "0016_sending_domains",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797661883318,
+      "tag": "0017_analytics",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1797675307796,
+      "tag": "0018_analytics_review",
+      "breakpoints": true
     }
   ]
 }

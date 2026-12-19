@@ -11,3 +11,4 @@ export * from './schemas/organisations.js';
 export * from './schemas/account.js';
 export * from './schemas/contacts.js';
 export * from './api-types.js';
+export * from './analytics.js';

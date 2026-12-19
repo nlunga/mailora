@@ -31,6 +31,7 @@ or Amazon SES, ADR-0010). SES reports bounces, complaints and deliveries to the 
 
 | `domains.check` | adding a domain, "Check now", and the hourly sweep (`app_sending_domains_due`) | `jobs/domains.ts`: DKIM/SPF/DMARC lookups (5 s timeout), then the provider registration once DKIM is verified (SES identity with the domain's own key); a failed lookup keeps the last status (ADR-0011) | `stately` (one per domain), concurrency 2, 2 retries, 5 min expiry |
 | `domains.remove` | deleting a domain | removes the SES identity, only if Mailora created it with that selector | concurrency 1, 5 retries with backoff |
+| `analytics.rollup` | cron `*/5 * * * *` | `jobs/analytics.ts`: recomputes `campaign_stats` for dirty and active campaigns, then each affected organisation's `org_daily_stats` from 7 days back; each organisation's marks are taken inside the refreshing transaction, so a failure keeps them (ADR-0012) | `singleton`, concurrency 1, 1 retry, 10 min expiry |
 
 Queues and their policies are declared once in `jobs/queue.ts` and created or updated idempotently at
 worker start.

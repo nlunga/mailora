@@ -146,6 +146,36 @@ Same setup as slice 13 (this Mac, local PostgreSQL, the opt-in volume test at 10
   in libuv's thread pool, limited to 10 a minute per user.
 - Still to measure on the target host.
 
+### Engagement tracking and analytics (slice 15, 2026-12-19)
+
+Same setup: this Mac, local PostgreSQL, and the opt-in volume test at 100,002 recipients. The test
+records 2,000 opens through the function, one by one. It then simulates engagement in bulk: 40%
+open and 5% click, about 47,000 events.
+
+| Step                                                                        | Result                                                              |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Record one open (`app_record_email_event`, sequential round trips)          | 0.30–0.35 ms each                                                   |
+| `analytics.rollup` (campaign stats plus 7 days of daily stats)              | 164–174 ms                                                          |
+| Campaign report from the rollup                                             | 7–16 ms                                                             |
+| Campaign report computed on view (no stats yet, or stale with new activity) | 113–117 ms                                                          |
+| Dashboard overview, 30 days / 366 days                                      | 111–124 ms / 89–90 ms                                               |
+| Recipient activity CSV (100,002 rows, 8 MB, pages of 1,000)                 | 0.70–0.72 s                                                         |
+| Tracking per message (sign a token and fill the links, about 60 links)      | 12 µs                                                               |
+| Delivery engine, now with tracking                                          | 990–1,527 a second over three runs (1,535 in slice 14's single run) |
+
+- The tracking step costs about 1% of a message's time. The slower runs had the development API,
+  worker and web servers busy alongside; the last run, after the review fixes, matched slice 14. The
+  figure is engine overhead with an in-memory provider; real sending is bounded by
+  `DELIVERY_RATE_PER_SECOND` (default 10).
+- The rollup runs every five minutes over dirty and active campaigns only. Dashboards read the
+  rollup tables, so their cost doesn't grow with recipients or events.
+- An on-view report computation is limited to once per 15 seconds per campaign while it has new
+  activity. At about 115 ms per 100k recipients, constant reloading of one large campaign uses
+  under 1% of a core.
+- The test reads the activity CSV through Fastify's `inject`, which buffers the body; that is
+  where the RSS growth comes from. Over HTTP the export streams page by page.
+- Still to measure on the target host.
+
 ## Budgets
 
 | Resource       | Budget (2 GB host)                                                                           |
