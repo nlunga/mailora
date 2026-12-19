@@ -49,6 +49,9 @@ export default defineConfig({
         DATABASE_URL: E2E_DB,
         APP_ORIGIN: WEB_ORIGIN,
         AUTH_RATE_LIMIT_PER_MINUTE: '1000',
+        // No real DNS for test domains: campaigns may send from unverified
+        // domains, unsigned, to the local sink (ADR-0011; never in production).
+        SENDING_DOMAIN_POLICY: 'warn',
       },
     },
     {
@@ -79,6 +82,7 @@ export default defineConfig({
         DELIVERY_SMTP_HOST: '127.0.0.1',
         DELIVERY_SMTP_PORT: String(SINK_SMTP_PORT),
         WORKER_POLL_INTERVAL_SECONDS: '1',
+        SENDING_DOMAIN_POLICY: 'warn',
       },
     },
     {

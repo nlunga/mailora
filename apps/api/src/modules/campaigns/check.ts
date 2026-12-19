@@ -18,6 +18,7 @@ import {
   type CampaignIssue,
   type EmailDocument,
 } from '@mailora/shared';
+import { readyDomainForSender } from '../domains/service.js';
 import type { Transaction } from '../../db/client.js';
 import { customFields, organisations } from '../../db/schema/index.js';
 import { segmentTimeoutError, setSegmentTimeout } from '../segments/service.js';
@@ -41,7 +42,13 @@ export async function organisationMergeTags(tx: Transaction, organisationId: str
   return knownMergeTags(fields.map((f) => f.key));
 }
 
-function senderIssues(c: CheckedCampaign): CampaignIssue[] {
+export type DomainPolicy = 'require' | 'warn';
+
+function senderIssues(
+  c: CheckedCampaign,
+  domainReady: boolean,
+  policy: DomainPolicy,
+): CampaignIssue[] {
   const issues: CampaignIssue[] = [];
   const add = (
     severity: CampaignIssue['severity'],
@@ -61,12 +68,14 @@ function senderIssues(c: CheckedCampaign): CampaignIssue[] {
         'SENDER_FREE_MAIL',
         `Use an address at your own domain: ${domain} rejects email sent in its name by other services.`,
       );
-    } else {
+    } else if (!domainReady) {
       add(
-        'warning',
+        policy === 'require' ? 'error' : 'warning',
         'fromEmail',
         'SENDER_DOMAIN_UNVERIFIED',
-        `${domain} is not verified yet. Delivery will need the domain verified (SPF and DKIM).`,
+        policy === 'require'
+          ? `${domain} is not a verified sending domain. Verify it under Deliverability, then send.`
+          : `${domain} is not a verified sending domain. This server sends unsigned mail from unverified domains (development only).`,
       );
     }
   }
@@ -143,15 +152,18 @@ export async function checkCampaign(
   organisationId: string,
   campaign: CheckedCampaign,
   doc: EmailDocument,
-  options: { countRecipients?: boolean } = {},
+  options: { countRecipients?: boolean; domainPolicy?: DomainPolicy } = {},
 ): Promise<CampaignCheck> {
   const tags = await organisationMergeTags(tx, organisationId);
   const [org] = await tx
     .select({ name: organisations.name })
     .from(organisations)
     .where(eq(organisations.id, organisationId));
+  const domainReady =
+    campaign.fromEmail !== '' &&
+    (await readyDomainForSender(tx, organisationId, campaign.fromEmail)) !== null;
   const issues: CampaignIssue[] = [
-    ...senderIssues(campaign),
+    ...senderIssues(campaign, domainReady, options.domainPolicy ?? 'require'),
     ...subjectIssues(campaign.subject, tags),
     ...contentIssues(doc, tags, org?.name ?? ''),
   ];

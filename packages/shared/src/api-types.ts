@@ -4,6 +4,13 @@ import type { BrandKit } from './email/brand.js';
 import type { StoredDesignKind, TemplateCategory } from './email/designs.js';
 import type { CampaignStatus } from './campaigns.js';
 import type { RecipientFailure, RecipientStatus } from './delivery.js';
+import type {
+  DkimStatus,
+  DmarcStatus,
+  DomainCheckDetail,
+  ProviderDomainStatus,
+  SpfStatus,
+} from './domains.js';
 import type { SectionCategory } from './email/sections.js';
 import type { EmailIssue } from './email/lint.js';
 import type { MergeFields } from './email/merge-tags.js';
@@ -418,4 +425,99 @@ export interface CampaignTestSent {
   sent: number;
   /** Test emails the organisation can still send this hour. */
   remaining: number;
+}
+
+// ---- Sending domains and deliverability (slice 14, ADR-0011) -------------------
+
+export interface DnsRecordInstruction {
+  /** What the record is for. */
+  purpose: 'dkim' | 'spf' | 'dmarc';
+  type: 'TXT';
+  /** Full name (for DNS hosts that want the bare host part, strip the domain). */
+  name: string;
+  value: string;
+  /** Whether the domain cannot send without it. */
+  required: boolean;
+  /** Already published correctly. */
+  done: boolean;
+}
+
+export interface DomainIssue {
+  severity: 'error' | 'warning' | 'info';
+  code: string;
+  message: string;
+}
+
+export interface SendingDomain {
+  id: string;
+  domain: string;
+  /** Campaigns can send from this domain (and its subdomains). */
+  ready: boolean;
+  dkim: { status: DkimStatus; selector: string };
+  spf: { status: SpfStatus; detail: DomainCheckDetail | null; lookups: number | null };
+  dmarc: { status: DmarcStatus; detail: DomainCheckDetail | null };
+  provider: { status: ProviderDomainStatus; detail: DomainCheckDetail | null };
+  /** A check is waiting to run (the page refreshes until it has). */
+  checking: boolean;
+  lastCheckedAt: string | null;
+  verifiedAt: string | null;
+  createdAt: string;
+  records: DnsRecordInstruction[];
+  issues: DomainIssue[];
+}
+
+export interface DeliverabilityDay {
+  /** YYYY-MM-DD (UTC). */
+  day: string;
+  sent: number;
+  delivered: number;
+  hardBounces: number;
+  softBounces: number;
+  complaints: number;
+}
+
+export interface DeliverabilityOverview {
+  periodDays: number;
+  domains: Array<
+    Pick<SendingDomain, 'id' | 'domain' | 'ready' | 'dkim' | 'spf' | 'dmarc' | 'provider'>
+  >;
+  totals: {
+    sent: number;
+    delivered: number;
+    hardBounces: number;
+    softBounces: number;
+    complaints: number;
+    unsubscribes: number;
+    failed: number;
+    skipped: number;
+  };
+  /** Null below the minimum volume (not enough mail to judge). */
+  bounceRate: number | null;
+  complaintRate: number | null;
+  days: DeliverabilityDay[];
+  /** Why recipients were not sent in the period, by failure code. */
+  failures: Array<{ failure: RecipientFailure; count: number }>;
+  suppression: {
+    suppressedAddresses: number;
+    byReason: Array<{ reason: string; count: number }>;
+    bouncedContacts: number;
+    suppressedContacts: number;
+  };
+  /** Campaigns delivery paused by itself in the period (provider trouble). */
+  automaticPauses: Array<{
+    campaignId: string;
+    name: string;
+    pausedAt: string;
+    reason: string;
+    /** The email provider's trouble, or the sending domain no longer verified. */
+    cause: 'provider' | 'sending_domain';
+    stillPaused: boolean;
+  }>;
+  sending: {
+    /** The platform's rate, shared by all organisations. */
+    ratePerSecond: number;
+    sentLast24Hours: number;
+    dailyAverage: number;
+  };
+  warnings: DomainIssue[];
 }

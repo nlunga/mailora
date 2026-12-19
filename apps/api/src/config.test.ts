@@ -40,11 +40,19 @@ describe('loadConfig', () => {
     }
   });
 
-  it('requires a real unsubscribe secret in production', () => {
+  it('requires real secrets and verified sending domains in production', () => {
     expect(() => loadConfig({ ...base, NODE_ENV: 'production' })).toThrow(/UNSUBSCRIBE_SECRET/);
+    const secrets = {
+      UNSUBSCRIBE_SECRET: 'x'.repeat(40),
+      DATA_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString('base64'),
+    };
+    expect(() => loadConfig({ ...base, NODE_ENV: 'production', ...secrets })).not.toThrow();
     expect(() =>
       loadConfig({ ...base, NODE_ENV: 'production', UNSUBSCRIBE_SECRET: 'x'.repeat(40) }),
-    ).not.toThrow();
+    ).toThrow(/DATA_ENCRYPTION_KEY must be set/);
+    expect(() =>
+      loadConfig({ ...base, NODE_ENV: 'production', ...secrets, SENDING_DOMAIN_POLICY: 'warn' }),
+    ).toThrow(/SENDING_DOMAIN_POLICY=warn/);
     expect(() => loadConfig({ ...base, UNSUBSCRIBE_SECRET: 'short' })).toThrow(
       /UNSUBSCRIBE_SECRET/,
     );

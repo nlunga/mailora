@@ -34,6 +34,11 @@ export interface DeliveryMessage {
   html: string;
   text: string;
   headers: Record<string, string>;
+  /**
+   * The sending domain's DKIM key. The SMTP adapter signs with it; SES signs
+   * itself with the same key (registered as bring-your-own DKIM).
+   */
+  dkim?: { domainName: string; keySelector: string; privateKey: string };
 }
 
 export type SendOutcome =
@@ -210,7 +215,13 @@ function nodemailerProvider(
     name,
     async send(message) {
       try {
-        const info = (await transport.sendMail({ ...mailOptions(message), ...extra })) as SentInfo;
+        // Only the relay needs Mailora's signature; SES signs with the same key.
+        const dkim = name === 'smtp' && message.dkim ? { dkim: message.dkim } : {};
+        const info = (await transport.sendMail({
+          ...mailOptions(message),
+          ...dkim,
+          ...extra,
+        })) as SentInfo;
         if (Array.isArray(info.rejected) && info.rejected.length > 0) {
           return { ok: false, kind: 'refused', code: `${name}_rejected` };
         }

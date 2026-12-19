@@ -1,0 +1,227 @@
+/**
+ * Sending domains (ADR-0011): what to publish, what is wrong, and which
+ * domain covers a sender address.
+ */
+import { and, eq } from 'drizzle-orm';
+import {
+  coveringDomain,
+  emailDomain,
+  isDomainReady,
+  normaliseDomain,
+  type DnsRecordInstruction,
+  type DomainIssue,
+  type SendingDomain,
+} from '@mailora/shared';
+import type { Transaction } from '../../db/client.js';
+import { sendingDomains } from '../../db/schema/index.js';
+import { dkimRecordName, dkimRecordValue } from '../../delivery/dkim.js';
+
+export type SendingDomainRow = typeof sendingDomains.$inferSelect;
+
+export interface DomainViewOptions {
+  /** The SPF include the platform asks for, if any. */
+  spfInclude?: string;
+}
+
+export const DMARC_STARTER = 'v=DMARC1; p=none; adkim=r; aspf=r';
+
+export function domainRecords(
+  row: SendingDomainRow,
+  options: DomainViewOptions,
+): DnsRecordInstruction[] {
+  const records: DnsRecordInstruction[] = [
+    {
+      purpose: 'dkim',
+      type: 'TXT',
+      name: dkimRecordName(row.dkimSelector, row.domain),
+      value: dkimRecordValue(row.dkimPublicKey),
+      required: true,
+      done: row.dkimStatus === 'verified',
+    },
+  ];
+  // Without a platform include, suggesting an SPF record could break the
+  // domain's other mail (its own mail servers): only explained, not prescribed.
+  if (options.spfInclude) {
+    records.push({
+      purpose: 'spf',
+      type: 'TXT',
+      name: row.domain,
+      value: `v=spf1 include:${options.spfInclude} ~all`,
+      required: false,
+      done: row.spfStatus === 'ok',
+    });
+  }
+  records.push({
+    purpose: 'dmarc',
+    type: 'TXT',
+    name: `_dmarc.${row.domain}`,
+    value: DMARC_STARTER,
+    required: false,
+    done: ['none', 'quarantine', 'reject'].includes(row.dmarcStatus),
+  });
+  return records;
+}
+
+export function domainIssues(row: SendingDomainRow, options: DomainViewOptions): DomainIssue[] {
+  const issues: DomainIssue[] = [];
+  const add = (severity: DomainIssue['severity'], code: string, message: string) =>
+    issues.push({ severity, code, message });
+  const dkimName = dkimRecordName(row.dkimSelector, row.domain);
+
+  switch (row.dkimStatus) {
+    case 'unchecked':
+      add('info', 'DKIM_UNCHECKED', 'Mailora has not looked up the DNS records yet.');
+      break;
+    case 'not_found':
+      add(
+        'error',
+        'DKIM_NOT_FOUND',
+        `No DKIM record at ${dkimName} yet. Publish the record below; DNS changes can take up to 48 hours to appear everywhere.`,
+      );
+      break;
+    case 'mismatch':
+      add(
+        'error',
+        'DKIM_MISMATCH',
+        `The record at ${dkimName} does not hold this domain's key. Copy the value again exactly, as one TXT record.`,
+      );
+      break;
+    case 'error':
+      add(
+        'warning',
+        'DNS_UNAVAILABLE',
+        'DNS could not be checked just now. Mailora tries again automatically.',
+      );
+      break;
+    case 'verified':
+      break;
+  }
+
+  if (row.dkimStatus === 'verified') {
+    if (row.providerStatus === 'pending') {
+      add(
+        'info',
+        'PROVIDER_PENDING',
+        'Waiting for the email provider to confirm the domain. This usually takes minutes, and at most 72 hours.',
+      );
+    } else if (row.providerStatus === 'failed') {
+      add(
+        'error',
+        'PROVIDER_FAILED',
+        row.providerDetail === 'domain_in_use'
+          ? 'Another Mailora organisation already sends from this domain.'
+          : row.providerDetail === 'provider_dkim_failed'
+            ? 'The email provider could not find the DKIM record. Check it is still published; Mailora tries again automatically.'
+            : 'The email provider did not accept this domain. Mailora tries again automatically; contact support if this stays.',
+      );
+    }
+  }
+
+  switch (row.spfStatus) {
+    case 'missing':
+      if (options.spfInclude) {
+        add('warning', 'SPF_MISSING', 'No SPF record. Publish the SPF record below.');
+      } else {
+        add(
+          'info',
+          'SPF_MISSING',
+          "No SPF record. Mailora's mail is authenticated with DKIM; an SPF record also protects the domain's other mail from spoofing.",
+        );
+      }
+      break;
+    case 'invalid':
+      add(
+        'warning',
+        'SPF_INVALID',
+        row.spfDetail === 'multiple_records'
+          ? 'The domain has more than one SPF record, which receivers treat as an error. Merge them into one.'
+          : row.spfDetail === 'too_many_lookups'
+            ? `The SPF record needs more than 10 DNS lookups${row.spfLookups ? ` (${row.spfLookups})` : ''}, which receivers treat as an error. Remove includes you no longer use.`
+            : row.spfDetail === 'allows_everyone'
+              ? 'The SPF record ends in +all, which lets anyone send as this domain. Use ~all or -all.'
+              : 'The SPF record is not valid.',
+      );
+      break;
+    case 'not_included':
+      add(
+        'warning',
+        'SPF_INCLUDE_MISSING',
+        `Add include:${options.spfInclude ?? ''} to the domain's SPF record.`,
+      );
+      break;
+    default:
+      break;
+  }
+
+  switch (row.dmarcStatus) {
+    case 'missing':
+      add(
+        'warning',
+        'DMARC_MISSING',
+        'No DMARC record. Gmail and Yahoo require one from bulk senders; start with the record below (p=none only monitors).',
+      );
+      break;
+    case 'none':
+      add(
+        'info',
+        'DMARC_MONITORING',
+        'DMARC only monitors (p=none). Once your reports show your mail passing, consider p=quarantine.',
+      );
+      break;
+    case 'invalid':
+      add(
+        'warning',
+        'DMARC_INVALID',
+        row.dmarcDetail === 'multiple_records'
+          ? 'The domain has more than one DMARC record, so receivers ignore DMARC. Keep one.'
+          : 'The DMARC record is not valid (its p= must be none, quarantine or reject).',
+      );
+      break;
+    default:
+      break;
+  }
+  return issues;
+}
+
+export function domainView(row: SendingDomainRow, options: DomainViewOptions): SendingDomain {
+  return {
+    id: row.id,
+    domain: row.domain,
+    ready: isDomainReady(row),
+    dkim: { status: row.dkimStatus, selector: row.dkimSelector },
+    spf: { status: row.spfStatus, detail: row.spfDetail, lookups: row.spfLookups },
+    dmarc: { status: row.dmarcStatus, detail: row.dmarcDetail },
+    provider: { status: row.providerStatus, detail: row.providerDetail },
+    // A check that has not run within 10 minutes failed: stop showing (and
+    // polling for) it, so "Check now" can be pressed again.
+    checking:
+      row.checkRequestedAt !== null &&
+      (row.lastCheckedAt === null || row.checkRequestedAt > row.lastCheckedAt) &&
+      Date.now() - row.checkRequestedAt.getTime() < 10 * 60_000,
+    lastCheckedAt: row.lastCheckedAt?.toISOString() ?? null,
+    verifiedAt: row.verifiedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    records: domainRecords(row, options),
+    issues: domainIssues(row, options),
+  };
+}
+
+/** The organisation's ready domain covering a sender address, if any. */
+export async function readyDomainForSender(
+  tx: Transaction,
+  organisationId: string,
+  fromEmail: string,
+): Promise<SendingDomainRow | null> {
+  const rows = await tx
+    .select()
+    .from(sendingDomains)
+    .where(
+      and(
+        eq(sendingDomains.organisationId, organisationId),
+        eq(sendingDomains.dkimStatus, 'verified'),
+      ),
+    );
+  // Domains are stored in ASCII (punycode): compare the sender's the same way.
+  const sender = emailDomain(fromEmail);
+  return coveringDomain(normaliseDomain(sender) ?? sender, rows.filter(isDomainReady));
+}

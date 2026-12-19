@@ -1,3 +1,4 @@
+import { testWorkerDomains } from './domain-fixtures.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import pino from 'pino';
@@ -376,6 +377,7 @@ describe('platform email delivery through the worker and SMTP', () => {
       logger,
     );
     const worker = await startWorker({
+      domains: testWorkerDomains,
       connectionString: process.env.DATABASE_URL!,
       queuePoolMax: 2,
       pollingIntervalSeconds: 0.5,

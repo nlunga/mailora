@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { socialIconBaseUrlSchema } from '../config.js';
+import {
+  dataEncryptionKeySchema,
+  productionSecretProblems,
+  sendingDomainPolicySchema,
+  socialIconBaseUrlSchema,
+  spfIncludeSchema,
+} from '../config.js';
 import type { DeliveryProviderConfig } from '../delivery/providers.js';
 import { DEV_UNSUBSCRIBE_SECRET } from '../delivery/unsubscribe-token.js';
 import type { MailTransportConfig } from '../mail/mailer.js';
@@ -67,6 +73,10 @@ const workerEnvSchema = z.object({
   ),
   /** Base URL for social icons in emails (same setting as the API's). */
   EMAIL_SOCIAL_ICON_BASE_URL: socialIconBaseUrlSchema,
+  // ---- Sending domains (ADR-0011): same settings as the API's ----
+  DATA_ENCRYPTION_KEY: dataEncryptionKeySchema,
+  SENDING_DOMAIN_POLICY: sendingDomainPolicySchema,
+  SENDING_SPF_INCLUDE: spfIncludeSchema,
 });
 
 export type WorkerConfig = z.infer<typeof workerEnvSchema>;
@@ -83,9 +93,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     if (parsed.data.MAIL_TRANSPORT === 'smtp' && !parsed.data.SMTP_HOST) {
       problems.push('SMTP_HOST must be set');
     }
-    if (parsed.data.UNSUBSCRIBE_SECRET === DEV_UNSUBSCRIBE_SECRET) {
-      problems.push('UNSUBSCRIBE_SECRET must be set');
-    }
+    problems.push(...productionSecretProblems(parsed.data));
     if (parsed.data.DELIVERY_PROVIDER === 'smtp' && !parsed.data.DELIVERY_SMTP_HOST) {
       problems.push('DELIVERY_SMTP_HOST must be set (or use DELIVERY_PROVIDER=ses)');
     }

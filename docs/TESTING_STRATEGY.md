@@ -157,6 +157,35 @@ Visual regression baselines once the design stabilises; load tests for imports a
   local SMTP sink, checks the delivered email's subject and `List-Unsubscribe` headers, opens the
   footer link, unsubscribes, posts one-click as a mail client would, and sees the result counted.
 
+## Sending domains and deliverability (slice 14)
+
+- API: `test/domains.test.ts` covers adding (a fresh key, the private key sealed for that row
+  and never returned, a check queued, audited), input rules and duplicates, the per-organisation
+  limit, the cross-organisation "taken" refusal, isolation (another organisation gets 404s),
+  permissions (members read, owners and admins change), "Check now", and refusing to remove a
+  domain that sending campaigns use. It also covers the check job against a fake DNS resolver:
+  not found, verified, a timeout keeping the last status, loss audited, a mismatched key, and the
+  sweep's due list. With a fake SES API it checks registration only after DKIM, the PKCS#1 key,
+  the pending/ready states, never taking over or deleting a foreign identity, and refusals versus
+  outages. `test/delivery.test.ts` checks that messages carry the domain's DKIM key, that a lost
+  domain pauses the campaign (and `warn` sends unsigned), the check error and subdomain coverage,
+  and the overview's figures, isolation and bounce warning. `providers.test.ts` checks a real
+  DKIM-Signature header (domain, selector, rsa-sha256) on the wire.
+- `test/domain-fixtures.ts` inserts a ready domain (one shared key per run). Campaign fixtures
+  send from `alice.example`, which is verified.
+- Mutation checks (10 of 10 caught): foreign SES identity, removing only Mailora's identity, a
+  failed lookup keeping the status, provider registration only after DKIM, the taken check, the
+  limit, the in-use refusal, the delivery pause, the check error under `require`, and SMTP
+  signing.
+- `npx vitest run src/delivery/dns-check.test.ts src/lib/secret-box.test.ts` cover SPF lookup
+  counting, DMARC parent lookup, multi-string TXT records and the sealed format.
+- Web: `DeliverabilityPage.test.tsx` (warnings, domains, rates, chart and table, pauses, adding,
+  errors, read-only) and `DomainPage.test.tsx` (records with copy, check now, removal refused,
+  read-only).
+- `e2e/tests/domains.spec.ts` adds a `.example` domain, sees its DKIM record, waits for the real
+  worker's check (not found, or could not check without a network), checks again and removes it.
+  E2E runs with `SENDING_DOMAIN_POLICY=warn` because it has no real DNS.
+
 ## Email in tests (slice 5)
 
 - **API integration tests:**

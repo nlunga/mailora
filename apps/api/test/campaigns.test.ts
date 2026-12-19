@@ -195,7 +195,7 @@ describe('campaign checks', () => {
     const id = await readyCampaign(t, s);
     let c = await check(t, id);
     expect(c.ready, JSON.stringify(c.issues)).toBe(true);
-    expect(codes(c)).toEqual(['warning:SENDER_DOMAIN_UNVERIFIED', 'info:PREHEADER_MISSING']);
+    expect(codes(c)).toEqual(['info:PREHEADER_MISSING']);
     // ann and eve; ben is pending, cat suppressed, dan unsubscribed.
     expect(c).toMatchObject({ recipients: 2, leftOut: 3 });
 

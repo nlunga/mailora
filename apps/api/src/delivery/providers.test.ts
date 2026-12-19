@@ -7,6 +7,7 @@ import {
   createDeliveryProvider,
   type DeliveryMessage,
 } from './providers.js';
+import { generateDkimKey } from './dkim.js';
 import { normaliseMessageId } from './message-id.js';
 
 describe('provider error classification', () => {
@@ -178,6 +179,41 @@ describe('SMTP adapter', () => {
       expect(refused).toEqual({ ok: false, kind: 'refused', code: 'smtp_550' });
       rejectNext = 451;
       expect(await provider.send(message)).toMatchObject({ ok: false, kind: 'temporary' });
+    } finally {
+      provider.close();
+    }
+  });
+
+  it('signs with the sending domain’s DKIM key when given one', async () => {
+    const key = await generateDkimKey();
+    const provider = await createDeliveryProvider({
+      kind: 'smtp',
+      host: '127.0.0.1',
+      port,
+      secure: false,
+      requireTLS: false,
+      maxConnections: 1,
+    });
+    try {
+      const outcome = await provider.send({
+        ...message,
+        dkim: {
+          domainName: 'alice.example',
+          keySelector: key.selector,
+          privateKey: key.privateKeyPem,
+        },
+      });
+      expect(outcome.ok).toBe(true);
+      const signature = received
+        .at(-1)!
+        .headerLines.find((h) => h.key === 'dkim-signature')
+        ?.line.replace(/\s+/g, ' ');
+      expect(signature).toMatch(/\bd=alice\.example;/);
+      expect(signature).toContain(`s=${key.selector};`);
+      expect(signature).toMatch(/\ba=rsa-sha256;/);
+      // Without a key, no signature.
+      await provider.send(message);
+      expect(received.at(-1)!.headerLines.some((h) => h.key === 'dkim-signature')).toBe(false);
     } finally {
       provider.close();
     }

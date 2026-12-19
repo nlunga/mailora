@@ -31,6 +31,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { RenderPoolError } from '@mailora/email';
 import {
   DELIVERY_LIMITS,
+  emailDomain,
   fillMergeFields,
   personaliseText,
   type EmailDocument,
@@ -55,7 +56,11 @@ import {
   unsubscribeOneClickUrl,
   unsubscribePageUrl,
 } from '../delivery/unsubscribe-token.js';
+import { dkimKeyContext } from '../delivery/dkim.js';
 import { recordAudit } from '../lib/audit.js';
+import type { SecretBox } from '../lib/secret-box.js';
+import type { DomainPolicy } from '../modules/campaigns/check.js';
+import { readyDomainForSender } from '../modules/domains/service.js';
 import { organisationMergeTags } from '../modules/campaigns/check.js';
 
 export interface CampaignDeliveryJob {
@@ -136,6 +141,10 @@ export interface DeliveryDeps {
   enqueue: (job: CampaignDeliveryJob, startAfter?: Date) => Promise<void>;
   /** Aborted when the worker shuts down: stop taking recipients and put the rest back. */
   signal?: AbortSignal;
+  /** `require`: send only from a verified sending domain, DKIM-signed (ADR-0011). */
+  domainPolicy: DomainPolicy;
+  /** Opens sending domains' DKIM private keys. */
+  secretBox: SecretBox;
 }
 
 export type DeliveryRunOutcome =
@@ -262,7 +271,20 @@ export async function handleCampaignDelivery(
       .select({ name: organisations.name })
       .from(organisations)
       .where(eq(organisations.id, job.organisationId));
+    // The sending domain is checked on every run: one whose DKIM record
+    // disappeared stops the campaign rather than sending unsigned mail.
+    const signing = await readyDomainForSender(tx, job.organisationId, campaign.fromEmail);
+    if (!signing && deps.domainPolicy === 'require') {
+      await pauseCampaign(
+        tx,
+        job,
+        `Paused: ${emailDomain(campaign.fromEmail)} is no longer a verified sending domain. Fix it under Deliverability, then resume.`,
+        'sending_domain',
+      );
+      return { skip: 'sending domain not verified' } as const;
+    }
     return {
+      signing: signing ?? null,
       campaign,
       content: content ?? null,
       mergeTags,
@@ -272,6 +294,16 @@ export async function handleCampaignDelivery(
   });
   if ('skip' in start) return { status: 'skipped', reason: start.skip ?? 'not sendable' };
   const { campaign, fields, organisationName } = start;
+  const dkim: DeliveryMessage['dkim'] = start.signing
+    ? {
+        domainName: start.signing.domain,
+        keySelector: start.signing.dkimSelector,
+        privateKey: deps.secretBox.open(
+          start.signing.dkimPrivateKeyEnc,
+          dkimKeyContext(start.signing.organisationId, start.signing.id),
+        ),
+      }
+    : undefined;
 
   // 2. Render once.
   let content: Content | null = start.content;
@@ -306,6 +338,7 @@ export async function handleCampaignDelivery(
     content,
     organisationName,
     fieldKeys: fields.map((f) => [f.id, f.key] as const),
+    dkim,
   };
   const totals = { sent: 0, failed: 0, skipped: 0 };
   const deadline = startedAt + settings.sliceMs;
@@ -557,6 +590,7 @@ interface MessageContext {
   content: Content;
   organisationName: string;
   fieldKeys: ReadonlyArray<readonly [string, string]>;
+  dkim?: DeliveryMessage['dkim'];
 }
 
 function attributeText(value: unknown): string | null {
@@ -599,6 +633,7 @@ export function buildMessage(ctx: MessageContext, recipient: Recipient): Deliver
       // Lets mailbox providers group complaints by campaign (ids only).
       'Feedback-ID': `${job.campaignId}:${job.organisationId}:mailora`,
     },
+    ...(ctx.dkim ? { dkim: ctx.dkim } : {}),
   };
 }
 
@@ -788,7 +823,12 @@ async function recordResults(tx: Transaction, job: CampaignDeliveryJob, results:
       and r.status = 'sending'`);
 }
 
-async function pauseCampaign(tx: Transaction, job: CampaignDeliveryJob, reason: string) {
+async function pauseCampaign(
+  tx: Transaction,
+  job: CampaignDeliveryJob,
+  reason: string,
+  cause: 'provider' | 'sending_domain' = 'provider',
+) {
   const paused = await tx
     .update(campaigns)
     .set({ status: 'paused', pausedAt: new Date(), pauseReason: reason, updatedAt: new Date() })
@@ -801,7 +841,7 @@ async function pauseCampaign(tx: Transaction, job: CampaignDeliveryJob, reason: 
     action: 'campaign.paused',
     targetType: 'campaign',
     targetId: job.campaignId,
-    metadata: { automatic: true, reason },
+    metadata: { automatic: true, reason, cause },
   });
 }
 

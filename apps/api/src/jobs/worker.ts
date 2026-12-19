@@ -10,6 +10,11 @@ import {
   type Renderer,
 } from './delivery.js';
 import { handlePlatformEmail } from './platform-email.js';
+import { handleDomainCheck, handleDomainRemove } from './domains.js';
+import type { TxtResolver } from '../delivery/dns-check.js';
+import type { ProviderDomains } from '../delivery/provider-domains.js';
+import type { SecretBox } from '../lib/secret-box.js';
+import type { DomainPolicy } from '../modules/campaigns/check.js';
 import { transactionExecutor } from './tx-executor.js';
 import {
   QUEUES,
@@ -17,6 +22,8 @@ import {
   createQueueClient,
   ensureQueues,
   type CampaignDeliveryJob,
+  type DomainCheckJob,
+  type DomainRemoveJob,
   type CampaignDispatchJob,
   type CampaignTestEmailJob,
   type ContactImportJob,
@@ -27,6 +34,7 @@ import { processContactImport } from '../modules/imports/process.js';
 import {
   campaignsInDelivery,
   campaignsWithDeliveryJob,
+  sendingDomainsDue,
   failStalledCampaigns,
   failStalledImports,
   purgeOldCampaignTestSends,
@@ -46,6 +54,14 @@ export interface WorkerOptions {
   appOrigin: string;
   /** Register recurring schedules (off in tests that drive jobs directly). */
   schedule?: boolean;
+  /** Sending domains (ADR-0011): checks, keys and the policy campaigns follow. */
+  domains: {
+    policy: DomainPolicy;
+    secretBox: SecretBox;
+    resolver: TxtResolver;
+    providerDomains: ProviderDomains;
+    spfInclude?: string;
+  };
   /** Campaign delivery (ADR-0010). Tests that do not deliver leave it out. */
   delivery?: {
     provider: DeliveryProvider;
@@ -114,6 +130,12 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
       for (const c of lost) {
         await enqueueDelivery({ organisationId: c.organisationId, campaignId: c.campaignId });
       }
+      // Sending domains due a DNS check (new ones hourly, the rest twice a day).
+      const dueDomains = await sendingDomainsDue(options.db);
+      for (const d of dueDomains) {
+        const data: DomainCheckJob = { organisationId: d.organisationId, domainId: d.domainId };
+        await boss.send(QUEUES.domainCheck.name, data, { singletonKey: d.domainId });
+      }
       logger.info(
         {
           jobId: job.id,
@@ -125,6 +147,7 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
           stalledCampaigns,
           inDelivery: inDelivery.length,
           deliveryJobsRestored: lost.length,
+          domainChecks: dueDomains.length,
         },
         'expired sessions, tokens, import rows and test sends purged',
       );
@@ -172,12 +195,17 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     async ([job]) => {
       if (!job) return;
       const started = Date.now();
-      const outcome = await handleCampaignDispatch(options.db, job.data, async (tx, delivery) => {
-        await boss.send(QUEUES.campaignDelivery.name, delivery, {
-          singletonKey: delivery.campaignId,
-          db: transactionExecutor(tx),
-        });
-      });
+      const outcome = await handleCampaignDispatch(
+        options.db,
+        job.data,
+        async (tx, delivery) => {
+          await boss.send(QUEUES.campaignDelivery.name, delivery, {
+            singletonKey: delivery.campaignId,
+            db: transactionExecutor(tx),
+          });
+        },
+        { domainPolicy: options.domains.policy },
+      );
       logger.info(
         { jobId: job.id, campaignId: job.data.campaignId, ms: Date.now() - started, ...outcome },
         'campaign dispatch processed',
@@ -236,6 +264,8 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
             settings: delivery.settings,
             enqueue: enqueueDelivery,
             signal: stopping.signal,
+            domainPolicy: options.domains.policy,
+            secretBox: options.domains.secretBox,
           },
           job.data,
         );
@@ -254,6 +284,31 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
       },
     );
   }
+
+  const domainDeps = { db: options.db, ...options.domains };
+  await boss.work<DomainCheckJob>(
+    QUEUES.domainCheck.name,
+    { localConcurrency: 2, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      const outcome = await handleDomainCheck(domainDeps, job.data);
+      // Statuses only: never DNS record contents.
+      logger.info(
+        { jobId: job.id, domainId: job.data.domainId, ...outcome },
+        'sending domain checked',
+      );
+      return outcome;
+    },
+  );
+  await boss.work<DomainRemoveJob>(
+    QUEUES.domainRemove.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      await handleDomainRemove(domainDeps, job.data);
+      logger.info({ jobId: job.id }, 'sending domain removed from the provider');
+    },
+  );
 
   if (schedule) {
     await boss.schedule(QUEUES.sessionCleanup.name, SESSION_CLEANUP_CRON);

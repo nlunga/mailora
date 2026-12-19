@@ -21,7 +21,7 @@ import {
 import { withTenant } from '../db/tenant.js';
 import { recordAudit } from '../lib/audit.js';
 import type { Mailer } from '../mail/mailer.js';
-import { checkCampaign } from '../modules/campaigns/check.js';
+import { checkCampaign, type DomainPolicy } from '../modules/campaigns/check.js';
 import { freezeRecipients, recipientSelection } from '../modules/campaigns/recipients.js';
 import type { CampaignDeliveryJob, CampaignDispatchJob, CampaignTestEmailJob } from './queue.js';
 
@@ -40,6 +40,7 @@ export async function handleCampaignDispatch(
   db: Database,
   job: CampaignDispatchJob,
   enqueueDelivery?: EnqueueDelivery,
+  options: { domainPolicy?: DomainPolicy } = {},
 ): Promise<DispatchOutcome> {
   return withTenant(db, { organisationId: job.organisationId, userId: null }, async (tx) => {
     const where = and(
@@ -88,6 +89,7 @@ export async function handleCampaignDispatch(
     // a longer one, and nobody matching fails the campaign there (AUD-140).
     const check = await checkCampaign(tx, job.organisationId, campaign, design.document, {
       countRecipients: false,
+      domainPolicy: options.domainPolicy,
     });
     if (!check.ready) {
       const errors = check.issues.filter((i) => i.severity === 'error').map((i) => i.message);

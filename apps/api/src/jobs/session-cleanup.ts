@@ -159,3 +159,14 @@ export async function campaignsWithDeliveryJob(
       )})`);
   return new Set(rows.rows.map((r) => r.key));
 }
+
+/** Sending domains due a DNS check (SECURITY DEFINER: no tenant context here). Ids only. */
+export async function sendingDomainsDue(
+  db: Database,
+  limit = 200,
+): Promise<Array<{ organisationId: string; domainId: string }>> {
+  const rows = await db.execute<{ organisation_id: string; domain_id: string }>(
+    sql`select * from app_sending_domains_due(${limit})`,
+  );
+  return rows.rows.map((r) => ({ organisationId: r.organisation_id, domainId: r.domain_id }));
+}

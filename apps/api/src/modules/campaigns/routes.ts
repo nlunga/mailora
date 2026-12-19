@@ -711,7 +711,9 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           )
           .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
         if (!row) throw notFound('Campaign not found.');
-        return checkCampaign(tx, organisationId, row.campaign, row.document);
+        return checkCampaign(tx, organisationId, row.campaign, row.document, {
+          domainPolicy: app.config.SENDING_DOMAIN_POLICY,
+        });
       },
     );
   });
@@ -859,7 +861,9 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
         throw wrongStatus('Only a draft can be scheduled.');
       }
       if (campaign.archivedAt) throw wrongStatus('Unarchive the campaign first.');
-      const check = await checkCampaign(tx, organisationId, campaign, design.document);
+      const check = await checkCampaign(tx, organisationId, campaign, design.document, {
+        domainPolicy: app.config.SENDING_DOMAIN_POLICY,
+      });
       if (!check.ready) {
         throw new AppError(
           409,

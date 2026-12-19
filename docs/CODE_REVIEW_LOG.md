@@ -419,3 +419,38 @@ The self-review found AUD-059 and AUD-060 (both fixed) and three layout problems
 - AUD-161 with the privacy work; a second accepted unsubscribe key for secret rotation.
 
 **Final status: Approved with follow-ups.**
+
+## 2026-12-19: Slice 14: sending domains and deliverability
+
+- **Scope:**
+  - Shared: `domains.ts` (statuses, `normaliseDomain`, `coveringDomain`, `isDomainReady`, thresholds) and the API types.
+  - API: migration `0016_sending_domains` (table with forced RLS, two `SECURITY DEFINER` functions, partial deliverability indexes); `lib/secret-box.ts`; `delivery/{dkim,dns-check,provider-domains}.ts`; `jobs/domains.ts`, queues `domains.check` and `domains.remove`, and the hourly sweep; sending-domain and deliverability routes; the sender-domain rule in campaign checks, dispatch and delivery; DKIM signing in the SMTP adapter; `DATA_ENCRYPTION_KEY`, `SENDING_DOMAIN_POLICY` and `SENDING_SPF_INCLUDE` settings.
+  - Web: Deliverability page (warnings, domains, add, figures, chart with table, failures, suppression, pauses), domain page (records with copy, issues, check now, remove), nav item, a link from the campaign's sender issue.
+  - Tests: `domains.test.ts` (17), the slice 14 block in `delivery.test.ts`, `dns-check`, `secret-box` and provider DKIM tests, web page tests, `domains.spec.ts`; the volume test now times the overview.
+  - Docs: ADR-0011; database, security, deployment, performance, testing, architecture and roadmap updates; `.env.example`.
+- **Intended behaviour:** brief §12.1 (sending domains with SPF, DKIM and DMARC checks) and §12.2 (deliverability dashboard: bounce and complaint rates, suppression, provider restrictions, warnings), without promising inbox placement.
+- **Reviewer type:** (1) author self-review with mutation checks and a 100,000-recipient measurement; (2) **independent review** by a separate read-only review agent (it ran the domain, DNS and secret-box tests). Fixes for its findings were verified by tests and mutation checks, not re-reviewed.
+
+### Checks executed (final state)
+
+| Command                           | Result                                                                                                                                                                                                         |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                   | Pass: email 33, shared 76, api 368 (+1 opt-in skipped), web 159 (636 tests); build ok; entry chunk 116.6 KB gzip (budget 130); deliverability 4.2 KB, domain 2.3 KB gzip on demand                             |
+| `npm run e2e` (desktop + Pixel 7) | Pass: 31 passed, 5 skipped by design; the new domain flow runs against the real worker (a `.example` domain is not found)                                                                                      |
+| Volume (`MAILORA_VOLUME=100000`)  | Deliverability overview 197 ms over 100,002 sends; engine 1,535 a second; RSS 63 → 60 MB (development Mac)                                                                                                     |
+| `npm audit --omit=dev`            | 0 high or critical (41 moderate, AUD-091)                                                                                                                                                                      |
+| Mutation checks (13)              | 13 caught (10 before the review, 3 for its fixes; TESTING_STRATEGY)                                                                                                                                            |
+| Migrations                        | 0016 applied to the development, test and E2E databases; after the review the sweep function and a contact index were added to it by hand on databases that had already applied it (0016 is not yet committed) |
+
+### Findings
+
+- **Independent review:** no P0 or P1. RLS and policies, the `SECURITY DEFINER` functions, subdomain matching, AAD binding, secrets kept out of responses, logs and jobs, the production configuration and SES identity ownership were traced and held. Two P2s, both fixed: a brief SES error could take a verified domain out of service (AUD-168); a deletion racing a registration could leave an SES identity with no owner (AUD-169). P3: AUD-170 to 172 fixed; AUD-173 (a previous owner blocking the new owner) open until the super-admin portal. P4: AUD-174 to 176, 179, 181 and 182 fixed; AUD-177 and 178 open (SPF and DMARC refinements); AUD-180 accepted.
+- **Self-review:** the campaign check test still expected the old "unverified domain" warning; error codes were read from the wrong place in the new tests; the overview first lacked an index for counting bounced and suppressed contacts (added); AUD-183 (no wire test that SES mail carries no extra signature) recorded.
+
+### Follow-ups
+
+- Verify a real domain end to end before real sending (DNS, SES BYODKIM, a signed message checked by a receiver); set and back up `DATA_ENCRYPTION_KEY`.
+- AUD-173 with the super-admin portal; AUD-177/178 with SPF alignment (custom MAIL FROM); DKIM key rotation; a `DATA_ENCRYPTION_KEY` rotation procedure.
+- Slice 15: analytics and custom tracking domains.
+
+**Final status: Approved with follow-ups.**

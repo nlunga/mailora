@@ -78,6 +78,29 @@ export const QUEUES = {
       deleteAfterSeconds: 7 * 24 * 3600,
     },
   },
+  domainCheck: {
+    name: 'domains.check',
+    options: {
+      // One check per domain at a time (singletonKey = domain id). DNS
+      // lookups and the provider sync are read-mostly and safe to repeat.
+      policy: 'stately',
+      retryLimit: 2,
+      retryDelay: 60,
+      expireInSeconds: 5 * 60,
+      deleteAfterSeconds: 7 * 24 * 3600,
+    },
+  },
+  domainRemove: {
+    name: 'domains.remove',
+    options: {
+      // Removes a deleted domain's registration at the provider (SES).
+      retryLimit: 5,
+      retryDelay: 60,
+      retryBackoff: true,
+      expireInSeconds: 5 * 60,
+      deleteAfterSeconds: 7 * 24 * 3600,
+    },
+  },
 } as const satisfies Record<string, { name: string; options: Omit<Queue, 'name'> }>;
 
 /** Hourly, at a minute chosen to avoid the top-of-hour cron rush. */
@@ -209,4 +232,19 @@ export type { CampaignDeliveryJob } from './delivery.js';
 export interface CampaignTestEmailJob {
   organisationId: string;
   testSendId: string;
+}
+
+/** Check a sending domain's DNS records (and register it with the provider). Ids only. */
+export interface DomainCheckJob {
+  organisationId: string;
+  domainId: string;
+}
+
+/**
+ * Remove a deleted domain's provider registration. The row is gone, so the
+ * job carries the domain name and selector (public DNS facts, not personal data).
+ */
+export interface DomainRemoveJob {
+  domain: string;
+  selector: string;
 }

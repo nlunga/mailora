@@ -9,12 +9,14 @@
  */
 /* eslint-disable no-console -- a measurement that reports its numbers */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { DeliverabilityOverview } from '@mailora/shared';
 import type { CampaignDetail } from '@mailora/shared';
 import { handleCampaignDispatch } from '../src/jobs/campaigns.js';
 import { handleCampaignDelivery, type DeliveryDeps } from '../src/jobs/delivery.js';
 import { QUEUES, type CampaignDispatchJob } from '../src/jobs/queue.js';
 import type { DeliveryProvider } from '../src/delivery/providers.js';
 import { campaignFixtures } from './campaign-fixtures.js';
+import { testSecretBox } from './domain-fixtures.js';
 import { ORIGIN, createTestContext, resetDatabase, type TestContext } from './helpers.js';
 import { tenant } from './tenant-helpers.js';
 
@@ -97,6 +99,8 @@ describe.runIf(VOLUME > 0)(`delivery at ${VOLUME} recipients`, () => {
       appOrigin: ORIGIN,
       unsubscribeSecret: ctx.app.config.UNSUBSCRIBE_SECRET,
       settings: { sliceMs: 30_000 },
+      domainPolicy: 'require',
+      secretBox: testSecretBox,
       enqueue: async () => {},
     };
 
@@ -137,5 +141,18 @@ describe.runIf(VOLUME > 0)(`delivery at ${VOLUME} recipients`, () => {
       t.api('GET', `/api/campaigns/${id}/recipients?status=sent`),
     );
     expect(later.statusCode).toBe(200);
+
+    // The deliverability overview (slice 14) over 100k sends, with 2% bounced.
+    await ctx.owner.query(
+      `update campaign_recipients set bounced_at = now(), bounce_type = 'hard'
+       where campaign_id = $1 and random() < 0.02`,
+      [id],
+    );
+    await ctx.owner.query('analyze campaign_recipients');
+    const overview = await timed('deliverability overview', () =>
+      t.api('GET', '/api/deliverability'),
+    );
+    expect(overview.statusCode).toBe(200);
+    expect(overview.json<DeliverabilityOverview>().totals.sent).toBe(expected);
   });
 });

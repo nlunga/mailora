@@ -602,6 +602,17 @@ function ChecksCard({ check }: { check: ReturnType<typeof useCampaignCheck> }) {
                     {SEVERITY_LABEL[issue.severity]}
                   </Badge>{' '}
                   <span className="text-ink-700">{issue.message}</span>
+                  {issue.code === 'SENDER_DOMAIN_UNVERIFIED' && (
+                    <>
+                      {' '}
+                      <Link
+                        to="/app/deliverability"
+                        className="font-medium text-brand-700 hover:underline"
+                      >
+                        Sending domains
+                      </Link>
+                    </>
+                  )}
                 </li>
               ))}
             </ul>

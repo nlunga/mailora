@@ -9,6 +9,7 @@ const base = {
 const delivery = {
   UNSUBSCRIBE_SECRET: 'test-only-secret-'.padEnd(40, 'x'),
   DELIVERY_SMTP_HOST: 'smtp.delivery.example.com',
+  DATA_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString('base64'),
 };
 
 describe('worker configuration', () => {
@@ -69,6 +70,7 @@ describe('worker configuration', () => {
         NODE_ENV: 'production',
         SMTP_HOST: 'h',
         UNSUBSCRIBE_SECRET: '',
+        DATA_ENCRYPTION_KEY: delivery.DATA_ENCRYPTION_KEY,
         DELIVERY_SMTP_HOST: 'd',
       }),
     ).toThrow(/UNSUBSCRIBE_SECRET must be set/);
@@ -105,5 +107,25 @@ describe('worker configuration', () => {
     } catch (err) {
       expect(String(err)).not.toContain('hunter2-secret');
     }
+  });
+
+  it('shares the sending domain settings with the API, refusing the unsafe ones in production', () => {
+    const dev = loadWorkerConfig({ ...base, NODE_ENV: 'development' });
+    expect(dev.SENDING_DOMAIN_POLICY).toBe('require');
+    expect(dev.SENDING_SPF_INCLUDE).toBeUndefined();
+    expect(
+      loadWorkerConfig({ ...base, SENDING_SPF_INCLUDE: 'AmazonSES.com' }).SENDING_SPF_INCLUDE,
+    ).toBe('amazonses.com');
+    const prod = { ...base, ...delivery, NODE_ENV: 'production', SMTP_HOST: 'h' };
+    expect(() => loadWorkerConfig(prod)).not.toThrow();
+    expect(() => loadWorkerConfig({ ...prod, DATA_ENCRYPTION_KEY: '' })).toThrow(
+      /DATA_ENCRYPTION_KEY must be set/,
+    );
+    expect(() => loadWorkerConfig({ ...prod, SENDING_DOMAIN_POLICY: 'warn' })).toThrow(
+      /SENDING_DOMAIN_POLICY=warn/,
+    );
+    expect(() => loadWorkerConfig({ ...base, DATA_ENCRYPTION_KEY: 'short' })).toThrow(
+      /DATA_ENCRYPTION_KEY/,
+    );
   });
 });

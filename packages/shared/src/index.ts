@@ -4,6 +4,7 @@ export * from './imports.js';
 export * from './segments.js';
 export * from './campaigns.js';
 export * from './delivery.js';
+export * from './domains.js';
 export * from './email/index.js';
 export * from './schemas/auth.js';
 export * from './schemas/organisations.js';

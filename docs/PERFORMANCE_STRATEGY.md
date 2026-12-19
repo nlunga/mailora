@@ -125,6 +125,27 @@ runs). One organisation, 100,002 subscribed recipients, a 6 KB email:
   stored once per campaign, not per recipient.
 - Still to measure on the target host, with a real SMTP relay and SES.
 
+### Sending domains and deliverability (slice 14, 2026-12-19)
+
+Same setup as slice 13 (this Mac, local PostgreSQL, the opt-in volume test at 100,002 recipients,
+2% marked hard-bounced):
+
+| Step                                                                                      | Result                                      |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------- |
+| Deliverability overview (`GET /api/deliverability`)                                       | 197 ms over 100,002 sends                   |
+| Recipient count / freeze (rerun)                                                          | 346 ms / 2.49 s                             |
+| Delivery engine (now also looking up the sending domain and opening its key once per run) | 1,535 a second, RSS 63 → 60 MB              |
+| RSA-2048 DKIM signature (Node `crypto.sign`, 600 bytes of headers)                        | 0.57 ms each, about 1,760 a second per core |
+
+- The overview runs ten small queries; each uses a partial index on `campaign_recipients` limited
+  to rows with that event, so its cost grows with the period's sends and events, not with all
+  history.
+- Signing (SMTP relay only; SES signs itself) adds about 0.6 ms of CPU per message, about 0.6% of
+  one core at the default 10 messages a second.
+- Generating a key when a domain is added takes a few hundred milliseconds of CPU, asynchronously
+  in libuv's thread pool, limited to 10 a minute per user.
+- Still to measure on the target host.
+
 ## Budgets
 
 | Resource       | Budget (2 GB host)                                                                           |

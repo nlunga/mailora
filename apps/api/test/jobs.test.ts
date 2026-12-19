@@ -1,3 +1,4 @@
+import { testWorkerDomains } from './domain-fixtures.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { pino } from 'pino';
 import type { PgBoss } from 'pg-boss';
@@ -109,6 +110,7 @@ describe('worker', () => {
   let worker: WorkerHandle;
   beforeAll(async () => {
     worker = await startWorker({
+      domains: testWorkerDomains,
       connectionString: process.env.DATABASE_URL!,
       queuePoolMax: 2,
       pollingIntervalSeconds: 0.5,

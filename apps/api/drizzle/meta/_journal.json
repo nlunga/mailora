@@ -113,6 +113,13 @@
       "when": 1797654655336,
       "tag": "0015_delivery_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797658756685,
+      "tag": "0016_sending_domains",
+      "breakpoints": true
     }
   ]
 }

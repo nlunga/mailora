@@ -29,6 +29,9 @@ or Amazon SES, ADR-0010). SES reports bounces, complaints and deliveries to the 
 | `campaigns.test-email`        | test send request                                                                                                                                                     | `jobs/campaigns.ts`: personalises and sends stored test renders to members, then clears them                                                                                                 | concurrency 1                                                                               |
 | `campaigns.deliver`           | enqueued with the campaign's queueing (and on resume); re-enqueued by itself after each ~30 s slice, and by the hourly sweep for any campaign still queued or sending | `jobs/delivery.ts`: renders once, claims batches (`SKIP LOCKED`), re-checks consent, sends at `DELIVERY_RATE_PER_SECOND`, records outcomes, pauses on provider trouble, completes (ADR-0010) | `stately` (one waiting + one running per campaign), concurrency 1, 5 retries, 15 min expiry |
 
+| `domains.check` | adding a domain, "Check now", and the hourly sweep (`app_sending_domains_due`) | `jobs/domains.ts`: DKIM/SPF/DMARC lookups (5 s timeout), then the provider registration once DKIM is verified (SES identity with the domain's own key); a failed lookup keeps the last status (ADR-0011) | `stately` (one per domain), concurrency 2, 2 retries, 5 min expiry |
+| `domains.remove` | deleting a domain | removes the SES identity, only if Mailora created it with that selector | concurrency 1, 5 retries with backoff |
+
 Queues and their policies are declared once in `jobs/queue.ts` and created or updated idempotently at
 worker start.
 

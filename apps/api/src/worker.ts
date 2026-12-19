@@ -2,7 +2,14 @@ import { pino } from 'pino';
 import { createDatabase } from './db/client.js';
 import { checkRestrictedRole } from './db/role-check.js';
 import { createRenderPool } from '@mailora/email';
+import { Resolver } from 'node:dns/promises';
 import { createDeliveryProvider } from './delivery/providers.js';
+import {
+  createSesIdentityApi,
+  createSesProviderDomains,
+  relayProviderDomains,
+} from './delivery/provider-domains.js';
+import { createSecretBox } from './lib/secret-box.js';
 import { deliveryProviderConfig, loadWorkerConfig, mailTransportConfig } from './jobs/config.js';
 import { createMailer } from './mail/mailer.js';
 import { startWorker } from './jobs/worker.js';
@@ -43,6 +50,16 @@ logger.info(
   'campaign delivery configured',
 );
 
+// Sending domains: DNS through the system's resolvers with bounded waits, and
+// (with SES) registration of verified domains under the same DKIM key.
+const resolver = new Resolver({ timeout: 5000, tries: 2 });
+const providerDomains =
+  config.DELIVERY_PROVIDER === 'ses' && config.SES_REGION
+    ? createSesProviderDomains(await createSesIdentityApi(config.SES_REGION), {
+        configurationSet: config.SES_CONFIGURATION_SET,
+      })
+    : relayProviderDomains;
+
 const worker = await startWorker({
   connectionString: config.DATABASE_URL,
   queuePoolMax: config.WORKER_QUEUE_POOL_MAX,
@@ -51,6 +68,13 @@ const worker = await startWorker({
   logger,
   mailer,
   appOrigin: new URL(config.APP_ORIGIN).origin,
+  domains: {
+    policy: config.SENDING_DOMAIN_POLICY,
+    secretBox: createSecretBox(config.DATA_ENCRYPTION_KEY),
+    resolver,
+    providerDomains,
+    spfInclude: config.SENDING_SPF_INCLUDE,
+  },
   delivery: {
     provider,
     renderer,

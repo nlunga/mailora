@@ -1,6 +1,7 @@
 /** Campaign fixtures shared by the campaign and delivery tests. */
 import { expect } from 'vitest';
 import { starterDocument, type CampaignDetail, type EmailDocument } from '@mailora/shared';
+import { insertReadyDomain } from './domain-fixtures.js';
 import type { TestContext } from './helpers.js';
 import type { Tenant } from './tenant-helpers.js';
 
@@ -61,6 +62,8 @@ export function campaignFixtures(getCtx: () => TestContext) {
       name: 'Ready',
       document: sendableDocument(),
     });
+    // Campaigns send from news@alice.example: a verified sending domain.
+    await insertReadyDomain(getCtx().owner, t.orgId, 'alice.example');
     return { newsletter, partners, ann, cat, eve, design };
   }
 

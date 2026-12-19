@@ -182,6 +182,26 @@ Definitions are compiled to a WHERE clause on `contacts` at each use (ADR-0005).
 - `app_campaigns_in_delivery(p_limit)` (`SECURITY DEFINER`): ids of campaigns `queued` or
   `sending`, for the hourly sweep that re-enqueues their delivery jobs.
 
+### Sending domains (migration 0016, ADR-0011)
+
+- `sending_domains`: `id`, `organisation_id`, `domain` (lower-case ASCII, IDN in punycode),
+  `dkim_selector`, `dkim_public_key` (SPKI base64), `dkim_private_key_enc` (AES-256-GCM sealed
+  PKCS#8, `v1.` format), `dkim_status`, `spf_status` / `spf_detail` / `spf_lookups`,
+  `dmarc_status` / `dmarc_detail`, `provider_status` (default `pending`) / `provider_detail`
+  (all checked lists), `verified_at` (first time ready), `last_checked_at`,
+  `check_requested_at`, `created_by_user_id`, timestamps. Unique `(organisation_id, id)` and
+  `(organisation_id, domain)`. An index on `domain` serves the cross-organisation "taken" check.
+  Forced RLS (SELECT, INSERT, UPDATE, DELETE on the current organisation).
+- `app_sending_domains_due(p_limit)` (`SECURITY DEFINER`): ids of domains due a check (never
+  checked; not checked for 12 hours; unverified, under a week old and not checked for an hour),
+  for the hourly sweep. Capped at 1,000.
+- `app_sending_domain_taken(p_domain, p_organisation_id)` (`SECURITY DEFINER`): whether another
+  organisation has that exact domain ready to send. Returns a boolean only.
+- Deliverability indexes: partial `(organisation_id, sent_at)`, `(organisation_id, bounced_at)`,
+  `(organisation_id, complained_at)` and `(organisation_id, unsubscribed_at)` on
+  `campaign_recipients` where each is not null, and `(organisation_id, email_status)` on
+  `contacts` where the status is not `active`.
+
 Worst-case version storage is 50 snapshots × 200 KB per design before TOAST compression; realistic designs need 1–2 MB each. Byte quotas per organisation come with plans.
 
 **Credential and token functions (migration 0005).** Both are `SECURITY DEFINER`, owned by `mailora_owner`, with `search_path = public, pg_temp`. EXECUTE is revoked from PUBLIC and granted to `mailora_app`.
@@ -221,7 +241,6 @@ handlers re-read data under `withTenant`.
 
 ## Planned entities
 
-Delivery state for campaign recipients,
-automations/nodes/executions, sending domains, provider configs, delivery events, analytics
+Automations/nodes/executions, provider configs, delivery events, analytics
 aggregates, API keys, integrations, billing, invitations, user tokens (verification/reset). Each
 is designed in its roadmap slice.

@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import { DEV_UNSUBSCRIBE_SECRET } from './delivery/unsubscribe-token.js';
+import {
+  DEV_DATA_ENCRYPTION_KEY,
+  isDevEncryptionKey,
+  parseEncryptionKey,
+} from './lib/secret-box.js';
 
 /**
  * Which proxies may set X-Forwarded-For. Never a blanket `true`: that trusts
@@ -50,6 +55,39 @@ const topicArnList = z
     },
   );
 
+const emptyAsUnset = (v: unknown) => (v === '' ? undefined : v);
+
+/** Encrypts secrets at rest (DKIM private keys). API and worker must share it. */
+export const dataEncryptionKeySchema = z.preprocess(
+  emptyAsUnset,
+  z
+    .string()
+    .refine((v) => parseEncryptionKey(v) !== null, {
+      message: 'Use 32 random bytes, base64-encoded (openssl rand -base64 32)',
+    })
+    .default(DEV_DATA_ENCRYPTION_KEY),
+);
+
+/**
+ * `require`: campaigns send only from a verified sending domain, signed with
+ * its DKIM key. `warn`: unverified domains are a warning and mail goes
+ * unsigned (local development and end-to-end tests only; refused in production).
+ */
+export const sendingDomainPolicySchema = z.enum(['require', 'warn']).default('require');
+
+/** An SPF include the platform asks sending domains to publish (optional). */
+export const spfIncludeSchema = z.preprocess(
+  emptyAsUnset,
+  z
+    .string()
+    .regex(
+      /^(?=.{1,253}$)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/i,
+      'Use a host name such as amazonses.com',
+    )
+    .transform((v) => v.toLowerCase())
+    .optional(),
+);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().default('127.0.0.1'),
@@ -96,6 +134,11 @@ const envSchema = z.object({
    * turns the endpoint off (404).
    */
   SES_SNS_TOPIC_ARNS: topicArnList,
+  DATA_ENCRYPTION_KEY: dataEncryptionKeySchema,
+  SENDING_DOMAIN_POLICY: sendingDomainPolicySchema,
+  SENDING_SPF_INCLUDE: spfIncludeSchema,
+  /** The worker's sending rate (same variable), shown on the deliverability page. */
+  DELIVERY_RATE_PER_SECOND: z.coerce.number().min(0.1).max(500).default(10),
 });
 
 export type AppConfig = z.infer<typeof envSchema> & { appOrigin: string };
@@ -112,11 +155,30 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       'Invalid environment configuration:\n  SESSION_ABSOLUTE_TTL_DAYS must be >= SESSION_TTL_DAYS',
     );
   }
-  if (
-    parsed.data.NODE_ENV === 'production' &&
-    parsed.data.UNSUBSCRIBE_SECRET === DEV_UNSUBSCRIBE_SECRET
-  ) {
-    throw new Error('Invalid environment configuration:\n  UNSUBSCRIBE_SECRET must be set');
+  if (parsed.data.NODE_ENV === 'production') {
+    const problems = productionSecretProblems(parsed.data);
+    if (problems.length > 0) {
+      throw new Error(`Invalid environment configuration:\n  ${problems.join('\n  ')}`);
+    }
   }
   return { ...parsed.data, appOrigin: new URL(parsed.data.APP_ORIGIN).origin };
+}
+
+/** Settings both processes refuse in production. */
+export function productionSecretProblems(config: {
+  UNSUBSCRIBE_SECRET: string;
+  DATA_ENCRYPTION_KEY: string;
+  SENDING_DOMAIN_POLICY: 'require' | 'warn';
+}): string[] {
+  const problems: string[] = [];
+  if (config.UNSUBSCRIBE_SECRET === DEV_UNSUBSCRIBE_SECRET) {
+    problems.push('UNSUBSCRIBE_SECRET must be set');
+  }
+  if (isDevEncryptionKey(config.DATA_ENCRYPTION_KEY)) {
+    problems.push('DATA_ENCRYPTION_KEY must be set');
+  }
+  if (config.SENDING_DOMAIN_POLICY !== 'require') {
+    problems.push('SENDING_DOMAIN_POLICY=warn is not allowed');
+  }
+  return problems;
 }

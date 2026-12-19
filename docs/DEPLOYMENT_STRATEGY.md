@@ -76,10 +76,20 @@ See `.env.example`. Production additionally requires:
   instance role. Set `DELIVERY_RATE_PER_SECOND` at or below the provider's sending rate (SES
   accounts in the sandbox allow 1 per second and only verified recipients). Run one worker
   process: the rate applies per process.
+- `DATA_ENCRYPTION_KEY` (32 random bytes, base64: `openssl rand -base64 32`; the same value
+  for API and worker; both refuse to start in production without it or with the development
+  key). It encrypts DKIM private keys. Back it up with the database credentials: without it every
+  sending domain needs a new key and new DNS records.
+- `SENDING_DOMAIN_POLICY` must be `require` (the default) in production. Optionally set
+  `SENDING_SPF_INCLUDE` to the provider's SPF include so domain pages ask for it.
+- With SES, the worker's AWS identity needs `ses:GetEmailIdentity`, `ses:CreateEmailIdentity`
+  and `ses:DeleteEmailIdentity` (plus `ses:SendEmail`/`ses:SendRawEmail`). It registers each
+  verified sending domain as an identity using that domain's own DKIM key (ADR-0011).
 
 ### Amazon SES events (bounces and complaints)
 
-1. Verify the sending domain in SES (DKIM) and leave the account's sandbox before real sending.
+1. Customers verify their sending domains in Mailora (Deliverability); the worker registers
+   each with SES. Leave the account's sandbox before real sending.
 2. Create an SNS topic and a configuration set whose event destination publishes Bounce,
    Complaint, Delivery and Reject events to it; set `SES_CONFIGURATION_SET`.
 3. Set `SES_SNS_TOPIC_ARNS` on the API to that topic's ARN, then subscribe

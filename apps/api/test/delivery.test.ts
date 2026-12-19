@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { CampaignDetail, CampaignRecipientPage, UnsubscribeInfo } from '@mailora/shared';
+import type {
+  CampaignDetail,
+  CampaignRecipientPage,
+  DeliverabilityOverview,
+  UnsubscribeInfo,
+} from '@mailora/shared';
 import { handleCampaignDispatch } from '../src/jobs/campaigns.js';
 import {
   handleCampaignDelivery,
@@ -18,6 +23,7 @@ import {
 import { verifyUnsubscribeToken } from '../src/delivery/unsubscribe-token.js';
 import { emailHash } from '../src/modules/contacts/service.js';
 import { campaignFixtures, type Seeded } from './campaign-fixtures.js';
+import { testSecretBox } from './domain-fixtures.js';
 import { ORIGIN, createTestContext, resetDatabase, type TestContext } from './helpers.js';
 import { TEST_TOPIC, createSnsSigner, sesEvent } from './sns-signer.js';
 import { memberWithRole, tenant, type Tenant } from './tenant-helpers.js';
@@ -91,6 +97,8 @@ function deliveryDeps(
     appOrigin: ORIGIN,
     unsubscribeSecret: ctx.app.config.UNSUBSCRIBE_SECRET,
     settings: { concurrency: 1, ...settings },
+    domainPolicy: 'require',
+    secretBox: testSecretBox,
     enqueue: async (job, startAfter) => {
       enqueued.push({ job, startAfter });
     },
@@ -949,5 +957,132 @@ describe('the delivery log, permissions and tenancy', () => {
     // audit_logs keeps platform events (no organisation) and is append-only by grant.
     const unprotected = tables.rows.filter((r) => !(r.rls && r.forced) && r.table !== 'audit_logs');
     expect(unprotected).toEqual([]);
+  });
+});
+
+describe('sending domains (slice 14)', () => {
+  it('signs every message with the sender domain’s DKIM key', async () => {
+    const t = await tenant(ctx);
+    const s = await seeded(t);
+    const id = await queued(t, s, 2);
+    const deps = deliveryDeps();
+    await handleCampaignDelivery(deps, job(t, id));
+    const stored = await ctx.owner.query<{ dkim_selector: string }>(
+      `select dkim_selector from sending_domains where organisation_id = $1`,
+      [t.orgId],
+    );
+    for (const m of deps.provider.sent) {
+      expect(m.dkim).toMatchObject({
+        domainName: 'alice.example',
+        keySelector: stored.rows[0]!.dkim_selector,
+      });
+      expect(m.dkim?.privateKey).toContain('BEGIN PRIVATE KEY');
+    }
+  });
+
+  it('pauses instead of sending when the domain is no longer verified', async () => {
+    const t = await tenant(ctx);
+    const s = await seeded(t);
+    const id = await queued(t, s, 2);
+    await ctx.owner.query(
+      `update sending_domains set dkim_status = 'not_found' where organisation_id = $1`,
+      [t.orgId],
+    );
+    const deps = deliveryDeps();
+    expect(await handleCampaignDelivery(deps, job(t, id))).toMatchObject({ status: 'skipped' });
+    expect(deps.provider.attempts).toHaveLength(0);
+    const d = await detail(t, id);
+    expect(d.status).toBe('paused');
+    expect(d.delivery?.pauseReason).toMatch(
+      /alice\.example is no longer a verified sending domain/,
+    );
+    expect((await recipients(id)).every((r) => r.status === 'pending')).toBe(true);
+    // The dashboard says why: the domain, not the provider.
+    const o = (await t.api('GET', '/api/deliverability')).json<DeliverabilityOverview>();
+    expect(o.automaticPauses[0]).toMatchObject({ cause: 'sending_domain', stillPaused: true });
+    const codes = o.warnings.map((w) => w.code);
+    expect(codes).toContain('DOMAIN_VERIFICATION_LOST');
+    expect(codes).not.toContain('PROVIDER_RESTRICTION');
+
+    // Under the development policy it sends, unsigned.
+    await t.api('POST', `/api/campaigns/${id}/resume`);
+    const warn = { ...deliveryDeps(), domainPolicy: 'warn' as const };
+    expect(await handleCampaignDelivery(warn, job(t, id))).toMatchObject({ status: 'completed' });
+    expect(warn.provider.sent.every((m) => m.dkim === undefined)).toBe(true);
+  });
+
+  it('will not schedule a campaign from an unverified domain; a subdomain of a verified one is fine', async () => {
+    const t = await tenant(ctx);
+    const s = await seeded(t);
+    const id = await readyCampaign(t, s);
+    await t.api('PATCH', `/api/campaigns/${id}`, { fromEmail: 'news@other.example' });
+    const check = await t.api('GET', `/api/campaigns/${id}/check`);
+    expect(check.json().issues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ severity: 'error', code: 'SENDER_DOMAIN_UNVERIFIED' }),
+      ]),
+    );
+    const refused = await t.api('POST', `/api/campaigns/${id}/schedule`, {
+      sendAt: 'now',
+      confirmRecipients: 2,
+    });
+    expect(refused.statusCode).toBe(409);
+
+    await t.api('PATCH', `/api/campaigns/${id}`, { fromEmail: 'news@mail.alice.example' });
+    const ok = await t.api('GET', `/api/campaigns/${id}/check`);
+    expect(ok.json().ready).toBe(true);
+  });
+
+  it('summarises the last 30 days on the deliverability overview', async () => {
+    const t = await tenant(ctx);
+    const s = await seeded(t);
+    const id = await queued(t, s, 2);
+    await handleCampaignDelivery(deliveryDeps(), job(t, id));
+    await ctx.owner.query(
+      `update campaign_recipients r set bounced_at = now(), bounce_type = 'hard'
+       from contacts c where c.id = r.contact_id and c.email = 'ann@example.org'`,
+    );
+    await ctx.owner.query(
+      `update campaign_recipients r set complained_at = now()
+       from contacts c where c.id = r.contact_id and c.email = 'eve@example.net'`,
+    );
+    // Another organisation's figures stay out.
+    const other = await tenant(ctx, 'Bob');
+
+    const res = await t.api('GET', '/api/deliverability');
+    expect(res.statusCode).toBe(200);
+    const o = res.json<DeliverabilityOverview>();
+    expect(o.days).toHaveLength(30);
+    expect(o.days.at(-1)).toMatchObject({ sent: 2, hardBounces: 1, complaints: 1 });
+    expect(o.totals).toMatchObject({ sent: 2, hardBounces: 1, complaints: 1, failed: 0 });
+    // Too few sends for a meaningful rate.
+    expect(o.bounceRate).toBeNull();
+    expect(o.domains).toEqual([expect.objectContaining({ domain: 'alice.example', ready: true })]);
+    expect(o.sending.sentLast24Hours).toBe(2);
+    expect(o.warnings.map((w) => w.code)).not.toContain('NO_VERIFIED_DOMAIN');
+
+    const theirs = (await other.api('GET', '/api/deliverability')).json<DeliverabilityOverview>();
+    expect(theirs.totals.sent).toBe(0);
+    expect(theirs.warnings.map((w) => w.code)).toContain('NO_VERIFIED_DOMAIN');
+  });
+
+  it('warns about high bounce rates and automatic pauses', async () => {
+    const t = await tenant(ctx);
+    const s = await seeded(t);
+    await bulk(t, s.newsletter, 120);
+    const id = await queued(t, s, 122);
+    await handleCampaignDelivery(deliveryDeps(undefined, { batchSize: 200 }), job(t, id));
+    await ctx.owner.query(
+      `update campaign_recipients set bounced_at = now(), bounce_type = 'hard'
+       where id in (select id from campaign_recipients where campaign_id = $1 limit 10)`,
+      [id],
+    );
+    const o = (await t.api('GET', '/api/deliverability')).json<DeliverabilityOverview>();
+    expect(o.bounceRate).toBeCloseTo(10 / 122);
+    expect(o.warnings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: 'HIGH_BOUNCE_RATE', severity: 'error' }),
+      ]),
+    );
   });
 });
