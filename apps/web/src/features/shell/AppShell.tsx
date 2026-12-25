@@ -91,6 +91,22 @@ const NAV: NavItem[] = [
     ),
   },
   {
+    to: '/app/automations',
+    label: 'Automations',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <rect x="3" y="2.5" width="6" height="4" rx="1" stroke="currentColor" strokeWidth="1.6" />
+        <rect x="11" y="13.5" width="6" height="4" rx="1" stroke="currentColor" strokeWidth="1.6" />
+        <path
+          d="M6 6.5v3.5a2 2 0 0 0 2 2h4a2 2 0 0 1 2 2"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    ),
+  },
+  {
     to: '/app/analytics',
     label: 'Reports',
     icon: (
@@ -315,7 +331,7 @@ export function AppShell() {
         Skip to content
       </a>
 
-      <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-ink-200 bg-white lg:block">
+      <aside className="fixed inset-y-0 left-0 hidden w-64 overflow-y-auto border-r border-ink-200 bg-white lg:block">
         <Sidebar />
       </aside>
 
@@ -357,7 +373,7 @@ export function AppShell() {
             id="mobile-nav"
             ref={drawerRef}
             tabIndex={-1}
-            className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-white shadow-lg focus:outline-none"
+            className="absolute inset-y-0 left-0 w-72 max-w-[85vw] overflow-y-auto bg-white shadow-lg focus:outline-none"
           >
             <Button
               variant="ghost"

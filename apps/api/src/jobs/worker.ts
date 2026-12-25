@@ -12,6 +12,8 @@ import {
 import { handlePlatformEmail } from './platform-email.js';
 import { handleDomainCheck, handleDomainRemove } from './domains.js';
 import { handleAnalyticsRollup } from './analytics.js';
+import { handleAutomationSweep, handleAutomationTick, type AutomationDeps } from './automations.js';
+import type { WebhookRequest, WebhookResult } from '../modules/automations/webhook.js';
 import type { TxtResolver } from '../delivery/dns-check.js';
 import type { ProviderDomains } from '../delivery/provider-domains.js';
 import type { SecretBox } from '../lib/secret-box.js';
@@ -20,6 +22,9 @@ import { transactionExecutor } from './tx-executor.js';
 import {
   QUEUES,
   ANALYTICS_ROLLUP_CRON,
+  AUTOMATION_SWEEP_CRON,
+  AUTOMATION_TICK_CRON,
+  AUTOMATION_TICK_KEY,
   SESSION_CLEANUP_CRON,
   createQueueClient,
   ensureQueues,
@@ -63,6 +68,12 @@ export interface WorkerOptions {
     resolver: TxtResolver;
     providerDomains: ProviderDomains;
     spfInclude?: string;
+  };
+  /** Automations (ADR-0013). Tests that drive them directly leave it out. */
+  automations?: {
+    concurrency: number;
+    pollSeconds: number;
+    sendWebhook: (request: WebhookRequest) => Promise<WebhookResult>;
   };
   /** Campaign delivery (ADR-0010). Tests that do not deliver leave it out. */
   delivery?: {
@@ -323,6 +334,10 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     },
   );
 
+  const automationTimer = options.automations
+    ? await startAutomations(boss, options, options.automations, schedule)
+    : null;
+
   if (schedule) {
     await boss.schedule(QUEUES.analyticsRollup.name, ANALYTICS_ROLLUP_CRON);
     await boss.schedule(QUEUES.sessionCleanup.name, SESSION_CLEANUP_CRON);
@@ -334,7 +349,85 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     boss,
     stop: async (timeoutSeconds) => {
       stopping.abort();
+      if (automationTimer) clearInterval(automationTimer);
       await boss.stop({ graceful: true, timeout: timeoutSeconds * 1000, close: true });
     },
   };
+}
+
+/** Automation queues (ADR-0013): ticks run due steps, the sweep finds date and activity triggers. */
+async function startAutomations(
+  boss: PgBoss,
+  options: WorkerOptions,
+  settings: NonNullable<WorkerOptions['automations']>,
+  schedule: boolean,
+): Promise<NodeJS.Timeout> {
+  const { logger } = options;
+  const deps: AutomationDeps = {
+    db: options.db,
+    secretBox: options.domains.secretBox,
+    concurrency: settings.concurrency,
+    sendWebhook: settings.sendWebhook,
+    enqueueDelivery: async (tx, job) => {
+      await boss.send(QUEUES.campaignDelivery.name, job, {
+        singletonKey: job.campaignId,
+        db: transactionExecutor(tx),
+      });
+    },
+    // Ids and error kinds only: never addresses or webhook replies.
+    onError: (err, context) =>
+      logger.error(
+        { runId: context.runId, error: err instanceof Error ? err.name : 'unknown', err },
+        'automation step failed',
+      ),
+  };
+  await boss.work(
+    QUEUES.automationTick.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      const outcome = await handleAutomationTick(deps);
+      if (outcome.runs > 0 || outcome.errors > 0) {
+        logger.info({ jobId: job.id, ...outcome }, 'automation steps processed');
+      }
+      return outcome;
+    },
+  );
+  await boss.work(
+    QUEUES.automationSweep.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      const outcome = await handleAutomationSweep(options.db, (err, context) =>
+        logger.error(
+          {
+            automationId: context.automationId,
+            error: err instanceof Error ? err.name : 'unknown',
+            err,
+          },
+          'automation sweep failed',
+        ),
+      );
+      if (outcome.started > 0 || outcome.errors > 0)
+        logger.info({ jobId: job.id, ...outcome }, 'automation triggers swept');
+      return outcome;
+    },
+  );
+  if (schedule) {
+    await boss.schedule(
+      QUEUES.automationTick.name,
+      AUTOMATION_TICK_CRON,
+      {},
+      {
+        singletonKey: AUTOMATION_TICK_KEY,
+      },
+    );
+    await boss.schedule(QUEUES.automationSweep.name, AUTOMATION_SWEEP_CRON);
+  }
+  // Nudge more often than cron allows; the queue keeps one waiting tick.
+  const nudge = () =>
+    boss
+      .send(QUEUES.automationTick.name, {}, { singletonKey: AUTOMATION_TICK_KEY })
+      .catch((err: unknown) => logger.warn({ err }, 'automation tick not queued'));
+  return setInterval(nudge, settings.pollSeconds * 1000);
 }

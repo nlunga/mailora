@@ -88,6 +88,37 @@ async function lockContact(tx: Transaction, organisationId: string, id: string) 
   return row;
 }
 
+/** The fields a change touched, as automation triggers name them (ADR-0013). */
+export function triggerFields(
+  current: {
+    firstName: string | null;
+    lastName: string | null;
+    attributes: Record<string, unknown>;
+  },
+  changes: {
+    firstName?: string | null;
+    lastName?: string | null;
+    attributes?: Record<string, unknown>;
+  },
+): string[] {
+  const fields: string[] = [];
+  if (changes.firstName !== undefined && changes.firstName !== current.firstName) {
+    fields.push('first_name');
+  }
+  if (changes.lastName !== undefined && changes.lastName !== current.lastName) {
+    fields.push('last_name');
+  }
+  if (changes.attributes) {
+    const ids = new Set([...Object.keys(current.attributes), ...Object.keys(changes.attributes)]);
+    for (const id of ids) {
+      if (JSON.stringify(current.attributes[id]) !== JSON.stringify(changes.attributes[id])) {
+        fields.push(id);
+      }
+    }
+  }
+  return fields;
+}
+
 /**
  * Set a contact's status in an audience, enforcing the consent rules, and
  * record the change. Returns false when nothing changed.
@@ -495,7 +526,13 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
         .catch(duplicateContact);
       // History records which fields changed, not their values.
       await recordContactEvents(tx, eventContext(organisationId, auth.user.id, meta.ipAddress), [
-        { contactId: id, kind: 'updated', source: 'manual', metadata: { fields: changed } },
+        {
+          contactId: id,
+          kind: 'updated',
+          source: 'manual',
+          metadata: { fields: changed },
+          trigger: { fields: triggerFields(current, changes) },
+        },
         ...(nowListed
           ? [
               {
@@ -647,6 +684,7 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
           kind: 'tags_changed',
           source: 'manual',
           metadata: { added: added.map((t) => names.get(t)), removed: removed.map((r) => r.name) },
+          trigger: { tagIdsAdded: added },
         },
       ]);
     });
@@ -771,6 +809,9 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
                   kind: 'tags_changed',
                   source: 'manual',
                   metadata: { [key]: [tagName] },
+                  ...(input.action === 'add_tag'
+                    ? { trigger: { tagIdsAdded: [input.tagId] } }
+                    : {}),
                 })),
               );
               break;

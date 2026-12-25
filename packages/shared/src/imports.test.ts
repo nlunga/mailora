@@ -54,6 +54,8 @@ describe('parseFieldValue', () => {
     expect(parseFieldValue('date', '2024-02-29')).toEqual({ ok: true, value: '2024-02-29' });
     expect(parseFieldValue('date', '2023-02-29').ok).toBe(false);
     expect(parseFieldValue('date', '03/04/2025').ok).toBe(false);
+    expect(parseFieldValue('date', '0000-05-01').ok).toBe(false);
+    expect(parseFieldValue('date', '0001-05-01').ok).toBe(true);
   });
   it('limits text', () => {
     expect(parseFieldValue('text', 'x'.repeat(500)).ok).toBe(true);

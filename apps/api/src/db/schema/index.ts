@@ -19,6 +19,11 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import type {
+  AutomationGraph,
+  AutomationReentry,
+  AutomationRunStatus,
+  AutomationStatus,
+  AutomationTrigger,
   BrandKit,
   CampaignLinkStat,
   CampaignTimelinePoint,
@@ -777,6 +782,16 @@ export const campaigns = pgTable(
     /** Engagement tracking (ADR-0012): an open pixel, and links through Mailora. */
     trackOpens: boolean('track_opens').notNull().default(true),
     trackClicks: boolean('track_clicks').notNull().default(true),
+    /**
+     * Automations (ADR-0013): a "Send email" step's email is a campaign of kind
+     * `automation`, hidden from campaign lists, that stays `sending` while the
+     * automation can reach it. The foreign key to `automations` is written by
+     * hand in migration 0019 (it clears only this column).
+     */
+    kind: text('kind').$type<'regular' | 'automation'>().notNull().default('regular'),
+    automationId: uuid('automation_id'),
+    /** Set when a published change stopped using this email: it completes once its queue empties. */
+    automationRetiredAt: timestamp('automation_retired_at', { withTimezone: true }),
     createdByUserId: uuid('created_by_user_id').references(() => users.id, {
       onDelete: 'set null',
     }),
@@ -798,6 +813,10 @@ export const campaigns = pgTable(
       // a campaign's email on its own is still refused (AUD-139).
     }).onDelete('no action'),
     check('campaigns_name_length', sql`char_length(${t.name}) between 1 and 120`),
+    check('campaigns_kind', sql`${t.kind} in ('regular', 'automation')`),
+    index('campaigns_org_automation_idx')
+      .on(t.organisationId, t.automationId)
+      .where(sql`${t.automationId} is not null`),
     check(
       'campaigns_exclusions',
       sql`cardinality(${t.excludeAudienceIds}) <= 5 and cardinality(${t.excludeSegmentIds}) <= 5`,
@@ -828,6 +847,10 @@ export const campaignRecipients = pgTable(
     organisationId: uuid('organisation_id').notNull(),
     campaignId: uuid('campaign_id').notNull(),
     contactId: uuid('contact_id'),
+    /** The automation run that queued this email (ADR-0013); null for campaigns. No foreign key: runs may be deleted, the send record stays. */
+    runId: bigint('run_id', { mode: 'number' }),
+    /** The automation step that queued it: survives revising the step's email (AUD-207). */
+    nodeId: text('node_id'),
     status: text('status').$type<RecipientStatus>().notNull().default('pending'),
     failure: text('failure').$type<RecipientFailure>(),
     attempts: smallint('attempts').notNull().default(0),
@@ -855,7 +878,14 @@ export const campaignRecipients = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex('campaign_recipients_campaign_contact_key').on(t.campaignId, t.contactId),
+    // One row per contact for a campaign; an automation's email has one row per
+    // run instead, so a contact entering again receives it again (ADR-0013).
+    uniqueIndex('campaign_recipients_campaign_contact_key')
+      .on(t.campaignId, t.contactId)
+      .where(sql`${t.runId} is null`),
+    uniqueIndex('campaign_recipients_campaign_run_key')
+      .on(t.campaignId, t.runId)
+      .where(sql`${t.runId} is not null`),
     // Claiming the next batch, the log by status and the progress counts.
     index('campaign_recipients_campaign_status_idx').on(t.campaignId, t.status, t.id),
     index('campaign_recipients_contact_idx').on(t.organisationId, t.contactId),
@@ -1183,6 +1213,196 @@ export const analyticsDirty = pgTable(
       name: 'analytics_dirty_campaign_fk',
       columns: [t.organisationId, t.campaignId],
       foreignColumns: [campaigns.organisationId, campaigns.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * Automations (migration 0019, ADR-0013). `graph` is the workflow being
+ * edited; `published_graph` and `published_trigger` are what contacts
+ * follow, copied from the edited version when it is published.
+ */
+export const automations = pgTable(
+  'automations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    status: text('status').$type<AutomationStatus>().notNull().default('draft'),
+    /** Who can enter, and whose subscription every email needs. Cleared (by hand-written FK) if the audience is deleted. */
+    audienceId: uuid('audience_id'),
+    trigger: jsonb('trigger').$type<AutomationTrigger>().notNull(),
+    graph: jsonb('graph').$type<AutomationGraph>().notNull(),
+    publishedTrigger: jsonb('published_trigger').$type<AutomationTrigger>(),
+    publishedGraph: jsonb('published_graph').$type<AutomationGraph>(),
+    reentry: text('reentry').$type<AutomationReentry>().notNull().default('once'),
+    revision: integer('revision').notNull().default(0),
+    activatedAt: timestamp('activated_at', { withTimezone: true }),
+    /** Date triggers run once a day: the last day done. */
+    dateSweptOn: date('date_swept_on', { mode: 'string' }),
+    /** Campaign activity triggers: engagement up to this time has been looked at. */
+    activityWatermark: timestamp('activity_watermark', { withTimezone: true }),
+    /** HMAC key for webhook signatures, sealed with DATA_ENCRYPTION_KEY. */
+    webhookSecretEnc: text('webhook_secret_enc'),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    updatedByUserId: uuid('updated_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('automations_org_id_key').on(t.organisationId, t.id),
+    index('automations_org_updated_idx').on(t.organisationId, t.updatedAt.desc()),
+    index('automations_active_idx')
+      .on(t.organisationId)
+      .where(sql`${t.status} = 'active'`),
+    check('automations_name_length', sql`char_length(${t.name}) between 1 and 120`),
+    check('automations_status', sql`${t.status} in ('draft', 'active', 'paused')`),
+    check('automations_reentry', sql`${t.reentry} in ('once', 'repeat')`),
+    check(
+      'automations_published',
+      sql`${t.status} = 'draft' or (${t.publishedGraph} is not null and ${t.publishedTrigger} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * One contact's journey through an automation. The table is also the work
+ * queue: due runs (`wake_at` passed, status active or waiting) are claimed
+ * with SKIP LOCKED, so execution state never lives only in memory.
+ */
+export const automationRuns = pgTable(
+  'automation_runs',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    organisationId: uuid('organisation_id').notNull(),
+    automationId: uuid('automation_id').notNull(),
+    contactId: uuid('contact_id').notNull(),
+    status: text('status').$type<AutomationRunStatus>().notNull().default('active'),
+    /** The step to run next (or being waited on); null once finished. */
+    nodeId: text('node_id'),
+    wakeAt: timestamp('wake_at', { withTimezone: true }),
+    /** Failed attempts at the current step (webhooks retry with back-off). */
+    attempts: smallint('attempts').notNull().default(0),
+    /** A code for why the run left early or failed (shown in words). */
+    reason: text('reason'),
+    enteredAt: timestamp('entered_at', { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('automation_runs_org_id_key').on(t.organisationId, t.id),
+    // At most one run in progress per contact and automation.
+    uniqueIndex('automation_runs_live_key')
+      .on(t.automationId, t.contactId)
+      .where(sql`${t.status} in ('active', 'waiting')`),
+    // Due runs, read per active automation so paused ones cost nothing (AUD-208).
+    index('automation_runs_due_idx')
+      .on(t.automationId, t.wakeAt, t.id)
+      .where(sql`${t.status} in ('active', 'waiting')`),
+    index('automation_runs_automation_idx').on(t.automationId, t.id.desc()),
+    // Re-entry checks: has this contact been through the automation (recently)?
+    index('automation_runs_automation_contact_idx').on(t.automationId, t.contactId, t.enteredAt),
+    index('automation_runs_contact_idx').on(t.organisationId, t.contactId),
+    check(
+      'automation_runs_status',
+      sql`${t.status} in ('active', 'waiting', 'completed', 'exited', 'failed', 'cancelled')`,
+    ),
+    check(
+      'automation_runs_live',
+      sql`(${t.status} in ('active', 'waiting')) = (${t.finishedAt} is null)`,
+    ),
+    check('automation_runs_reason_length', sql`char_length(coalesce(${t.reason}, '')) <= 300`),
+    foreignKey({
+      name: 'automation_runs_automation_fk',
+      columns: [t.organisationId, t.automationId],
+      foreignColumns: [automations.organisationId, automations.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'automation_runs_contact_fk',
+      columns: [t.organisationId, t.contactId],
+      foreignColumns: [contacts.organisationId, contacts.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/** Execution history: what each step did for a run. */
+export const automationRunSteps = pgTable(
+  'automation_run_steps',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    organisationId: uuid('organisation_id').notNull(),
+    automationId: uuid('automation_id').notNull(),
+    runId: bigint('run_id', { mode: 'number' }).notNull(),
+    nodeId: text('node_id').notNull(),
+    nodeType: text('node_type').notNull(),
+    outcome: text('outcome')
+      .$type<'done' | 'skipped' | 'failed' | 'retrying' | 'waiting'>()
+      .notNull(),
+    detail: text('detail'),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('automation_run_steps_run_idx').on(t.runId, t.id),
+    index('automation_run_steps_node_idx').on(t.automationId, t.nodeId),
+    check(
+      'automation_run_steps_outcome',
+      sql`${t.outcome} in ('done', 'skipped', 'failed', 'retrying', 'waiting')`,
+    ),
+    check('automation_run_steps_detail_length', sql`char_length(coalesce(${t.detail}, '')) <= 300`),
+    foreignKey({
+      name: 'automation_run_steps_run_fk',
+      columns: [t.organisationId, t.runId],
+      foreignColumns: [automationRuns.organisationId, automationRuns.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * Run counts per automation and status, kept exact by statement-level triggers
+ * on `automation_runs` (migration 0021), so the list never scans runs (AUD-213).
+ * Read-only to the app: only the triggers write.
+ */
+export const automationRunCounts = pgTable(
+  'automation_run_counts',
+  {
+    organisationId: uuid('organisation_id').notNull(),
+    automationId: uuid('automation_id').notNull(),
+    status: text('status').notNull(),
+    n: bigint('n', { mode: 'number' }).notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ name: 'automation_run_counts_pkey', columns: [t.automationId, t.status] }),
+    foreignKey({
+      name: 'automation_run_counts_automation_fk',
+      columns: [t.organisationId, t.automationId],
+      foreignColumns: [automations.organisationId, automations.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * Per step: contacts on it now (live runs) and times it was done (history),
+ * kept by triggers on `automation_runs` and `automation_run_steps` (AUD-213).
+ */
+export const automationNodeCounts = pgTable(
+  'automation_node_counts',
+  {
+    organisationId: uuid('organisation_id').notNull(),
+    automationId: uuid('automation_id').notNull(),
+    nodeId: text('node_id').notNull(),
+    current: bigint('current', { mode: 'number' }).notNull().default(0),
+    done: bigint('done', { mode: 'number' }).notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ name: 'automation_node_counts_pkey', columns: [t.automationId, t.nodeId] }),
+    foreignKey({
+      name: 'automation_node_counts_automation_fk',
+      columns: [t.organisationId, t.automationId],
+      foreignColumns: [automations.organisationId, automations.id],
     }).onDelete('cascade'),
   ],
 );

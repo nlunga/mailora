@@ -247,6 +247,38 @@ Visual regression baselines once the design stabilises; load tests for imports a
 
   The mail sink now also keeps each message's HTML.
 
+## Automations (slice 16)
+
+- Shared `automations.test.ts` (13): trigger and step schemas, update rules, graph problems (missing start or step, loops, shared and duplicate steps, depth, unreachable steps, a check on an email that comes after it), the too-soon warning, references, slots.
+- `src/modules/automations/webhook.test.ts` (71):
+  - refused addresses for every blocked IPv4 and IPv6 range, including IPv4 inside mapped, compatible, SIIT and NAT64 addresses in every spelling (AUD-211); allowed public ones; IPv6 group parsing;
+  - URL rules (https, port 443, no credentials, local names);
+  - a name with any private answer is refused without connecting; DNS failures are retried;
+  - DNS within the deadline (AUD-212), against a local UDP name server: c-ares resolution, a silent server given up on at the deadline with the lookup cancelled, and any lookup bounded by the deadline;
+  - through a fake `https.request`: the connection's `lookup` returns only the checked address (a rebinding resolver is asked once), the TLS name is the host, the signature and idempotency key are sent; 3xx is not followed; which statuses are retried; a large reply stops being read;
+  - the signature format.
+- `test/automations.test.ts` (29), through HTTP routes, `recordContactEvents`, the worker's tick and sweep, and the real delivery job:
+  - create, list, save with revisions, validation, permissions, isolation between organisations;
+  - automation emails hidden from campaign lists and routes; publish refused with problems, then emails frozen;
+  - enrolment: subscribers of the audience only, never before publishing, imports only when asked; tag and field triggers; re-entry once and repeat (24 hours); unsubscribed, pending and bounced contacts never enter; nobody enters while paused;
+  - running: send, wait, branch on opens, step history; webhook signing, back-off and failure after the last attempt, then "Try again"; a refused webhook fails at once; contacts leave when they unsubscribe or bounce; paused automations keep still and resume;
+  - actions: subscribe with attested consent, never re-subscribing someone who unsubscribed or is still to confirm; field updates; history source `automation`;
+  - exit when a newer version removed the step; revising a live email as a copy (and not again once replaced, AUD-210); deleting;
+  - the yearly date sweep (once a day; "once" re-entry means once a year) and the campaign-activity sweep (only activity after publishing);
+  - review fixes: the sweep carries on past a failing automation and a stored year-0000 date (AUD-205); "opened" checks still find the send after the email is revised and republished (AUD-207); each batch of due runs is shared between organisations (AUD-208); the campaign-activity watermark never moves back, resets on resume and re-reads ties at a full batch (AUD-209, 3 tests); the sweep pages through every automation and skips those already swept today (AUD-214); "Try again" racing a new entry is a 409, and a webhook step removed during its call exits the contact (AUD-215).
+- After every test in `test/automations.test.ts`, the trigger-kept counts are compared with a full recount of runs and history (AUD-213).
+- Shared `permissions.test.ts`: every role that can edit automations can also send campaigns, and every role that can read them can read contacts. The routes check both, so a role that breaks this pairing needs route tests.
+- Mutation checks, 21 of 24 caught before the independent review (`mutate16.py` in the slice's scratch work), and 4 of 4 for its fixes (AUD-205 to 208: rethrowing in the sweep, the old re-entry clause, matching on the step's current campaign, the old due-runs function). The 3 that survive are guards no test can reach today:
+  - the enrolment INSERT's "automation is active" join (the trigger lookup in the same transaction already filters active automations; the join only matters if a pause commits between them);
+  - the `campaigns:send` check on publish and the `contacts:read` check on run history (no role has `automations:write` without `campaigns:send`, or `automations:read` without `contacts:read`; the permissions test above guards that).
+- The webhook connection pinning was also checked outside the tests by intercepting the socket: one DNS lookup, the socket connects to the checked address while a second lookup would have answered 127.0.0.1, and the TLS name stays the host.
+- `MAILORA_VOLUME=100000 npx vitest run test/automation-volume.test.ts` measures enrolment, the worker, delivery of an automation email, the builder's counts, history and the date sweep (PERFORMANCE_STRATEGY).
+- Web:
+  - `graph.test.ts` (5): inserting (a condition takes the displaced step on Yes), removing (with branches), moving (never into its own place; a condition with its branches, never into them), emails before a step.
+  - `AutomationsPage.test.tsx` (3): the list with triggers and counts; creating with an audience and trigger; creation hidden from roles without `automations:write`.
+  - `AutomationPage.test.tsx` (7): trigger and steps with "here now · done"; adding a step from the + menu, saving with the revision, publishing; adding "Send email" creates its email and saves; moving with the keyboard alternative and by dragging; problems shown and publishing blocked; history with "Try again"; no editing for read-only roles.
+- `e2e/tests/automations.spec.ts` (desktop and mobile): creates an automation in the UI, adds a "Send email" step and a tag step, saves and publishes. A new subscriber then receives the email from the worker (through the local sink) with one-click unsubscribe headers. History shows the completed run and its steps, and campaign lists don't show the email.
+
 ## Email in tests (slice 5)
 
 - **API integration tests:**

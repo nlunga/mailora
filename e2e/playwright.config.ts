@@ -82,6 +82,7 @@ export default defineConfig({
         DELIVERY_SMTP_HOST: '127.0.0.1',
         DELIVERY_SMTP_PORT: String(SINK_SMTP_PORT),
         WORKER_POLL_INTERVAL_SECONDS: '1',
+        AUTOMATION_POLL_SECONDS: '2',
         SENDING_DOMAIN_POLICY: 'warn',
       },
     },

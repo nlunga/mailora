@@ -131,6 +131,21 @@ function summary(row: SummaryRow): CampaignSummary {
   };
 }
 
+/**
+ * A campaign of this organisation. Automation emails (ADR-0013) are campaigns
+ * of kind `automation`, managed from their automation: not found here.
+ */
+const regularCampaign = (organisationId: string, id: string) =>
+  and(
+    eq(campaigns.organisationId, organisationId),
+    eq(campaigns.id, id),
+    eq(campaigns.kind, 'regular'),
+  );
+
+/** Either kind: test sends work for automation emails too (ADR-0013). */
+const anyCampaign = (organisationId: string, id: string) =>
+  and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id));
+
 const audienceJoin = (organisationId: string) =>
   and(eq(audiences.organisationId, organisationId), eq(audiences.id, campaigns.audienceId));
 
@@ -139,7 +154,7 @@ const audienceJoin = (organisationId: string) =>
  * campaign is not in this organisation.
  */
 async function lockCampaign(tx: Transaction, organisationId: string, id: string) {
-  const where = and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id));
+  const where = regularCampaign(organisationId, id);
   const [ref] = await tx.select({ designId: campaigns.designId }).from(campaigns).where(where);
   if (!ref) throw notFound('Campaign not found.');
   const [design] = await tx
@@ -226,7 +241,7 @@ async function requireCampaignRoom(tx: Transaction, organisationId: string) {
   const [existing] = await tx
     .select({ n: count() })
     .from(campaigns)
-    .where(eq(campaigns.organisationId, organisationId));
+    .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.kind, 'regular')));
   if ((existing?.n ?? 0) >= CAMPAIGN_LIMITS.campaigns) {
     throw new AppError(
       409,
@@ -237,7 +252,7 @@ async function requireCampaignRoom(tx: Transaction, organisationId: string) {
 }
 
 /** Create the campaign's own email and the campaign. */
-async function insertCampaign(
+export async function insertCampaign(
   tx: Transaction,
   organisationId: string,
   userId: string,
@@ -365,6 +380,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           .where(
             and(
               eq(campaigns.organisationId, organisationId),
+              eq(campaigns.kind, 'regular'),
               archived ? isNotNull(campaigns.archivedAt) : isNull(campaigns.archivedAt),
             ),
           )
@@ -419,7 +435,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
             and(eq(segments.organisationId, organisationId), eq(segments.id, campaigns.segmentId)),
           )
           .leftJoin(users, eq(users.id, campaigns.updatedByUserId))
-          .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
+          .where(regularCampaign(organisationId, id));
         if (!row) throw notFound('Campaign not found.');
         // Once recipients are frozen there is progress to show.
         const delivery = row.queuedAt
@@ -530,7 +546,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       await tx
         .update(campaigns)
         .set({ ...settings, updatedByUserId: auth.user.id, updatedAt: new Date() })
-        .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
+        .where(regularCampaign(organisationId, id));
 
       // The email keeps the campaign's name and holds its preview text. Changing
       // either is a new revision, so an open builder reloads rather than overwrites.
@@ -583,9 +599,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       if (campaign.startedAt) {
         throw wrongStatus('This campaign was sent to some people. Archive it instead.');
       }
-      await tx
-        .delete(campaigns)
-        .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
+      await tx.delete(campaigns).where(regularCampaign(organisationId, id));
       await tx
         .delete(emailDesigns)
         .where(
@@ -625,7 +639,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
               eq(emailDesigns.id, campaigns.designId),
             ),
           )
-          .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
+          .where(regularCampaign(organisationId, id));
         if (!source) throw notFound('Campaign not found.');
         await requireCampaignRoom(tx, organisationId);
         const c = source.campaign;
@@ -680,7 +694,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           await tx
             .update(campaigns)
             .set({ archivedAt: archive ? new Date() : null, updatedAt: new Date() })
-            .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
+            .where(regularCampaign(organisationId, id));
           await recordAudit(tx, {
             organisationId,
             actorUserId: auth.user.id,
@@ -713,7 +727,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
               eq(emailDesigns.id, campaigns.designId),
             ),
           )
-          .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
+          .where(regularCampaign(organisationId, id));
         if (!row) throw notFound('Campaign not found.');
         return checkCampaign(tx, organisationId, row.campaign, row.document, {
           domainPolicy: app.config.SENDING_DOMAIN_POLICY,
@@ -746,7 +760,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
               eq(emailDesigns.id, campaigns.designId),
             ),
           )
-          .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
+          .where(anyCampaign(organisationId, id));
         if (!row) throw notFound('Campaign not found.');
         const members = await tx
           .select({ userId: memberships.userId })
@@ -795,7 +809,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
         const [still] = await tx
           .select({ id: campaigns.id })
           .from(campaigns)
-          .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)))
+          .where(anyCampaign(organisationId, id))
           .for('share');
         if (!still) throw notFound('Campaign not found.');
         // The hourly limit again, under a lock, now that the send is certain.
@@ -892,7 +906,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           updatedByUserId: auth.user.id,
           updatedAt: new Date(),
         })
-        .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
+        .where(regularCampaign(organisationId, id));
       const job: CampaignDispatchJob = {
         organisationId,
         campaignId: id,
@@ -935,7 +949,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           updatedByUserId: auth.user.id,
           updatedAt: new Date(),
         })
-        .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
+        .where(regularCampaign(organisationId, id));
       await recordAudit(tx, {
         organisationId,
         actorUserId: auth.user.id,
@@ -965,7 +979,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           updatedByUserId: auth.user.id,
           updatedAt: new Date(),
         })
-        .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
+        .where(regularCampaign(organisationId, id));
       // The rendered copy is only needed while sending.
       await tx
         .delete(campaignContents)
@@ -1010,7 +1024,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           updatedByUserId: auth.user.id,
           updatedAt: new Date(),
         })
-        .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
+        .where(regularCampaign(organisationId, id));
       await recordAudit(tx, {
         organisationId,
         actorUserId: auth.user.id,
@@ -1042,7 +1056,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           updatedByUserId: auth.user.id,
           updatedAt: new Date(),
         })
-        .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
+        .where(regularCampaign(organisationId, id));
       const job: CampaignDeliveryJob = { organisationId, campaignId: id };
       await app.jobs.send(QUEUES.campaignDelivery.name, job, {
         singletonKey: id,
@@ -1083,7 +1097,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
         const [campaign] = await tx
           .select({ id: campaigns.id })
           .from(campaigns)
-          .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, id)));
+          .where(regularCampaign(organisationId, id));
         if (!campaign) throw notFound('Campaign not found.');
         const r = campaignRecipients;
         const filter = (() => {

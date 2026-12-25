@@ -498,3 +498,49 @@ The self-review found AUD-059 and AUD-060 (both fixed) and three layout problems
 - Measure the rollup and tracking endpoints on the target host.
 
 **Final status: Approved with follow-ups.**
+
+## 2026-12-25: Slice 16: automations
+
+- **Scope:**
+  - Shared: `automations.ts` (trigger and step schemas, graph rules and problems, limits, labels), API types, contact and permission additions.
+  - API: migration `0019_automations` (three tables with forced RLS, two `SECURITY DEFINER` functions, two replaced, campaign `kind` and `automation_id`, `campaign_recipients.run_id`); `modules/automations` (routes, service, enrolment, webhooks); the `automations.tick` and `automations.sweep` jobs; automation emails in the delivery job; `kind = 'regular'` filters in campaign and analytics routes; enrolment from `recordContactEvents`.
+  - Web: automations list, the automation page (flow canvas with drag and drop and a keyboard alternative, step panel, trigger fields, run history), the nav item, builder access for automation emails.
+  - Tests: shared `automations.test.ts`, `webhook.test.ts`, `test/automations.test.ts`, the opt-in `automation-volume.test.ts`, web `graph`, `AutomationsPage` and `AutomationPage` tests, `e2e/tests/automations.spec.ts`.
+  - Docs: ADR-0013; database, security, architecture, deployment, performance, testing, roadmap and status updates.
+- **Intended behaviour:** brief §13 (visual workflow builder, triggers, steps, live progress, history, retries, failure handling, duplicate protection), within the consent rules ("never send marketing campaigns to unsubscribed or suppressed contacts") and §2.5 (low resource use). Form and e-commerce triggers wait for slices 17 and 18.
+- **Reviewer type:** (1) author self-review with mutation checks, a socket-level check of webhook connection pinning, E2E and a 100,000-contact measurement; (2) **independent review** on 2026-12-25 by a separate read-only review agent (it ran the automation and webhook tests and probed the address classifier and PostgreSQL date handling). Its findings were fixed the same day and verified by tests and mutation checks, not re-reviewed.
+
+### Checks executed (final state)
+
+| Command                           | Result                                                                                                                                                                                              |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                   | Pass: email 33, shared 94, api 502 (+2 opt-in skipped), web 179 (808 tests); build ok; entry chunk 116.95 KB gzip (budget 130)                                                                      |
+| `npm run e2e` (desktop + Pixel 7) | Pass: 33 passed, 5 skipped by design (two desktop sign-out tests first failed: AUD-204)                                                                                                             |
+| Volume (`MAILORA_VOLUME=100000`)  | Enrolment 71 µs a contact; worker 1,101 steps a second; builder 17 ms, list 3 ms (33 and 7 ms before AUD-213); date sweep 73 ms over 100,002 contacts (development Mac)                             |
+| `npm audit --omit=dev`            | 0 high or critical, 31 moderate (AUD-091), after `overrides` for 42 newly published high advisories in MJML's dependencies (AUD-216); built-in templates render identically                         |
+| Mutation checks                   | 21 of 24 caught before the review (3 unreachable guards); for the review fixes: AUD-205 to 215 and 213, 19 rules, all caught except two redundant checks found and merged or kept as a second layer |
+| Migrations                        | 0019, 0020 and 0021 applied to the development, test and E2E databases; 0020 was edited by hand on the development and test databases that had applied it earlier (not yet committed)               |
+
+### Findings
+
+- **Self-review:**
+  - P2, fixed before the first commit: runs of paused automations stayed due and filled every batch, so they could stop all organisations' automations (AUD-197).
+  - P3, found by tests: every builder insert point had the same accessible name (AUD-198).
+  - P4: loading labels read "deleted tag" (AUD-199); no "ready to publish" message with only warnings left (AUD-200, found by E2E); webhook transport rules and five enrolment and consent guards had no failing test (AUD-201, found by mutation checks).
+  - Open, both for slice 21: no retention on automation step history (AUD-202); no per-host rate limit on webhooks (AUD-203).
+
+- **Independent review:** one P1 and three P2s, all fixed.
+  - P1: a contact date of year 0000 made the date sweep throw, stopping date and campaign-activity triggers for every organisation (AUD-205).
+  - P2: yearly date triggers with the default "once" fired only in their first year (AUD-206); "opened/clicked" checks failed after an email was revised (AUD-207); one organisation's backlog could delay every other organisation's automations (AUD-208).
+  - P3, all fixed: the campaign-activity watermark (AUD-209), unbounded revise drafts (AUD-210), IPv6 forms of internal addresses passing the webhook check (AUD-211), DNS outside the webhook deadline (AUD-212), count queries scanning all history (AUD-213, counters kept by triggers), the sweep's 10,000-automation cap (AUD-214).
+  - P4, fixed: run updates relying on RLS alone, "Try again" racing a new entry, a removed webhook step completing the run (AUD-215). ADR-0013 corrected where it disagreed with the code.
+  - Traced and held: webhook pinning and signing, enrolment and consent guards, RLS on the new tables and the `SECURITY DEFINER` functions, automation emails kept out of campaign lists and totals, permissions.
+- **Found while verifying:** the new nav item hid "Sign out" on short desktop screens (AUD-204, found by E2E, fixed); 42 new high npm advisories in MJML's dependencies (AUD-216), fixed with npm `overrides` to patched `domutils`, `parse5` and `css-what`, with rendering of every built-in template unchanged.
+
+### Follow-ups
+
+- AUD-216: drop the `overrides` once MJML depends on fixed versions; re-check on each MJML release.
+- AUD-202 and AUD-203 in slice 21; form triggers (slice 17), e-commerce triggers (slice 18); automation activity on the dashboard.
+- Measure the worker and enrolment on the target host.
+
+**Final status: Approved with follow-ups.**

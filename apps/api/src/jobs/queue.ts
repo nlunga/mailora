@@ -89,6 +89,30 @@ export const QUEUES = {
       deleteAfterSeconds: 24 * 3600,
     },
   },
+  automationTick: {
+    name: 'automations.tick',
+    options: {
+      // Runs due steps (ADR-0013). Sent every few seconds by each worker and
+      // every minute by cron; one waiting and one running at a time (fixed
+      // singletonKey). The state is in automation_runs, so a lost tick only
+      // delays work until the next.
+      policy: 'stately',
+      retryLimit: 0,
+      expireInSeconds: 5 * 60,
+      deleteAfterSeconds: 3600,
+    },
+  },
+  automationSweep: {
+    name: 'automations.sweep',
+    options: {
+      // Date and campaign-activity triggers, every minute; one at a time.
+      policy: 'singleton',
+      retryLimit: 1,
+      retryDelay: 60,
+      expireInSeconds: 10 * 60,
+      deleteAfterSeconds: 24 * 3600,
+    },
+  },
   domainCheck: {
     name: 'domains.check',
     options: {
@@ -116,6 +140,11 @@ export const QUEUES = {
 
 /** Every 5 minutes (ADR-0012). */
 export const ANALYTICS_ROLLUP_CRON = '*/5 * * * *';
+
+/** Automations (ADR-0013): a tick every minute as a floor under the workers' own nudges. */
+export const AUTOMATION_TICK_CRON = '* * * * *';
+export const AUTOMATION_SWEEP_CRON = '* * * * *';
+export const AUTOMATION_TICK_KEY = 'automations';
 
 /** Hourly, at a minute chosen to avoid the top-of-hour cron rush. */
 export const SESSION_CLEANUP_CRON = '17 * * * *';

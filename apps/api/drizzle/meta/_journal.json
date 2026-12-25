@@ -134,6 +134,27 @@
       "when": 1797675307796,
       "tag": "0018_analytics_review",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1797677197278,
+      "tag": "0019_automations",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798220396608,
+      "tag": "0020_automations_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798222105116,
+      "tag": "0021_automation_counts",
+      "breakpoints": true
     }
   ]
 }

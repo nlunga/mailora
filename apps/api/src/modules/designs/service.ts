@@ -39,14 +39,26 @@ export async function requireDesignEditable(
     .where(and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.id, designId)));
   if (!design) throw notFound('Email design not found.');
   if (design.kind !== 'campaign') return;
-  if (!hasPermission(role, 'campaigns:write')) throw forbidden();
   const [campaign] = await tx
-    .select({ status: campaigns.status })
+    .select({ status: campaigns.status, kind: campaigns.kind })
     .from(campaigns)
     .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.designId, designId)))
     .for('update');
+  // An automation's email (ADR-0013) is the automation's to change.
+  const permission = campaign?.kind === 'automation' ? 'automations:write' : 'campaigns:write';
+  if (!hasPermission(role, permission)) throw forbidden();
   // A campaign's email with no campaign row cannot be reached normally; refuse it.
-  if (!campaign || !isCampaignEditable(campaign.status)) throw campaignLocked();
+  if (!campaign || !isCampaignEditable(campaign.status)) {
+    throw campaign?.kind === 'automation' ? automationEmailLocked() : campaignLocked();
+  }
+}
+
+export function automationEmailLocked(): AppError {
+  return new AppError(
+    409,
+    'CAMPAIGN_LOCKED',
+    'This email is live in the automation. Open it from the automation to edit a copy, which replaces it when you publish.',
+  );
 }
 
 export function campaignLocked(): AppError {

@@ -14,6 +14,7 @@ import { deliveryProviderConfig, loadWorkerConfig, mailTransportConfig } from '.
 import { createMailer } from './mail/mailer.js';
 import { startWorker } from './jobs/worker.js';
 import { serializeError } from './lib/log-serializers.js';
+import { sendWebhook } from './modules/automations/webhook.js';
 
 /** Background worker entrypoint: `node dist/worker.js` (ADR-0002). */
 const config = loadWorkerConfig();
@@ -74,6 +75,11 @@ const worker = await startWorker({
     resolver,
     providerDomains,
     spfInclude: config.SENDING_SPF_INCLUDE,
+  },
+  automations: {
+    concurrency: config.AUTOMATION_CONCURRENCY,
+    pollSeconds: config.AUTOMATION_POLL_SECONDS,
+    sendWebhook: (request) => sendWebhook(request),
   },
   delivery: {
     provider,

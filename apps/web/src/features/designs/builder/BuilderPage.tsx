@@ -117,9 +117,14 @@ const DEVICES: Array<{ value: Device; label: string }> = [
 
 function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: EmailDocument }) {
   const isCampaign = design.kind === 'campaign';
+  // An automation's email (ADR-0013) belongs to the automation.
+  const automationId = design.campaign?.automationId ?? null;
   const canWriteCampaigns = useCan('campaigns:write');
+  const canWriteAutomations = useCan('automations:write');
   // A campaign's email (ADR-0009) also needs campaign rights, and only drafts change.
-  const canWrite = useCan('templates:write') && (!isCampaign || canWriteCampaigns);
+  const canWrite =
+    useCan('templates:write') &&
+    (!isCampaign || (automationId ? canWriteAutomations : canWriteCampaigns));
   const campaignLocked = isCampaign && !design.campaign?.editable;
   const readOnly = !canWrite || campaignLocked;
   const session = useSession();
@@ -255,16 +260,20 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
     }
   };
   const backTo =
-    isCampaign && design.campaign
-      ? `/app/campaigns/${design.campaign.id}`
+    isCampaign && automationId
+      ? `/app/automations/${automationId}`
+      : isCampaign && design.campaign
+        ? `/app/campaigns/${design.campaign.id}`
+        : isTemplate
+          ? '/app/templates?tab=yours'
+          : '/app/designs';
+  const backLabel = automationId
+    ? 'Back to the automation'
+    : isCampaign
+      ? 'Back to the campaign'
       : isTemplate
-        ? '/app/templates?tab=yours'
-        : '/app/designs';
-  const backLabel = isCampaign
-    ? 'Back to the campaign'
-    : isTemplate
-      ? 'Back to templates'
-      : 'Back to email designs';
+        ? 'Back to templates'
+        : 'Back to email designs';
   const reload = () => {
     void queryClient.invalidateQueries({
       queryKey: ['organisation', session.activeOrganisation?.id, 'designs'],
@@ -321,7 +330,11 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
             )}
             {readOnly ? (
               <span className="rounded bg-ink-100 px-2 py-0.5 text-xs font-medium text-ink-600">
-                {campaignLocked && canWrite ? 'Campaign scheduled or sent: view only' : 'View only'}
+                {campaignLocked && canWrite
+                  ? automationId
+                    ? 'Live in the automation: view only'
+                    : 'Campaign scheduled or sent: view only'
+                  : 'View only'}
               </span>
             ) : (
               <SaveIndicator status={autosave.status} savedAt={autosave.savedAt} />

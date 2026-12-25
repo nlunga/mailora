@@ -153,7 +153,7 @@ async function campaignRows(
     from campaigns c
     join campaign_stats s on s.campaign_id = c.id
     left join audiences a on a.organisation_id = c.organisation_id and a.id = c.audience_id
-    where c.organisation_id = ${organisationId} and ${where}
+    where c.organisation_id = ${organisationId} and c.kind = 'regular' and ${where}
     order by c.started_at desc nulls last, c.id
     limit ${limit}`);
   return rows.rows.map((r) => ({
@@ -206,7 +206,7 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
       await tx.execute<{ campaigns: number; contacts: number; subs: number; unsubs: number }>(sql`
         select
           (select count(*) from campaigns where organisation_id = ${organisationId}
-             and started_at >= ${start} and started_at < ${end})::int as campaigns,
+             and kind = 'regular' and started_at >= ${start} and started_at < ${end})::int as campaigns,
           (select count(*) from contacts where organisation_id = ${organisationId}
              and created_at >= ${start} and created_at < ${end})::int as contacts,
           (select count(*) from audience_memberships where organisation_id = ${organisationId}
@@ -231,7 +231,7 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
           coalesce(sum(s.clicks_human_unique), 0)::int as clicks
         from campaigns c join campaign_stats s on s.campaign_id = c.id
         where c.organisation_id = ${organisationId} and s.organisation_id = ${organisationId}
-          and c.started_at >= ${start} and c.started_at < ${end}`)
+          and c.kind = 'regular' and c.started_at >= ${start} and c.started_at < ${end}`)
     ).rows;
     const t = d!;
     return {
@@ -382,7 +382,7 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
             select min(refreshed_at) as at from campaign_stats
             where organisation_id = ${org} and campaign_id in (
               select id from campaigns where organisation_id = ${org}
-                and started_at >= ${start} and started_at < ${end})`)
+                and kind = 'regular' and started_at >= ${start} and started_at < ${end})`)
         ).rows;
         return {
           current,
@@ -469,7 +469,7 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
             sum(greatest(s.sent - s.hard_bounces - s.soft_bounces, 0)) as accepted,
             sum(s.opens_human_unique) as opens, sum(s.clicks_human_unique) as clicks
           from campaigns c join campaign_stats s on s.campaign_id = c.id
-          where c.organisation_id = ${org} and c.started_at >= ${start} and c.started_at < ${end}
+          where c.organisation_id = ${org} and c.kind = 'regular' and c.started_at >= ${start} and c.started_at < ${end}
           group by c.audience_id
         ) k on k.audience_id = a.id
         where a.organisation_id = ${org}

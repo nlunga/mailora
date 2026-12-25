@@ -176,6 +176,30 @@ open and 5% click, about 47,000 events.
   where the RSS growth comes from. Over HTTP the export streams page by page.
 - Still to measure on the target host.
 
+### Automations (slice 16, 2026-12-25)
+
+This Mac, local PostgreSQL, the opt-in volume test (`MAILORA_VOLUME=100000`): an audience of
+100,002 contacts, 20,000 of them enrolled in a five-step series (email, wait, condition, tag,
+webhook to an in-memory receiver), then a yearly date sweep over all 100,002.
+
+| Step                                               | Before the review fixes | After (counts kept by triggers) |
+| -------------------------------------------------- | ----------------------- | ------------------------------- |
+| Enrolment, 20,000 contacts with history            | 1,388 ms (69 µs each)   | 1,419 ms (71 µs each)           |
+| Worker, concurrency 2: 20,000 runs, 100,000 steps  | 1,212 steps a second    | 1,101 steps a second            |
+| Builder view (counts per step and status)          | 33 ms                   | 17 ms                           |
+| Automation list                                    | 7 ms                    | 3 ms                            |
+| Run history, first page / waiting filter / one run | 6 / 3 / 3 ms            | 3 / 2 / 2 ms                    |
+| Date sweep, 100,002 contacts / same day again      | 70 / 1 ms               | 73 / 1 ms                       |
+| Worker RSS during the run                          | 195 → 169 MB            | 189 → 97 MB                     |
+
+- The builder and list used to count every run and step-history row on each view, growing for
+  ever (about 5 history rows per contact per series, no retention until slice 21). They now read
+  two count tables (migration 0021, AUD-213), so their cost no longer grows with history.
+- The triggers cost the worker about 9% (one aggregated upsert per statement). Real sending is
+  bounded by `DELIVERY_RATE_PER_SECOND` (default 10), far below either figure.
+- The RSS figures are the test process (API and worker in one), not a production worker.
+- Still to measure on the target host.
+
 ## Budgets
 
 | Resource       | Budget (2 GB host)                                                                           |

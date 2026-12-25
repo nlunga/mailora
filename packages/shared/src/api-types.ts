@@ -6,6 +6,15 @@ import type { CampaignStatus } from './campaigns.js';
 import type { RecipientFailure, RecipientStatus } from './delivery.js';
 import type { CampaignLinkStat, CampaignTimelinePoint } from './analytics.js';
 import type {
+  AutomationGraph,
+  AutomationIssue,
+  AutomationReentry,
+  AutomationRunStatus,
+  AutomationStatus,
+  AutomationTrigger,
+  NodeType,
+} from './automations.js';
+import type {
   DkimStatus,
   DmarcStatus,
   DomainCheckDetail,
@@ -252,7 +261,14 @@ export interface DesignDetail extends DesignSummary {
   document: EmailDocument;
   createdAt: string;
   /** For a campaign's own email: the campaign, and whether it can still be edited. */
-  campaign: { id: string; name: string; status: CampaignStatus; editable: boolean } | null;
+  campaign: {
+    id: string;
+    name: string;
+    status: CampaignStatus;
+    editable: boolean;
+    /** Set when the email belongs to an automation's "Send email" step (ADR-0013). */
+    automationId: string | null;
+  } | null;
 }
 
 export interface DesignSaved {
@@ -649,4 +665,84 @@ export interface AudienceReportRow {
   /** Across campaigns sent to the audience in the period (estimated, people only). */
   openRate: number | null;
   clickRate: number | null;
+}
+
+/** Counts of contacts in an automation (ADR-0013). */
+export interface AutomationCounts {
+  entered: number;
+  inProgress: number;
+  completed: number;
+  exited: number;
+  failed: number;
+}
+
+export interface AutomationSummary {
+  id: string;
+  name: string;
+  status: AutomationStatus;
+  audience: { id: string; name: string } | null;
+  trigger: AutomationTrigger;
+  counts: AutomationCounts;
+  activatedAt: string | null;
+  updatedAt: string;
+}
+
+/** A "Send email" step's email: a campaign of kind `automation`. */
+export interface AutomationEmail {
+  campaignId: string;
+  designId: string;
+  name: string;
+  subject: string;
+  preheader: string;
+  fromName: string;
+  fromEmail: string;
+  replyTo: string;
+  trackOpens: boolean;
+  trackClicks: boolean;
+  /** `draft` until published; `sending` while live; `completed` once replaced. */
+  status: CampaignStatus;
+  sent: number;
+  opensHumanUnique: number;
+  clicksHumanUnique: number;
+}
+
+export interface AutomationDetail extends AutomationSummary {
+  revision: number;
+  reentry: AutomationReentry;
+  /** The workflow being edited. */
+  graph: AutomationGraph;
+  /** True when the edited workflow differs from the one contacts follow. */
+  unpublishedChanges: boolean;
+  emails: AutomationEmail[];
+  /** Problems found now; errors stop publishing. */
+  issues: AutomationIssue[];
+  /** Per step: contacts there now, and how many have done it. */
+  steps: Record<string, { current: number; done: number }>;
+  createdAt: string;
+}
+
+export interface AutomationRunEntry {
+  id: number;
+  contact: { id: string; email: string; name: string } | null;
+  status: AutomationRunStatus;
+  nodeId: string | null;
+  wakeAt: string | null;
+  enteredAt: string;
+  finishedAt: string | null;
+  /** Why the run left early or failed, in words. */
+  reason: string | null;
+  attempts: number;
+}
+
+export interface AutomationRunPage {
+  runs: AutomationRunEntry[];
+  next: number | null;
+}
+
+export interface AutomationRunStep {
+  nodeId: string;
+  nodeType: NodeType;
+  outcome: 'done' | 'skipped' | 'failed' | 'retrying' | 'waiting';
+  detail: string | null;
+  at: string;
 }

@@ -9,6 +9,20 @@ import {
 } from './permissions.js';
 
 describe('permissions', () => {
+  it('pairs automation permissions with the ones their routes also check', () => {
+    // Publishing starts sending and run history lists people: the routes also
+    // check campaigns:send and contacts:read. Every role today has both, so those
+    // checks cannot be reached; a role that breaks this pairing needs route tests.
+    for (const role of ORGANISATION_ROLES) {
+      if (hasPermission(role, 'automations:write')) {
+        expect(hasPermission(role, 'campaigns:send'), role).toBe(true);
+      }
+      if (hasPermission(role, 'automations:read')) {
+        expect(hasPermission(role, 'contacts:read'), role).toBe(true);
+      }
+    }
+  });
+
   it('grants owners every permission', () => {
     expect(permissionsFor('owner')).toEqual([...PERMISSIONS]);
   });

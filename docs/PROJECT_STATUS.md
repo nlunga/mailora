@@ -1,13 +1,13 @@
 # Project Status
 
-_Last updated: 2026-12-19_
+_Last updated: 2026-12-25_
 
-|                               |                                                                                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                                               |
-| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                                               |
-| Branch / last verified commit | `main` / `d42d3cf` (slices 1–14, pushed)                                                                                              |
-| Current phase                 | Slices 1–15 delivered (… sending domains, deliverability, engagement tracking and analytics); slice 15 uncommitted, awaiting approval |
+|                               |                                                                                                                             |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                                     |
+| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                                     |
+| Branch / last verified commit | `main` / `9db3aac` (slices 1–15, pushed)                                                                                    |
+| Current phase                 | Slices 1–15 delivered (… sending domains, deliverability, engagement tracking and analytics); In progress: 16 (automations) |
 
 ## Implemented and verified
 
@@ -36,6 +36,7 @@ _Last updated: 2026-12-19_
 - Delivery engine (slice 13, ADR-0010): a time-sliced delivery job per campaign sends through an SMTP relay or Amazon SES at a configured rate; consent and the campaign's status are checked again just before every message; each send is recorded with the provider's message id at once; sending is at most once (uncertain outcomes are never retried); throttling and outages back off, and systemic or wholesale refusals pause the campaign with a reason; pause, resume and cancel; a shutdown puts untried recipients back. Signed unsubscribe links with RFC 8058 one-click headers and a public page that asks first. SNS-verified SES events record deliveries, bounces (hard bounces mark the address bounced) and complaints (address suppressed). Campaign page shows progress and a paged delivery log. Measured at 100,002 recipients (development Mac). No real campaign has been sent: development and tests use a local SMTP sink and an in-memory provider.
 - Sending domains and deliverability (slice 14, ADR-0011): add a domain and Mailora generates its DKIM key (2048-bit RSA, sealed with AES-256-GCM under `DATA_ENCRYPTION_KEY`) and shows the one record to publish, plus a suggested DMARC record (and SPF when `SENDING_SPF_INCLUDE` is set); the worker checks DKIM, SPF and DMARC on creation, on "Check now" and hourly, keeping the last status through lookup failures, and with SES registers the domain under its own key without ever touching an identity it did not create. Under `SENDING_DOMAIN_POLICY=require` (production) campaigns send only from verified domains or their subdomains, DKIM-signed, and pause if the domain is lost. The Deliverability page shows warnings, domains, 30-day sends with a chart and table, bounce and complaint rates against thresholds, reasons recipients were not sent, suppression and automatic pauses; the domain page lists copyable records and plain-language issues. No real DNS or SES account has been used: tests use a fake resolver and a fake SES API.
 - Engagement tracking and analytics (slice 15, ADR-0012): signed per-recipient open images and click redirects (no open redirect; no IP address or user agent stored or logged); opens and clicks classified as people, Apple privacy proxy or scanners, with estimates labelled; five-minute rollups into campaign and daily stats; dashboard (date ranges, comparison with the previous period, sends and engagement charts with table views, campaign performance, recent activity), Reports page (performance, side-by-side comparison, audience report), campaign report card (links, devices, mail apps, 72-hour timeline), CSV exports (report, campaign list, audited recipient activity); tracking can be turned off per campaign.
+- Automations (slice 16, ADR-0013): a visual builder (a tree of steps with drag and drop plus a keyboard "Move here" alternative, a "+" menu at every insert point, a step panel, problems and warnings, draft saves with revision checks, publish as a snapshot that contacts follow); triggers: subscribed (imports only when asked), tag added, field changed, a date field (once or yearly) and campaign activity; steps: wait, condition (segment rule, or opened/clicked an earlier email), send email (each owns an automation-kind campaign, so delivery's consent, suppression, domain and tracking rules apply), add or remove tag, update field, subscribe (consent attested, never re-subscribing an unsubscribed or unconfirmed contact), unsubscribe, and signed HTTPS webhooks (SSRF guard over every resolved address, connection pinned to the checked address, no redirects, retries with back-off, at-least-once with an idempotency key). Runs queue in PostgreSQL (one live run per contact by unique index, re-entry once or repeat after 24 hours), claimed by the worker with `SKIP LOCKED`, one committed step at a time; contacts leave when they unsubscribe, bounce or are suppressed, or when a publish removes their step; pause and resume; live "here now · done" counts, run history with steps and "Try again". Form and e-commerce triggers wait for slices 17 and 18.
 - Tooling: npm workspaces, ESLint, Prettier, Vitest, Playwright (desktop + mobile), CI workflow.
 
 ## Partially implemented
@@ -45,24 +46,32 @@ _Last updated: 2026-12-19_
 
 ## Outstanding (see roadmap)
 
-Everything else in the brief: MFA, provider-specific (API) transports for platform email, background (asynchronous) exports, builder image uploads/library, test sends and version history, conditional content, templates, brand kits, reusable sections,
-A/B, automated, transactional and RSS campaigns, DKIM key rotation, custom MAIL FROM and tracking domains, bounce handling for plain SMTP providers, geography and conversions in reports, automations,
-forms, public API, billing, super-admin portal, resource monitoring, HTML docs site, user manual,
-deployment guides and verification.
+Slices still to build:
+
+- 17: forms and landing pages (with the form-submission automation trigger).
+- 18: public API v1, API keys and outbound webhooks (with e-commerce automation triggers, conversions and revenue in reports).
+- 19: billing and plan limits.
+- 20: super-admin portal and resource monitoring (AUD-173).
+- 21: hardening, load tests, documentation site, deployment guides and production verification; also automation history retention (AUD-202), a per-host webhook rate limit (AUD-203), custom tracking domains and a per-IP limit for invalid tracking tokens (AUD-193), data retention.
+- 11b: image uploads, image library and optimisation (AUD-120, AUD-126).
+
+Brief features not yet assigned to a slice: MFA; platform email through provider APIs; background exports; conditional content; A/B, transactional and RSS campaigns; DKIM key and `DATA_ENCRYPTION_KEY` rotation; custom MAIL FROM (AUD-177, AUD-178); bounce handling for plain SMTP providers and soft-bounce thresholds; geography in reports; automation activity on the dashboard; an audit log viewer; the user manual.
 
 ## Known defects / open findings
 
-Open: AUD-002, AUD-058, AUD-126, AUD-161, AUD-173 (P3); AUD-012, AUD-023, AUD-037, AUD-055, AUD-131, AUD-134, AUD-177, AUD-178, AUD-183 (P4). Mitigated: AUD-010, AUD-032, AUD-166 (slice 13), AUD-193 (slice 15).
-Mitigated (slice 9): AUD-092, AUD-095. Mitigated (slice 10): AUD-120. Mitigated (slice 11): AUD-125. Accepted: AUD-001, AUD-004 (product decision pending), AUD-024, AUD-039, AUD-040, AUD-054, AUD-067, AUD-068, AUD-070, AUD-072, AUD-076, AUD-091, AUD-104, AUD-107, AUD-114, AUD-118, AUD-119, AUD-129, AUD-132, AUD-135, AUD-180. No open P0–P2. Details: [`audits/CODEBASE_AUDIT.md`](audits/CODEBASE_AUDIT.md).
+Open: AUD-002, AUD-058, AUD-126, AUD-161, AUD-173 (P3); AUD-012, AUD-023, AUD-037, AUD-055, AUD-131, AUD-134, AUD-177, AUD-178, AUD-183, AUD-202, AUD-203 (P4). Mitigated: AUD-010, AUD-032, AUD-166 (slice 13), AUD-193 (slice 15).
+Mitigated (slice 9): AUD-092, AUD-095. Mitigated (slice 10): AUD-120. Mitigated (slice 11): AUD-125. Accepted: AUD-001, AUD-004 (kept for now by the owner, 2026-12-25), AUD-024, AUD-039, AUD-040, AUD-054, AUD-067, AUD-068, AUD-070, AUD-072, AUD-076, AUD-091, AUD-104, AUD-107, AUD-114, AUD-118, AUD-119, AUD-129, AUD-132, AUD-135, AUD-180. No open P0–P2. Details: [`audits/CODEBASE_AUDIT.md`](audits/CODEBASE_AUDIT.md).
 
-## Quality gates (last run 2026-12-19)
+## Quality gates (last run 2026-12-25)
 
-`npm run check` passed (format, lint, typecheck, 679 tests, build). `npm run e2e` passed: 31 tests,
-5 skips by design. Slice 15: 17 mutation checks, all caught. Slice 14: 13 mutation checks, all caught. Slice 13: 8 mutation checks, all caught. Slice 12: 20 mutation checks, 18 caught (survivors: the test-email limit re-check under its lock, behind a tested pre-check; `campaigns:send` on scheduling, equivalent today because no role has `campaigns:write` without it). Slice 11: 22 mutation checks, 19 caught (3 survivors each covered by a tested first layer). Slice 6: 17 mutation checks, 16 caught (the survivor is covered by a second layer). Slice 7: 24 mutation checks, all caught. Slice 8: 18 mutation checks, all caught. Slice 10: 34 mutation checks, 31 caught (3 survivors each covered by a tested second layer). Slice 9: 32 mutation checks, 31 caught (1 equivalent; the redundant code was deleted). `npm audit --omit=dev`: 0 high or critical; 41 moderate from MJML's dependencies, accepted (AUD-091). Known baseline: 4 moderate
+`npm run check` passed (format, lint, typecheck, 808 tests, build). `npm run e2e` passed: 33 tests,
+5 skips by design. Slice 16: 21 of 24 mutation checks before the independent review (3 unreachable guards), and every rule added for its findings caught (two redundant checks found). `npm audit --omit=dev` (2026-12-25): 0 high or critical, 31 moderate (`glob`/`minimatch` through MJML, AUD-091), after npm `overrides` for newly published high advisories in MJML's HTML parsers (AUD-216, fixed; rendering of all built-in templates unchanged). Slice 15: 17 mutation checks, all caught. Slice 14: 13 mutation checks, all caught. Slice 13: 8 mutation checks, all caught. Slice 12: 20 mutation checks, 18 caught (survivors: the test-email limit re-check under its lock, behind a tested pre-check; `campaigns:send` on scheduling, equivalent today because no role has `campaigns:write` without it). Slice 11: 22 mutation checks, 19 caught (3 survivors each covered by a tested first layer). Slice 6: 17 mutation checks, 16 caught (the survivor is covered by a second layer). Slice 7: 24 mutation checks, all caught. Slice 8: 18 mutation checks, all caught. Slice 10: 34 mutation checks, 31 caught (3 survivors each covered by a tested second layer). Slice 9: 32 mutation checks, 31 caught (1 equivalent; the redundant code was deleted). Before 2026-12-25, `npm audit --omit=dev` showed 0 high or critical and 41 moderate from MJML's dependencies, accepted (AUD-091). Known baseline: 4 moderate
 dev-only advisories (AUD-001); local Node 22.12 is below ESLint's stated engine floor, but lint
 runs (AUD-002).
 
 ## Resource observations
+
+Automations (slice 16, development Mac): enrolment 71 µs a contact; worker 1,101 steps a second at concurrency 2; builder 17 ms and list 3 ms over 20,000 runs and 100,000 history rows, flat as history grows (count tables, AUD-213); date sweep 73 ms over 100,002 contacts.
 
 Sending domains (slice 14, development Mac): deliverability overview 197 ms over 100,002 sends; delivery engine 1,535 messages a second with the domain lookup, RSS flat; RSA-2048 signing 0.57 ms a message (SMTP relay only). Deliverability page 4.2 KB and domain page 2.3 KB gzip on demand; entry chunk 116.6 KB gzip.
 
@@ -82,7 +91,7 @@ not re-measured with the API's new send-only queue client). Web entry chunk 115 
 ## Architectural decisions
 
 ADR-0001 modular monolith/stack · ADR-0002 PostgreSQL job queue (pg-boss, implemented) · ADR-0003 RLS tenant
-isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time · ADR-0006 email document model and renderer · ADR-0007 saved designs and builder · ADR-0008 templates, sections, version history and brand kits · ADR-0009 campaigns · ADR-0010 delivery engine · ADR-0011 sending domains and deliverability.
+isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time · ADR-0006 email document model and renderer · ADR-0007 saved designs and builder · ADR-0008 templates, sections, version history and brand kits · ADR-0009 campaigns · ADR-0010 delivery engine · ADR-0011 sending domains and deliverability · ADR-0012 engagement tracking and analytics · ADR-0013 automation workflows.
 
 ## Code reviews
 
@@ -98,6 +107,8 @@ isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time ·
 2026-12-19 slice 12: self-review + independent review (fixes verified by tests and mutation checks, not re-reviewed). Approved with follow-ups.
 2026-12-19 slice 13: self-review + independent review (six P2s fixed; fixes verified by tests and mutation checks, not re-reviewed). Approved with follow-ups.
 2026-12-19 slice 14: self-review + independent review (two P2s fixed; fixes verified by tests and mutation checks, not re-reviewed). Approved with follow-ups.
+2026-12-19 slice 15: self-review + independent review (two P2s fixed; fixes verified by tests and mutation checks, not re-reviewed). Approved with follow-ups.
+2026-12-25 slice 16: self-review + independent review (one P1, three P2s and all P3/P4 findings fixed; fixes verified by tests and mutation checks, not re-reviewed). Approved with follow-ups.
 
 ## Local environment notes
 
@@ -108,10 +119,9 @@ isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time ·
 
 ## Next specific tasks
 
-1. Owner decision: AUD-004 (defer sign-in on registration until the email is verified, or keep the current behaviour).
-2. Confirm CI passes on GitHub.
-3. Before any real sending: self-host social icons (AUD-092); try SES in its sandbox with verified test addresses; measure delivery on the target host.
-4. Before real sending, also: set `DATA_ENCRYPTION_KEY` (backed up) and grant the worker's AWS identity the SES identity permissions; verify a real domain end to end (DNS, SES BYODKIM, a signed message checked by a receiver).
-5. Slice 15: analytics aggregation and dashboard (with custom tracking domains). Soft-bounce thresholds. Slice 11b: image uploads and library (AUD-120), saved sections listed without rows (AUD-126).
-6. Measure email rendering and the builder (production build) on the target VPS / modest hardware.
-7. Deployment phase: Nginx `client_max_body_size` ≥ `IMPORT_MAX_BYTES`; measure import/export on the target host.
+1. Confirm CI passes on GitHub.
+2. Before any real sending: self-host social icons (AUD-092); try SES in its sandbox with verified test addresses; measure delivery on the target host.
+3. Before real sending, also: set `DATA_ENCRYPTION_KEY` (backed up) and grant the worker's AWS identity the SES identity permissions; verify a real domain end to end (DNS, SES BYODKIM, a signed message checked by a receiver).
+4. Slice 16: owner approval to commit (migrations 0019–0021, and the dependency `overrides` for AUD-216). Then slice 17 (forms and landing pages). Soft-bounce thresholds. Automation activity on the dashboard. Slice 11b: image uploads and library (AUD-120), saved sections listed without rows (AUD-126).
+5. Measure email rendering and the builder (production build) on the target VPS / modest hardware.
+6. Deployment phase: Nginx `client_max_body_size` ≥ `IMPORT_MAX_BYTES`; measure import/export on the target host.

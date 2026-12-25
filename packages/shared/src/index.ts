@@ -12,3 +12,4 @@ export * from './schemas/account.js';
 export * from './schemas/contacts.js';
 export * from './api-types.js';
 export * from './analytics.js';
+export * from './automations.js';

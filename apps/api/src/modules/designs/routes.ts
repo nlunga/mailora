@@ -130,6 +130,8 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
             campaignId: campaigns.id,
             campaignName: campaigns.name,
             campaignStatus: campaigns.status,
+            campaignAutomationId: campaigns.automationId,
+            campaignKind: campaigns.kind,
           })
           .from(emailDesigns)
           .leftJoin(users, eq(users.id, emailDesigns.updatedByUserId))
@@ -153,6 +155,7 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
                   name: row.campaignName,
                   status: row.campaignStatus,
                   editable: isCampaignEditable(row.campaignStatus),
+                  automationId: row.campaignKind === 'automation' ? row.campaignAutomationId : null,
                 }
               : null,
         };

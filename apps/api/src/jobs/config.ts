@@ -62,6 +62,10 @@ const workerEnvSchema = z.object({
   SES_CONFIGURATION_SET: z.string().min(1).max(64).optional(),
   /** Messages per second across all campaigns (keep within the provider's limit). */
   DELIVERY_RATE_PER_SECOND: z.coerce.number().min(0.1).max(500).default(10),
+  /** Automation runs processed at once by each worker (ADR-0013). */
+  AUTOMATION_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+  /** How often each worker looks for automation steps that are due. */
+  AUTOMATION_POLL_SECONDS: z.coerce.number().int().min(2).max(60).default(10),
   /** Messages in flight at once. */
   DELIVERY_CONCURRENCY: z.coerce.number().int().min(1).max(20).default(4),
   /** Recipients claimed per batch. */

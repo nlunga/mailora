@@ -13,6 +13,7 @@ import {
   tags,
 } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
+import { enrolFromEvents } from '../automations/enrol.js';
 
 export interface EventInput {
   contactId: string;
@@ -20,6 +21,11 @@ export interface EventInput {
   audienceId?: string | null;
   source: ConsentSource;
   metadata?: Record<string, unknown>;
+  /**
+   * What automations need to know (ADR-0013), not stored: the tags added, and
+   * the fields changed (`first_name`, `last_name` or a custom field id).
+   */
+  trigger?: { tagIdsAdded?: string[]; fields?: string[] };
 }
 
 export interface EventContext {
@@ -28,7 +34,10 @@ export interface EventContext {
   ipAddress: string | null;
 }
 
-/** Append contact history rows (consent and changes) in the caller's transaction. */
+/**
+ * Append contact history rows (consent and changes) in the caller's
+ * transaction, and start any automations the changes trigger (ADR-0013).
+ */
 export async function recordContactEvents(
   tx: Transaction,
   ctx: EventContext,
@@ -70,6 +79,7 @@ export async function recordContactEvents(
       ipAddress: ctx.ipAddress,
     })),
   );
+  await enrolFromEvents(tx, ctx.organisationId, events);
 }
 
 /**
@@ -97,7 +107,8 @@ export async function requireOwned(
   return new Map(rows.map((r) => [r.id, r.name]));
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+// No year 0000: PostgreSQL has no year 0, and date values are compared as dates.
+const DATE = /^(?!0000)\d{4}-\d{2}-\d{2}$/;
 
 function validValue(type: CustomFieldType, value: unknown): boolean {
   switch (type) {

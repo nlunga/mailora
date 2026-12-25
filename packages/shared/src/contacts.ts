@@ -49,6 +49,7 @@ export const CONSENT_SOURCES = [
   'api',
   'unsubscribe_link',
   'system',
+  'automation',
 ] as const;
 export type ConsentSource = (typeof CONSENT_SOURCES)[number];
 
@@ -59,6 +60,7 @@ export const CONSENT_SOURCE_LABELS: Record<ConsentSource, string> = {
   api: 'API',
   unsubscribe_link: 'Unsubscribe link',
   system: 'System',
+  automation: 'Automation',
 };
 
 export const CUSTOM_FIELD_TYPES = ['text', 'number', 'date', 'boolean'] as const;

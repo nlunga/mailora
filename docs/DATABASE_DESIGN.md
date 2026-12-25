@@ -255,6 +255,41 @@ Definitions are compiled to a WHERE clause on `contacts` at each use (ADR-0005).
 - `audience_memberships` partial indexes on `(organisation_id, subscribed_at)` and
   `(organisation_id, unsubscribed_at)` serve subscriber growth.
 
+### Automations (migration 0019, ADR-0013)
+
+- `consent_source` gains `automation`.
+- `automations`:
+  - Columns: uuid id, organisation, `name`, `audience_id` (composite foreign key, SET NULL on the column), `status` (`draft`/`active`/`paused`), `trigger` and `graph` (the draft, jsonb), `published_trigger` and `published_graph` (what contacts follow), `reentry` (`once`/`repeat`), `revision`, `webhook_secret_enc` (sealed with `DATA_ENCRYPTION_KEY`), `date_swept_on` (the date sweep's last UTC day), `activity_watermark` (campaign-activity triggers), `activated_at`, created and updated by and at.
+  - Unique `(organisation_id, id)` for composite keys.
+- `automation_runs`: one row per contact per entry.
+  - Columns: bigint id, organisation, automation (cascade), contact (cascade), `status` (`active`/`waiting`/`completed`/`exited`/`failed`/`cancelled`), `node_id`, `wake_at` (also the 60 s lease while a webhook is called), `attempts`, `reason` (≤ 300 characters), `entered_at`, `finished_at`. A check keeps `finished_at` null exactly while the run is live.
+  - Partial unique index `(automation_id, contact_id) WHERE status IN ('active','waiting')`: one live run per contact.
+  - Indexes: due runs `(automation_id, wake_at, id)` (partial, live runs only; was `(wake_at)` until migration 0020), `(automation_id, id desc)` for the history list, `(automation_id, contact_id, entered_at)` for re-entry, and `(organisation_id, contact_id)`.
+- `automation_run_steps`: append-only history.
+  - Columns: bigint id, organisation, automation, run (cascade), `node_id`, `node_type`, `outcome` (`done`/`skipped`/`waiting`/`retrying`/`failed`), `detail` (≤ 300 characters), `occurred_at`.
+- `automation_run_counts` (automation, status → n) and `automation_node_counts` (automation, step → `current` live runs, `done` history rows done or skipped), migration 0021 (AUD-213):
+  - kept exact by statement-level triggers on `automation_runs` (insert, update, delete) and `automation_run_steps` (insert, delete), using transition tables so a bulk enrolment is one aggregated upsert; the trigger functions are `SECURITY DEFINER` (owner, pinned `search_path`) and skip automations already deleted (cascades);
+  - forced RLS with a SELECT policy only; `mailora_app` has SELECT and no write privileges;
+  - the automation list and builder read these instead of counting runs and history.
+- `campaigns`:
+  - `kind` (`regular`/`automation`, check constraint);
+  - `automation_id` (composite foreign key, SET NULL on the column); the check `campaigns_automation_kind` ties `kind` to it;
+  - `automation_retired_at`;
+  - index `(organisation_id, automation_id)`.
+- `campaign_recipients.run_id`, and `node_id` (the automation step that queued it; migration 0020). The old unique `(campaign_id, contact_id)` becomes partial (`WHERE run_id IS NULL`), and `(campaign_id, run_id) WHERE run_id IS NOT NULL` is added.
+- RLS policies:
+
+  | Table                  | Policies                                    |
+  | ---------------------- | ------------------------------------------- |
+  | `automations`          | SELECT, INSERT, UPDATE, DELETE              |
+  | `automation_runs`      | SELECT, INSERT, UPDATE, DELETE              |
+  | `automation_run_steps` | SELECT, INSERT (history is never rewritten) |
+
+- `SECURITY DEFINER` functions (owner `mailora_owner`, pinned `search_path`, EXECUTE only for `mailora_app`):
+  - `app_due_automation_runs(limit)`: `(organisation_id, run_id)` of due runs of active automations: at most 25 per automation and per organisation, organisations interleaved, oldest first within each (replaced in migration 0020). The worker then claims each inside its organisation with `FOR UPDATE SKIP LOCKED`.
+  - `app_swept_automations(after, limit)`: active automations with a campaign-activity trigger, or a date trigger not yet swept today (UTC), after `after` by id, at most `limit` (≤ 1,000) a page (replaced in migration 0020).
+  - `app_campaigns_in_delivery` and `app_campaigns_for_rollup` are replaced. They include automation emails only when they have pending or sending recipients, or missing stats, so idle automation emails cost nothing.
+
 Worst-case version storage is 50 snapshots × 200 KB per design before TOAST compression; realistic designs need 1–2 MB each. Byte quotas per organisation come with plans.
 
 **Credential and token functions (migration 0005).** Both are `SECURITY DEFINER`, owned by `mailora_owner`, with `search_path = public, pg_temp`. EXECUTE is revoked from PUBLIC and granted to `mailora_app`.
@@ -294,5 +329,5 @@ handlers re-read data under `withTenant`.
 
 ## Planned entities
 
-Automations/nodes/executions, provider configs, API keys, integrations, billing, invitations, user tokens (verification/reset). Each
+Provider configs, API keys, integrations, billing, invitations, user tokens (verification/reset). Each
 is designed in its roadmap slice.

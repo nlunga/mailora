@@ -60,6 +60,7 @@ import {
 import { dkimKeyContext } from '../delivery/dkim.js';
 import { personaliseTracking, prepareTracking, signTrackingToken } from '../delivery/tracking.js';
 import { recordAudit } from '../lib/audit.js';
+import { markCampaignChanged } from '../modules/analytics/dirty.js';
 import type { SecretBox } from '../lib/secret-box.js';
 import type { DomainPolicy } from '../modules/campaigns/check.js';
 import { readyDomainForSender } from '../modules/domains/service.js';
@@ -152,6 +153,8 @@ export interface DeliveryDeps {
 export type DeliveryRunOutcome =
   | { status: 'skipped'; reason: string }
   | { status: 'completed'; sent: number; failed: number; skipped: number }
+  /** An automation's email with nobody left to send to: it waits for the next contact (ADR-0013). */
+  | { status: 'idle'; sent: number; failed: number; skipped: number }
   | { status: 'paused'; reason: string; sent: number }
   | {
       status: 'continuing';
@@ -909,11 +912,20 @@ async function finishOrWait(
 ): Promise<DeliveryRunOutcome> {
   const decision = await tenant(deps, job).run(async (tx) => {
     const [campaign] = await tx
-      .select({ status: campaigns.status })
+      .select({
+        status: campaigns.status,
+        kind: campaigns.kind,
+        retiredAt: campaigns.automationRetiredAt,
+      })
       .from(campaigns)
       .where(scope(job))
       .for('update');
     if (!campaign || campaign.status !== 'sending') return { stopped: true } as const;
+    // An automation's email is not refreshed by the five-minute sweep of
+    // campaigns in delivery: mark it after each run that did something.
+    if (campaign.kind === 'automation' && totals.sent + totals.failed + totals.skipped > 0) {
+      await markCampaignChanged(tx, job.organisationId, job.campaignId);
+    }
     const [left] = await tx
       .execute<{
         pending: number;
@@ -938,6 +950,11 @@ async function finishOrWait(
         ? new Date(new Date(left.oldest_claim).getTime() + staleClaimMs + 1000)
         : null;
       return { waitUntil: retryAt ?? claimAt ?? new Date(Date.now() + 60_000) } as const;
+    }
+    // An automation's email stays open for the next contact, until a
+    // published change or the automation's deletion retires it.
+    if (campaign.kind === 'automation' && campaign.retiredAt === null) {
+      return { idle: true } as const;
     }
     const counts = await tx.execute<{ status: string; n: number }>(sql`
       select status, count(*)::int as n from ${campaignRecipients}
@@ -973,6 +990,7 @@ async function finishOrWait(
   });
   if ('stopped' in decision) return { status: 'skipped', reason: 'no longer sending' };
   if ('completed' in decision) return { status: 'completed', ...totals };
+  if ('idle' in decision) return { status: 'idle', ...totals };
   const waitSeconds = Math.max(1, Math.ceil((decision.waitUntil.getTime() - Date.now()) / 1000));
   await deps.enqueue(job, decision.waitUntil);
   return { status: 'continuing', ...totals, waitSeconds };

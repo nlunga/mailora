@@ -108,3 +108,11 @@ See `.env.example`. Production additionally requires:
   `ses`, which reports deliveries.
 - The worker schedules `analytics.rollup` every five minutes. Dashboard figures are at most that
   old.
+
+### Automations (slice 16, ADR-0013)
+
+- The worker runs automations: `AUTOMATION_CONCURRENCY` (default 2, at most 16) runs move forward at once. It looks for due steps every `AUTOMATION_POLL_SECONDS` (default 10) and at least once a minute. Keep the defaults on 2 GB hosts.
+- Webhook steps make the **worker** send HTTPS requests (port 443 only) to public addresses that customers choose. Allow outbound 443 from the worker. Mailora refuses private, loopback, link-local (including cloud metadata) and reserved addresses itself, after resolving the name. A firewall rule that blocks the worker from internal networks adds a second layer.
+- Webhook names are resolved by the worker with c-ares from the name servers in `/etc/resolv.conf`; `/etc/hosts` is not read, so a webhook host cannot be pointed somewhere through the hosts file. The worker needs outbound DNS (UDP and TCP 53) to those servers.
+- Webhook signing secrets are sealed with `DATA_ENCRYPTION_KEY`. Losing the key means every automation needs a new secret (Rotate in the webhook step), and receivers need the new one.
+- Automation history (`automation_run_steps`) grows by 4 to 6 rows per contact per series. Retention arrives with slice 21; until then, watch its size with the other large tables.

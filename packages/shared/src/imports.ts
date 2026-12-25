@@ -149,7 +149,8 @@ export function suggestMapping(
 
 // ---- Row validation ----------------------------------------------------------
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+// No year 0000 (PostgreSQL has no year 0), as `isIsoDate`.
+const DATE = /^(?!0000)\d{4}-\d{2}-\d{2}$/;
 const NUMBER = /^[+-]?(\d+(\.\d+)?|\.\d+)$/;
 const TRUE_WORDS = new Set(['true', 'yes', 'y', '1']);
 const FALSE_WORDS = new Set(['false', 'no', 'n', '0']);
