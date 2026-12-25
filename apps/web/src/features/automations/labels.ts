@@ -66,6 +66,10 @@ export function describeTrigger(t: AutomationTrigger, l: Lookups): string {
       )}”`;
     case 'form_submitted':
       return `When someone signs up through “${nameOf(l.forms, t.formId, 'a form')}”`;
+    case 'order_placed':
+      return 'When a contact places an order in your shop';
+    case 'cart_abandoned':
+      return 'When a contact abandons a cart in your shop';
   }
 }
 

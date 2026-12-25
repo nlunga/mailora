@@ -15,6 +15,28 @@ export class WindowCounter {
 
   /** Count one hit for `key`; false if it is over the limit (the hit is not counted then). */
   hit(key: string, now = Date.now()): boolean {
+    return this.take(key, now).allowed;
+  }
+
+  /**
+   * Count one hit for `key` and say how many are left in this window and
+   * when it resets (for RateLimit headers). A refused hit is not counted.
+   */
+  take(key: string, now = Date.now()): { allowed: boolean; remaining: number; resetMs: number } {
+    const w = this.window(key, now);
+    const resetMs = Math.max(0, w.start + this.windowMs - now);
+    if (w.count >= this.max) return { allowed: false, remaining: 0, resetMs };
+    w.count += 1;
+    return { allowed: true, remaining: this.max - w.count, resetMs };
+  }
+
+  /** Whether `key` is already at the limit, without counting a hit. */
+  isOver(key: string, now = Date.now()): boolean {
+    const w = this.windows.get(key);
+    return !!w && now - w.start < this.windowMs && w.count >= this.max;
+  }
+
+  private window(key: string, now: number): { start: number; count: number } {
     let w = this.windows.get(key);
     if (!w || now - w.start >= this.windowMs) {
       if (!w && this.windows.size >= this.maxKeys) this.evict(now);
@@ -22,9 +44,7 @@ export class WindowCounter {
       this.windows.delete(key);
       this.windows.set(key, w);
     }
-    if (w.count >= this.max) return false;
-    w.count += 1;
-    return true;
+    return w;
   }
 
   get size(): number {

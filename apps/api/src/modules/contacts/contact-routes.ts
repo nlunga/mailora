@@ -15,7 +15,6 @@ import {
   type Page,
   type SubscriptionStatus,
 } from '@mailora/shared';
-import type { Transaction } from '../../db/client.js';
 import {
   audienceMemberships,
   audiences,
@@ -23,17 +22,11 @@ import {
   contacts,
   contactTags,
   customFields,
-  tags,
   users,
 } from '../../db/schema/index.js';
 import { recordAudit } from '../../lib/audit.js';
-import {
-  AppError,
-  findPgError,
-  isUniqueViolation,
-  notFound,
-  parseInput,
-} from '../../lib/errors.js';
+import { emitWebhookEvents } from '../webhooks/emit.js';
+import { findPgError, parseInput } from '../../lib/errors.js';
 import { clientMeta, requireAuth, userRateLimitKey } from '../../lib/http.js';
 import { inActiveOrganisation } from '../../lib/organisation-scope.js';
 import {
@@ -54,134 +47,24 @@ import {
   consentRequired,
   isOnSuppressionList,
   preserveSuppressions,
-  unsubscribeRecordKept,
-  mergeAttributes,
   recordContactEvents,
   requireOwned,
-  resubscribeRefused,
   tagsFor,
   type EventContext,
 } from './service.js';
+import {
+  changeContactTags,
+  contactNotFound,
+  createContact,
+  deleteContact,
+  lockContact,
+  removeFromAudience,
+  setSubscription,
+  updateContact,
+} from './operations.js';
 
 const idParams = z.object({ id: z.uuid() });
 const subscriptionParams = z.object({ id: z.uuid(), audienceId: z.uuid() });
-const contactNotFound = () => notFound('Contact not found.');
-
-function duplicateContact(err: unknown): never {
-  if (isUniqueViolation(err, 'contacts_org_email_key')) {
-    throw new AppError(409, 'CONTACT_EXISTS', 'A contact with this email already exists.', {
-      email: ['A contact with this email already exists'],
-    });
-  }
-  throw err;
-}
-
-/** The contact row, locked for this transaction, or 404. */
-async function lockContact(tx: Transaction, organisationId: string, id: string) {
-  const [row] = await tx
-    .select()
-    .from(contacts)
-    .where(and(eq(contacts.id, id), eq(contacts.organisationId, organisationId)))
-    .limit(1)
-    .for('update');
-  if (!row) throw contactNotFound();
-  return row;
-}
-
-/** The fields a change touched, as automation triggers name them (ADR-0013). */
-export function triggerFields(
-  current: {
-    firstName: string | null;
-    lastName: string | null;
-    attributes: Record<string, unknown>;
-  },
-  changes: {
-    firstName?: string | null;
-    lastName?: string | null;
-    attributes?: Record<string, unknown>;
-  },
-): string[] {
-  const fields: string[] = [];
-  if (changes.firstName !== undefined && changes.firstName !== current.firstName) {
-    fields.push('first_name');
-  }
-  if (changes.lastName !== undefined && changes.lastName !== current.lastName) {
-    fields.push('last_name');
-  }
-  if (changes.attributes) {
-    const ids = new Set([...Object.keys(current.attributes), ...Object.keys(changes.attributes)]);
-    for (const id of ids) {
-      if (JSON.stringify(current.attributes[id]) !== JSON.stringify(changes.attributes[id])) {
-        fields.push(id);
-      }
-    }
-  }
-  return fields;
-}
-
-/**
- * Set a contact's status in an audience, enforcing the consent rules, and
- * record the change. Returns false when nothing changed.
- */
-async function setSubscription(
-  tx: Transaction,
-  ctx: EventContext,
-  contactId: string,
-  audienceId: string,
-  status: SubscriptionStatus,
-  source: 'manual',
-): Promise<boolean> {
-  const [current] = await tx
-    .select({
-      status: audienceMemberships.status,
-      unsubscribedAt: audienceMemberships.unsubscribedAt,
-    })
-    .from(audienceMemberships)
-    .where(
-      and(
-        eq(audienceMemberships.organisationId, ctx.organisationId),
-        eq(audienceMemberships.audienceId, audienceId),
-        eq(audienceMemberships.contactId, contactId),
-      ),
-    )
-    .for('update');
-  if (current?.status === status) return false;
-  // Once someone has unsubscribed from an audience, no team action can make
-  // them subscribed there again, including via pending (AUD-045). Only the
-  // person's own confirmation (forms, later slices) may.
-  if (status === 'subscribed' && current?.unsubscribedAt) throw resubscribeRefused();
-
-  const now = new Date();
-  const stamps = {
-    status,
-    source,
-    statusChangedAt: now,
-    ...(status === 'subscribed' ? { subscribedAt: now } : {}),
-    ...(status === 'unsubscribed' ? { unsubscribedAt: now } : {}),
-  };
-  await tx
-    .insert(audienceMemberships)
-    .values({ organisationId: ctx.organisationId, audienceId, contactId, ...stamps })
-    .onConflictDoUpdate({
-      target: [audienceMemberships.audienceId, audienceMemberships.contactId],
-      set: stamps,
-    });
-  await recordContactEvents(tx, ctx, [
-    {
-      contactId,
-      kind: status,
-      audienceId,
-      source,
-      metadata: {
-        ...(current ? { from: current.status } : {}),
-        // Manual subscribes require the team member to confirm they have consent.
-        ...(status === 'subscribed' ? { consent: 'attested_by_team_member' } : {}),
-      },
-    },
-  ]);
-  return true;
-}
-
 export async function contactRoutes(app: FastifyInstance): Promise<void> {
   const eventContext = (
     organisationId: string,
@@ -412,61 +295,12 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
       auth,
       'contacts:write',
       async ({ tx, organisationId }) => {
-        const ctx = eventContext(organisationId, auth.user.id, meta.ipAddress);
-        await requireOwned(
+        const contactId = await createContact(
           tx,
-          organisationId,
-          'audience',
-          input.subscriptions.map((s) => s.audienceId),
-          'subscriptions',
+          eventContext(organisationId, auth.user.id, meta.ipAddress),
+          input,
+          'manual',
         );
-        await requireOwned(tx, organisationId, 'tag', input.tagIds, 'tagIds');
-        const attributes = await mergeAttributes(tx, organisationId, {}, input.attributes);
-        // An address that unsubscribed, bounced or was suppressed before it was
-        // deleted comes back suppressed (AUD-046).
-        const listed = await isOnSuppressionList(tx, organisationId, input.email);
-        const [row] = await tx
-          .transaction((sp) =>
-            sp
-              .insert(contacts)
-              .values({
-                organisationId,
-                email: input.email,
-                firstName: input.firstName,
-                lastName: input.lastName,
-                attributes,
-                ...(listed
-                  ? { emailStatus: 'suppressed' as const, emailStatusChangedAt: new Date() }
-                  : {}),
-              })
-              .returning({ id: contacts.id }),
-          )
-          .catch(duplicateContact);
-        const contactId = row!.id;
-        await recordContactEvents(tx, ctx, [
-          { contactId, kind: 'created', source: 'manual' },
-          ...(listed
-            ? [
-                {
-                  contactId,
-                  kind: 'suppressed' as const,
-                  source: 'system' as const,
-                  metadata: { reason: 'On your suppression list' },
-                },
-              ]
-            : []),
-        ]);
-        if (input.tagIds.length > 0) {
-          await tx
-            .insert(contactTags)
-            .values(input.tagIds.map((tagId) => ({ organisationId, contactId, tagId })));
-        }
-        const seen = new Set<string>();
-        for (const s of input.subscriptions) {
-          if (seen.has(s.audienceId)) continue;
-          seen.add(s.audienceId);
-          await setSubscription(tx, ctx, contactId, s.audienceId, s.status, 'manual');
-        }
         return contactId;
       },
     );
@@ -480,70 +314,13 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
     const input = parseInput(contactUpdateSchema, request.body);
     const meta = clientMeta(request);
     await inActiveOrganisation(app.db, auth, 'contacts:write', async ({ tx, organisationId }) => {
-      const current = await lockContact(tx, organisationId, id);
-      const changes: Partial<typeof contacts.$inferInsert> = {};
-      const changed: string[] = [];
-      if (input.email !== undefined && input.email !== current.email) {
-        changes.email = input.email;
-        changed.push('email');
-      }
-      if (input.firstName !== undefined && input.firstName !== current.firstName) {
-        changes.firstName = input.firstName;
-        changed.push('firstName');
-      }
-      if (input.lastName !== undefined && input.lastName !== current.lastName) {
-        changes.lastName = input.lastName;
-        changed.push('lastName');
-      }
-      if (input.attributes) {
-        const merged = await mergeAttributes(
-          tx,
-          organisationId,
-          current.attributes,
-          input.attributes,
-        );
-        if (JSON.stringify(merged) !== JSON.stringify(current.attributes)) {
-          changes.attributes = merged;
-          changed.push('attributes');
-        }
-      }
-      if (changed.length === 0) return;
-      const nowListed =
-        changes.email !== undefined &&
-        current.emailStatus === 'active' &&
-        (await isOnSuppressionList(tx, organisationId, changes.email));
-      if (nowListed) {
-        changes.emailStatus = 'suppressed';
-        changes.emailStatusChangedAt = new Date();
-      }
-      await tx
-        .transaction((sp) =>
-          sp
-            .update(contacts)
-            .set({ ...changes, updatedAt: new Date() })
-            .where(and(eq(contacts.id, id), eq(contacts.organisationId, organisationId))),
-        )
-        .catch(duplicateContact);
-      // History records which fields changed, not their values.
-      await recordContactEvents(tx, eventContext(organisationId, auth.user.id, meta.ipAddress), [
-        {
-          contactId: id,
-          kind: 'updated',
-          source: 'manual',
-          metadata: { fields: changed },
-          trigger: { fields: triggerFields(current, changes) },
-        },
-        ...(nowListed
-          ? [
-              {
-                contactId: id,
-                kind: 'suppressed' as const,
-                source: 'system' as const,
-                metadata: { reason: 'On your suppression list' },
-              },
-            ]
-          : []),
-      ]);
+      await updateContact(
+        tx,
+        eventContext(organisationId, auth.user.id, meta.ipAddress),
+        id,
+        input,
+        'manual',
+      );
     });
     return { status: 'updated' };
   });
@@ -552,22 +329,11 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
     const auth = await requireAuth(request);
     const { id } = parseInput(idParams, request.params);
     await inActiveOrganisation(app.db, auth, 'contacts:write', async ({ tx, organisationId }) => {
-      // Erasure: memberships, tags and history go with the contact, but an
-      // unsubscribe or suppression survives as a hashed suppression entry (AUD-046).
-      await preserveSuppressions(tx, organisationId, [id]);
-      const [row] = await tx
-        .delete(contacts)
-        .where(and(eq(contacts.id, id), eq(contacts.organisationId, organisationId)))
-        .returning({ id: contacts.id });
-      if (!row) throw contactNotFound();
-      await recordAudit(tx, {
-        organisationId,
-        actorUserId: auth.user.id,
-        action: 'contact.deleted',
-        targetType: 'contact',
-        targetId: id,
-        ipAddress: clientMeta(request).ipAddress,
-      });
+      await deleteContact(
+        tx,
+        eventContext(organisationId, auth.user.id, clientMeta(request).ipAddress),
+        id,
+      );
     });
     reply.code(204);
     return reply.send();
@@ -601,41 +367,13 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
     const { id, audienceId } = parseInput(subscriptionParams, request.params);
     const meta = clientMeta(request);
     await inActiveOrganisation(app.db, auth, 'contacts:write', async ({ tx, organisationId }) => {
-      await lockContact(tx, organisationId, id);
-      const [existing] = await tx
-        .select({ unsubscribedAt: audienceMemberships.unsubscribedAt })
-        .from(audienceMemberships)
-        .where(
-          and(
-            eq(audienceMemberships.organisationId, organisationId),
-            eq(audienceMemberships.audienceId, audienceId),
-            eq(audienceMemberships.contactId, id),
-          ),
-        )
-        .for('update');
-      if (!existing) throw notFound('This contact is not in that audience.');
-      // The unsubscribe record is what keeps them from being emailed again (AUD-045).
-      if (existing.unsubscribedAt) throw unsubscribeRecordKept();
-      const [row] = await tx
-        .delete(audienceMemberships)
-        .where(
-          and(
-            eq(audienceMemberships.organisationId, organisationId),
-            eq(audienceMemberships.audienceId, audienceId),
-            eq(audienceMemberships.contactId, id),
-          ),
-        )
-        .returning({ status: audienceMemberships.status });
-      if (!row) throw notFound('This contact is not in that audience.');
-      await recordContactEvents(tx, eventContext(organisationId, auth.user.id, meta.ipAddress), [
-        {
-          contactId: id,
-          kind: 'removed_from_audience',
-          audienceId,
-          source: 'manual',
-          metadata: { from: row.status },
-        },
-      ]);
+      await removeFromAudience(
+        tx,
+        eventContext(organisationId, auth.user.id, meta.ipAddress),
+        id,
+        audienceId,
+        'manual',
+      );
     });
     reply.code(204);
     return reply.send();
@@ -647,46 +385,13 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
     const { tagIds } = parseInput(contactTagsSchema, request.body);
     const meta = clientMeta(request);
     await inActiveOrganisation(app.db, auth, 'contacts:write', async ({ tx, organisationId }) => {
-      await lockContact(tx, organisationId, id);
-      const names = await requireOwned(tx, organisationId, 'tag', tagIds, 'tagIds');
-      const current = await tx
-        .select({ tagId: contactTags.tagId, name: tags.name })
-        .from(contactTags)
-        .innerJoin(
-          tags,
-          and(eq(tags.organisationId, contactTags.organisationId), eq(tags.id, contactTags.tagId)),
-        )
-        .where(and(eq(contactTags.organisationId, organisationId), eq(contactTags.contactId, id)));
-      const currentIds = new Set(current.map((c) => c.tagId));
-      const added = tagIds.filter((t) => !currentIds.has(t));
-      const removed = current.filter((c) => !tagIds.includes(c.tagId));
-      if (added.length === 0 && removed.length === 0) return;
-      if (removed.length > 0) {
-        await tx.delete(contactTags).where(
-          and(
-            eq(contactTags.organisationId, organisationId),
-            eq(contactTags.contactId, id),
-            inArray(
-              contactTags.tagId,
-              removed.map((r) => r.tagId),
-            ),
-          ),
-        );
-      }
-      if (added.length > 0) {
-        await tx
-          .insert(contactTags)
-          .values(added.map((tagId) => ({ organisationId, contactId: id, tagId })));
-      }
-      await recordContactEvents(tx, eventContext(organisationId, auth.user.id, meta.ipAddress), [
-        {
-          contactId: id,
-          kind: 'tags_changed',
-          source: 'manual',
-          metadata: { added: added.map((t) => names.get(t)), removed: removed.map((r) => r.name) },
-          trigger: { tagIdsAdded: added },
-        },
-      ]);
+      await changeContactTags(
+        tx,
+        eventContext(organisationId, auth.user.id, meta.ipAddress),
+        id,
+        { set: tagIds },
+        'manual',
+      );
     });
     return { status: 'updated' };
   });
@@ -958,14 +663,22 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
             case 'delete': {
               if (owned.length === 0) break;
               await preserveSuppressions(tx, organisationId, owned);
-              affected = (
-                await tx
-                  .delete(contacts)
-                  .where(
-                    and(eq(contacts.organisationId, organisationId), inArray(contacts.id, owned)),
-                  )
-                  .returning({ id: contacts.id })
-              ).map((r) => r.id);
+              const deleted = await tx
+                .delete(contacts)
+                .where(
+                  and(eq(contacts.organisationId, organisationId), inArray(contacts.id, owned)),
+                )
+                .returning({ id: contacts.id, email: contacts.email });
+              affected = deleted.map((r) => r.id);
+              // Connected systems hear about bulk erasure too (AUD-243).
+              await emitWebhookEvents(
+                tx,
+                organisationId,
+                deleted.map((c) => ({
+                  type: 'contact.deleted' as const,
+                  data: { contact: { id: c.id, email: c.email } },
+                })),
+              );
               await recordAudit(tx, {
                 organisationId,
                 actorUserId: auth.user.id,

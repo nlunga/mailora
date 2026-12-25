@@ -141,6 +141,14 @@ export const router = createBrowserRouter([
             element: page(() => import('./features/organisations/TeamPage')),
           },
           {
+            path: 'settings/integrations',
+            element: page(() => import('./features/integrations/IntegrationsPage')),
+          },
+          {
+            path: 'settings/integrations/webhooks/:id',
+            element: page(() => import('./features/integrations/WebhookPage')),
+          },
+          {
             path: 'organisations/new',
             element: page(() => import('./features/organisations/NewOrganisationPage')),
           },

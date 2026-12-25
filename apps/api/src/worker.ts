@@ -81,6 +81,11 @@ const worker = await startWorker({
     pollSeconds: config.AUTOMATION_POLL_SECONDS,
     sendWebhook: (request) => sendWebhook(request),
   },
+  webhooks: {
+    concurrency: config.AUTOMATION_CONCURRENCY,
+    pollSeconds: config.AUTOMATION_POLL_SECONDS,
+    sendWebhook: (request) => sendWebhook(request),
+  },
   delivery: {
     provider,
     renderer,

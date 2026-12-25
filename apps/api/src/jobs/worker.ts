@@ -13,6 +13,7 @@ import { handlePlatformEmail } from './platform-email.js';
 import { handleDomainCheck, handleDomainRemove } from './domains.js';
 import { handleAnalyticsRollup } from './analytics.js';
 import { handleAutomationSweep, handleAutomationTick, type AutomationDeps } from './automations.js';
+import { handleWebhookTick, type WebhookDeliveryDeps } from './webhooks.js';
 import type { WebhookRequest, WebhookResult } from '../modules/automations/webhook.js';
 import type { TxtResolver } from '../delivery/dns-check.js';
 import type { ProviderDomains } from '../delivery/provider-domains.js';
@@ -25,6 +26,8 @@ import {
   AUTOMATION_SWEEP_CRON,
   AUTOMATION_TICK_CRON,
   AUTOMATION_TICK_KEY,
+  WEBHOOK_TICK_CRON,
+  WEBHOOK_TICK_KEY,
   SESSION_CLEANUP_CRON,
   createQueueClient,
   ensureQueues,
@@ -46,6 +49,7 @@ import {
   failStalledImports,
   purgeOldCampaignTestSends,
   purgeOldFormConfirmations,
+  purgeIntegrationLogs,
   purgeExpiredImportRows,
   purgeExpiredSessions,
   purgeStaleUserTokens,
@@ -72,6 +76,12 @@ export interface WorkerOptions {
   };
   /** Automations (ADR-0013). Tests that drive them directly leave it out. */
   automations?: {
+    concurrency: number;
+    pollSeconds: number;
+    sendWebhook: (request: WebhookRequest) => Promise<WebhookResult>;
+  };
+  /** Outbound webhooks (ADR-0015). Tests that drive them directly leave it out. */
+  webhooks?: {
     concurrency: number;
     pollSeconds: number;
     sendWebhook: (request: WebhookRequest) => Promise<WebhookResult>;
@@ -131,6 +141,7 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
       const importRows = await purgeExpiredImportRows(options.db);
       const testSends = await purgeOldCampaignTestSends(options.db);
       const formConfirmations = await purgeOldFormConfirmations(options.db);
+      const integrationLogs = await purgeIntegrationLogs(options.db);
       const stalledCampaigns = await failStalledCampaigns(options.db);
       // A lost delivery job must not strand a campaign: give each campaign
       // waiting for or in delivery a job if it has none. One that has a job
@@ -160,6 +171,7 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
           importRows,
           testSends,
           formConfirmations,
+          integrationLogs,
           stalledCampaigns,
           inDelivery: inDelivery.length,
           deliveryJobsRestored: lost.length,
@@ -341,6 +353,10 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     ? await startAutomations(boss, options, options.automations, schedule)
     : null;
 
+  const webhookTimer = options.webhooks
+    ? await startWebhooks(boss, options, options.webhooks, schedule)
+    : null;
+
   if (schedule) {
     await boss.schedule(QUEUES.analyticsRollup.name, ANALYTICS_ROLLUP_CRON);
     await boss.schedule(QUEUES.sessionCleanup.name, SESSION_CLEANUP_CRON);
@@ -353,6 +369,7 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     stop: async (timeoutSeconds) => {
       stopping.abort();
       if (automationTimer) clearInterval(automationTimer);
+      if (webhookTimer) clearInterval(webhookTimer);
       await boss.stop({ graceful: true, timeout: timeoutSeconds * 1000, close: true });
     },
   };
@@ -432,5 +449,52 @@ async function startAutomations(
     boss
       .send(QUEUES.automationTick.name, {}, { singletonKey: AUTOMATION_TICK_KEY })
       .catch((err: unknown) => logger.warn({ err }, 'automation tick not queued'));
+  return setInterval(nudge, settings.pollSeconds * 1000);
+}
+
+/** Outbound webhook deliveries (ADR-0015). */
+async function startWebhooks(
+  boss: PgBoss,
+  options: WorkerOptions,
+  settings: NonNullable<WorkerOptions['webhooks']>,
+  schedule: boolean,
+): Promise<NodeJS.Timeout> {
+  const { logger } = options;
+  const deps: WebhookDeliveryDeps = {
+    db: options.db,
+    secretBox: options.domains.secretBox,
+    concurrency: settings.concurrency,
+    sendWebhook: settings.sendWebhook,
+    // Ids and error kinds only: never payloads or replies.
+    onError: (err, context) =>
+      logger.error(
+        { deliveryId: context.deliveryId, error: err instanceof Error ? err.name : 'unknown', err },
+        'webhook delivery failed',
+      ),
+  };
+  await boss.work(
+    QUEUES.webhookTick.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      const outcome = await handleWebhookTick(deps);
+      if (outcome.succeeded + outcome.retrying + outcome.failed + outcome.errors > 0) {
+        logger.info({ jobId: job.id, ...outcome }, 'webhooks delivered');
+      }
+      return outcome;
+    },
+  );
+  if (schedule) {
+    await boss.schedule(
+      QUEUES.webhookTick.name,
+      WEBHOOK_TICK_CRON,
+      {},
+      { singletonKey: WEBHOOK_TICK_KEY },
+    );
+  }
+  const nudge = () =>
+    boss
+      .send(QUEUES.webhookTick.name, {}, { singletonKey: WEBHOOK_TICK_KEY })
+      .catch((err: unknown) => logger.warn({ err }, 'webhook tick not queued'));
   return setInterval(nudge, settings.pollSeconds * 1000);
 }

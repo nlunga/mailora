@@ -1,6 +1,7 @@
 import {
   CLIENT_LABELS,
   DEVICE_LABELS,
+  formatRevenue,
   type CampaignReport,
   type CampaignTimelinePoint,
 } from '@mailora/shared';
@@ -129,6 +130,13 @@ function Report({ r }: { r: CampaignReport }) {
           value={numberFormat.format(t.clicksUnique)}
           detail={`${numberFormat.format(t.clicksTotal)} in total`}
         />
+        {r.orders > 0 && (
+          <Stat
+            label="Revenue from orders"
+            value={formatRevenue(r.revenue)}
+            detail={`${numberFormat.format(r.orders)} ${r.orders === 1 ? 'order' : 'orders'} within 5 days of a click`}
+          />
+        )}
       </dl>
       {(!r.trackOpens || !r.trackClicks) && (
         <Alert tone="info">

@@ -99,6 +99,10 @@ export function overview(over: Partial<AnalyticsOverview> = {}): AnalyticsOvervi
         at: new Date().toISOString(),
       },
     ],
+    revenue: {
+      current: { orders: 0, revenue: {}, attributedOrders: 0, attributedRevenue: {} },
+      previous: { orders: 0, revenue: {}, attributedOrders: 0, attributedRevenue: {} },
+    },
     refreshedAt: new Date().toISOString(),
     ...over,
   };
@@ -134,5 +138,7 @@ export const report = (over: Partial<CampaignReport> = {}): CampaignReport => ({
     { hour: '2026-12-10T09:00:00.000Z', opens: 200, clicks: 30 },
     { hour: '2026-12-10T10:00:00.000Z', opens: 120, clicks: 12 },
   ],
+  orders: 0,
+  revenue: {},
   ...over,
 });

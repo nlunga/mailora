@@ -24,7 +24,9 @@ import type {
   AutomationRunStatus,
   AutomationStatus,
   AutomationTrigger,
+  ApiKeyScope,
   BrandKit,
+  CommerceEventType,
   CampaignLinkStat,
   CampaignTimelinePoint,
   DkimStatus,
@@ -48,6 +50,10 @@ import type {
   SectionCategory,
   SegmentDefinition,
   TemplateCategory,
+  WebhookDeliveryStatus,
+  WebhookEndpointStatus,
+  WebhookEvent,
+  WebhookEventType,
 } from '@mailora/shared';
 import {
   CAMPAIGN_STATUSES,
@@ -295,6 +301,8 @@ export const contacts = pgTable(
     uniqueIndex('contacts_org_id_key').on(t.organisationId, t.id),
     uniqueIndex('contacts_org_email_key').on(t.organisationId, t.email),
     index('contacts_org_created_idx').on(t.organisationId, t.createdAt.desc(), t.id.desc()),
+    // API v1 `updatedSince` sync: oldest change first, keyset by (updated_at, id) (AUD-240).
+    index('contacts_org_updated_idx').on(t.organisationId, t.updatedAt, t.id),
     // Deliverability counts of bounced and suppressed addresses (slice 14).
     index('contacts_org_inactive_status_idx')
       .on(t.organisationId, t.emailStatus)
@@ -1544,4 +1552,189 @@ export const formConfirmationLimits = pgTable(
     sent: integer('sent').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.emailHash, t.day] })],
+);
+
+// ---- Public API, webhooks and e-commerce events (migration 0024, ADR-0015) ----
+
+/**
+ * API keys. Only the SHA-256 hash of the full key is stored; the prefix is
+ * kept in clear so people can tell keys apart. A key acts for the
+ * organisation, not for its creator.
+ */
+export const apiKeys = pgTable(
+  'api_keys',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    prefix: text('prefix').notNull(),
+    keyHash: text('key_hash').notNull(),
+    scopes: text('scopes').array().$type<ApiKeyScope[]>().notNull(),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+    revokedAt: timestamp('revoked_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('api_keys_org_id_key').on(t.organisationId, t.id),
+    uniqueIndex('api_keys_key_hash_key').on(t.keyHash),
+    index('api_keys_org_created_idx').on(t.organisationId, t.createdAt.desc()),
+    check('api_keys_name_length', sql`char_length(${t.name}) between 1 and 60`),
+    check('api_keys_prefix_format', sql`${t.prefix} ~ '^[A-Za-z0-9]{8}$'`),
+    check('api_keys_hash_format', sql`${t.keyHash} ~ '^[0-9a-f]{64}$'`),
+    check(
+      'api_keys_scopes',
+      sql`cardinality(${t.scopes}) between 1 and 4 and ${t.scopes} <@ array['contacts:read','contacts:write','campaigns:read','events:write']::text[]`,
+    ),
+  ],
+);
+
+/** One row per v1 request: no bodies, no query values (ADR-0015). Kept 30 days. */
+export const apiRequestLogs = pgTable(
+  'api_request_logs',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    apiKeyId: uuid('api_key_id'),
+    method: text('method').notNull(),
+    route: text('route').notNull(),
+    status: smallint('status').notNull(),
+    errorCode: text('error_code'),
+    durationMs: integer('duration_ms').notNull(),
+    ipAddress: inet('ip_address'),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('api_request_logs_org_idx').on(t.organisationId, t.id.desc()),
+    index('api_request_logs_time_idx').on(t.occurredAt),
+    foreignKey({
+      name: 'api_request_logs_key_fk',
+      columns: [t.organisationId, t.apiKeyId],
+      foreignColumns: [apiKeys.organisationId, apiKeys.id],
+    }).onDelete('cascade'),
+    check('api_request_logs_route_length', sql`char_length(${t.route}) <= 200`),
+    check('api_request_logs_error_length', sql`char_length(${t.errorCode}) <= 60`),
+  ],
+);
+
+/** Outbound webhook endpoints. The signing secret is sealed with DATA_ENCRYPTION_KEY. */
+export const webhookEndpoints = pgTable(
+  'webhook_endpoints',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    url: text('url').notNull(),
+    description: text('description'),
+    events: text('events').array().$type<WebhookEvent[]>().notNull(),
+    secretEnc: text('secret_enc').notNull(),
+    status: text('status').$type<WebhookEndpointStatus>().notNull().default('active'),
+    disabledReason: text('disabled_reason'),
+    consecutiveFailures: integer('consecutive_failures').notNull().default(0),
+    lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('webhook_endpoints_org_id_key').on(t.organisationId, t.id),
+    index('webhook_endpoints_org_idx').on(t.organisationId, t.createdAt),
+    check('webhook_endpoints_status', sql`${t.status} in ('active', 'disabled')`),
+    check('webhook_endpoints_url_length', sql`char_length(${t.url}) between 9 and 2000`),
+    check('webhook_endpoints_events', sql`cardinality(${t.events}) between 1 and 20`),
+  ],
+);
+
+/**
+ * The webhook outbox: one row per event per subscribed endpoint, written in
+ * the transaction of the change. The payload is kept 30 days.
+ */
+export const webhookDeliveries = pgTable(
+  'webhook_deliveries',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    organisationId: uuid('organisation_id').notNull(),
+    endpointId: uuid('endpoint_id').notNull(),
+    eventId: uuid('event_id').notNull(),
+    eventType: text('event_type').$type<WebhookEventType>().notNull(),
+    payload: jsonb('payload').notNull(),
+    status: text('status').$type<WebhookDeliveryStatus>().notNull().default('pending'),
+    attempts: smallint('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).defaultNow(),
+    responseStatus: smallint('response_status'),
+    error: text('error'),
+    durationMs: integer('duration_ms'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true }),
+  },
+  (t) => [
+    foreignKey({
+      name: 'webhook_deliveries_endpoint_fk',
+      columns: [t.organisationId, t.endpointId],
+      foreignColumns: [webhookEndpoints.organisationId, webhookEndpoints.id],
+    }).onDelete('cascade'),
+    index('webhook_deliveries_due_idx')
+      .on(t.endpointId, t.nextAttemptAt, t.id)
+      .where(sql`${t.status} = 'pending'`),
+    index('webhook_deliveries_endpoint_idx').on(t.endpointId, t.id.desc()),
+    index('webhook_deliveries_created_idx').on(t.createdAt),
+    // Endpoint list: the last 24 hours' counts, a bounded range scan (AUD-248).
+    index('webhook_deliveries_endpoint_created_idx').on(t.endpointId, t.createdAt),
+    check('webhook_deliveries_status', sql`${t.status} in ('pending', 'succeeded', 'failed')`),
+    check(
+      'webhook_deliveries_pending_due',
+      sql`(${t.status} = 'pending') = (${t.nextAttemptAt} is not null)`,
+    ),
+    check('webhook_deliveries_error_length', sql`char_length(${t.error}) <= 300`),
+  ],
+);
+
+/**
+ * Orders and abandoned carts sent through the API, only for known contacts.
+ * `external_id` is unique per organisation and type, so retries count once.
+ */
+export const commerceEvents = pgTable(
+  'commerce_events',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    contactId: uuid('contact_id').notNull(),
+    type: text('type').$type<CommerceEventType>().notNull(),
+    externalId: text('external_id').notNull(),
+    currency: text('currency').notNull(),
+    totalMinor: bigint('total_minor', { mode: 'number' }).notNull(),
+    items: jsonb('items').notNull(),
+    url: text('url'),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Cleared (by hand-written FK) if the campaign is deleted. */
+    attributedCampaignId: uuid('attributed_campaign_id'),
+  },
+  (t) => [
+    uniqueIndex('commerce_events_org_id_key').on(t.organisationId, t.id),
+    uniqueIndex('commerce_events_external_key').on(t.organisationId, t.type, t.externalId),
+    index('commerce_events_org_time_idx').on(t.organisationId, t.type, t.occurredAt),
+    index('commerce_events_campaign_idx')
+      .on(t.organisationId, t.attributedCampaignId)
+      .where(sql`${t.attributedCampaignId} is not null`),
+    index('commerce_events_contact_idx').on(t.organisationId, t.contactId),
+    foreignKey({
+      name: 'commerce_events_contact_fk',
+      columns: [t.organisationId, t.contactId],
+      foreignColumns: [contacts.organisationId, contacts.id],
+    }).onDelete('cascade'),
+    check('commerce_events_type', sql`${t.type} in ('order_placed', 'cart_abandoned')`),
+    check('commerce_events_currency', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+    check('commerce_events_total', sql`${t.totalMinor} >= 0`),
+    check('commerce_events_external_length', sql`char_length(${t.externalId}) between 1 and 100`),
+  ],
 );

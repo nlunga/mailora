@@ -9,6 +9,9 @@ import type { Database } from './db/client.js';
 import type { JobSender } from './jobs/queue.js';
 import { AppError } from './lib/errors.js';
 import { registerOriginCheck } from './lib/csrf.js';
+import { apiV1Routes } from './modules/api-v1/routes.js';
+import { apiKeyRoutes } from './modules/integrations/keys.js';
+import { webhookEndpointRoutes } from './modules/webhooks/routes.js';
 import { LoginThrottle } from './lib/login-throttle.js';
 import { serializeError } from './lib/log-serializers.js';
 import { accountRoutes } from './modules/auth/account-routes.js';
@@ -170,6 +173,9 @@ export async function buildApp({
   await app.register(automationRoutes);
   await app.register(formRoutes);
   await app.register(formPublicRoutes);
+  await app.register(apiV1Routes);
+  await app.register(apiKeyRoutes);
+  await app.register(webhookEndpointRoutes);
   await app.register(
     webhookRoutes(
       webhooks ?? {

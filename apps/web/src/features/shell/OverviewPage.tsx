@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import type { AnalyticsActivity, AnalyticsOverview } from '@mailora/shared';
+import { formatRevenue, type AnalyticsActivity, type AnalyticsOverview } from '@mailora/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Card } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
@@ -156,6 +156,31 @@ function Figures({ data }: { data: AnalyticsOverview }) {
           hint={`${numberFormat.format(c.newContacts)} added in this period`}
         />
       </section>
+      {(data.revenue.current.orders > 0 || data.revenue.previous.orders > 0) && (
+        <section
+          aria-label="Orders and revenue"
+          className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        >
+          <KpiTile
+            label="Orders"
+            value={numberFormat.format(data.revenue.current.orders)}
+            change={delta(data.revenue.current.orders, data.revenue.previous.orders, 'count')}
+            hint="Sent to Mailora by your shop"
+          />
+          <KpiTile
+            label="Revenue"
+            value={formatRevenue(data.revenue.current.revenue)}
+            change={null}
+            noChangeText={`Previous period: ${formatRevenue(data.revenue.previous.revenue)}`}
+          />
+          <KpiTile
+            label="Revenue from campaigns"
+            value={formatRevenue(data.revenue.current.attributedRevenue)}
+            change={null}
+            noChangeText={`${numberFormat.format(data.revenue.current.attributedOrders)} orders within 5 days of a click`}
+          />
+        </section>
+      )}
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="p-5">
           <TrendChart

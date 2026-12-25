@@ -318,6 +318,7 @@ describe('sendWebhook over the connection', () => {
       ok: false,
       retry: false,
       detail: 'Redirects are not followed (HTTP 302).',
+      status: 302,
     });
   });
 

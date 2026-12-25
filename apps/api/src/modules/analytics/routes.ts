@@ -9,7 +9,7 @@
  */
 import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   addDays,
@@ -29,6 +29,7 @@ import {
   type CampaignStatus,
   type EngagementRates,
   type EngagementTotals,
+  type RevenueSummary,
 } from '@mailora/shared';
 import type { Transaction } from '../../db/client.js';
 import { recordAudit } from '../../lib/audit.js';
@@ -167,6 +168,60 @@ async function campaignRows(
   }));
 }
 
+/** Orders in a time range (ADR-0015): all, and those attributed to a campaign, per currency. */
+async function revenueSummary(
+  tx: Transaction,
+  organisationId: string,
+  start: SQL,
+  end: SQL,
+): Promise<RevenueSummary> {
+  const rows = (
+    await tx.execute<{
+      currency: string;
+      orders: number;
+      total: string;
+      a_orders: number;
+      a_total: string;
+    }>(sql`
+      select currency, count(*)::int as orders, sum(total_minor)::text as total,
+             count(attributed_campaign_id)::int as a_orders,
+             coalesce(sum(total_minor) filter (where attributed_campaign_id is not null), 0)::text as a_total
+      from commerce_events
+      where organisation_id = ${organisationId} and type = 'order_placed'
+        and occurred_at >= ${start} and occurred_at < ${end}
+      group by currency order by currency`)
+  ).rows;
+  const out: RevenueSummary = {
+    orders: 0,
+    revenue: {},
+    attributedOrders: 0,
+    attributedRevenue: {},
+  };
+  for (const r of rows) {
+    out.orders += r.orders;
+    out.attributedOrders += r.a_orders;
+    out.revenue[r.currency] = Number(r.total);
+    if (Number(r.a_total) > 0) out.attributedRevenue[r.currency] = Number(r.a_total);
+  }
+  return out;
+}
+
+/** Orders attributed to one campaign, per currency (ADR-0015). */
+async function campaignRevenue(tx: Transaction, organisationId: string, campaignId: string) {
+  const rows = (
+    await tx.execute<{ currency: string; orders: number; total: string }>(sql`
+      select currency, count(*)::int as orders, sum(total_minor)::text as total
+      from commerce_events
+      where organisation_id = ${organisationId} and attributed_campaign_id = ${campaignId}
+        and type = 'order_placed'
+      group by currency`)
+  ).rows;
+  return {
+    orders: rows.reduce((n, r) => n + r.orders, 0),
+    revenue: Object.fromEntries(rows.map((r) => [r.currency, Number(r.total)])),
+  };
+}
+
 /** Range bounds as timestamps: from 00:00 UTC on `from` to the end of `to`. */
 const bounds = (from: string, to: string) => ({
   start: sql`(${from}::date)::timestamp at time zone 'UTC'`,
@@ -276,6 +331,12 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
         const org = organisationId;
         const current = await period(tx, org, range.from, range.to);
         const previous = await period(tx, org, prev.from, prev.to);
+        const cur = bounds(range.from, range.to);
+        const before = bounds(prev.from, prev.to);
+        const revenue = {
+          current: await revenueSummary(tx, org, cur.start, cur.end),
+          previous: await revenueSummary(tx, org, before.start, before.end),
+        };
         const [contacts] = (
           await tx.execute<{ total: number; active: number }>(sql`
             select (select count(*) from contacts where organisation_id = ${org})::int as total,
@@ -391,6 +452,7 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
           days: [...byDay.values()],
           campaigns,
           activity,
+          revenue,
           refreshedAt: fresh?.at ? new Date(fresh.at).toISOString() : null,
         };
       },
@@ -565,6 +627,7 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
       devices: s.devices,
       clients: s.clients,
       timeline: s.timeline,
+      ...(await campaignRevenue(tx, organisationId, id)),
     };
   }
 

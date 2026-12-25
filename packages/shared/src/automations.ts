@@ -74,6 +74,8 @@ export const TRIGGER_TYPES = [
   'date',
   'campaign_activity',
   'form_submitted',
+  'order_placed',
+  'cart_abandoned',
 ] as const;
 export type TriggerType = (typeof TRIGGER_TYPES)[number];
 export const TRIGGER_LABELS: Record<TriggerType, string> = {
@@ -83,6 +85,8 @@ export const TRIGGER_LABELS: Record<TriggerType, string> = {
   date: 'Reaches a date',
   campaign_activity: 'Opens or clicks a campaign',
   form_submitted: 'Submits a form',
+  order_placed: 'Places an order',
+  cart_abandoned: 'Abandons a cart',
 };
 
 export const automationTriggerSchema = z.discriminatedUnion('type', [
@@ -112,8 +116,11 @@ export const automationTriggerSchema = z.discriminatedUnion('type', [
     campaignId: z.uuid(),
     action: z.enum(['opened', 'clicked']),
   }),
-  /** A sign-up form (ADR-0014): when the person is, or becomes, subscribed through it. */
+  /** A sign-up form (ADR-0014): when the person becomes subscribed through it. */
   z.object({ type: z.literal('form_submitted'), formId: z.uuid() }),
+  /** E-commerce events sent through the API (ADR-0015). */
+  z.object({ type: z.literal('order_placed') }),
+  z.object({ type: z.literal('cart_abandoned') }),
 ]);
 export type AutomationTrigger = z.output<typeof automationTriggerSchema>;
 

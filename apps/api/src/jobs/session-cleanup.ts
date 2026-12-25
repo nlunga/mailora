@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { INTEGRATION_LIMITS } from '@mailora/shared';
 import type { Database } from '../db/client.js';
 import { QUEUES } from './queue.js';
 
@@ -133,6 +134,14 @@ export async function purgeOldCampaignTestSends(db: Database, batchSize = 5_000)
 export async function purgeOldFormConfirmations(db: Database, batchSize = 5_000): Promise<number> {
   const result = await db.execute<{ n: number }>(
     sql`select app_purge_old_form_confirmations(${batchSize}) as n`,
+  );
+  return Number(result.rows[0]?.n ?? 0);
+}
+
+/** Delete API request logs and finished webhook deliveries older than the retention (ADR-0015). */
+export async function purgeIntegrationLogs(db: Database, batchSize = 5_000): Promise<number> {
+  const result = await db.execute<{ n: number }>(
+    sql`select app_purge_integration_logs(${INTEGRATION_LIMITS.logRetentionDays}, ${batchSize}) as n`,
   );
   return Number(result.rows[0]?.n ?? 0);
 }

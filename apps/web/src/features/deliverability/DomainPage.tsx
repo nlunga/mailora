@@ -4,6 +4,7 @@ import type { DnsRecordInstruction } from '@mailora/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
+import { CopyButton } from '../../components/ui/CopyButton';
 import { Card } from '../../components/ui/Card';
 import { ConfirmButton } from '../../components/ui/ConfirmButton';
 import { PageHeader } from '../../components/ui/PageHeader';
@@ -27,25 +28,6 @@ const PURPOSE: Record<DnsRecordInstruction['purpose'], { title: string; why: str
     why: 'Tells receivers what to do with mail that fails the checks. Gmail and Yahoo expect one from bulk senders. This starting policy only monitors.',
   },
 };
-
-function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      variant="secondary"
-      size="sm"
-      aria-label={`Copy ${label}`}
-      onClick={() => {
-        void navigator.clipboard?.writeText(value).then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2000);
-        });
-      }}
-    >
-      {copied ? 'Copied' : 'Copy'}
-    </Button>
-  );
-}
 
 function RecordRow({ record }: { record: DnsRecordInstruction }) {
   const purpose = PURPOSE[record.purpose];

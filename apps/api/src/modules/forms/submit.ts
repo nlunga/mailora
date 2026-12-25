@@ -24,6 +24,7 @@ import { withTenant } from '../../db/tenant.js';
 import { QUEUES, type JobSender, type PlatformEmailJob } from '../../jobs/queue.js';
 import { transactionExecutor } from '../../jobs/tx-executor.js';
 import { AppError, isUniqueViolation } from '../../lib/errors.js';
+import { emitWebhookEvents } from '../webhooks/emit.js';
 import {
   emailHash,
   isOnSuppressionList,
@@ -269,6 +270,17 @@ export async function submitForm(
 
     await recordContactEvents(tx, ctx, events);
     await bumpFormStat(tx, organisationId, form.id, 'submissions');
+    await emitWebhookEvents(tx, organisationId, [
+      {
+        type: 'form.submitted',
+        data: {
+          form: { id: form.public_id, name: form.name },
+          contact: { id: contactId, email: valid.email },
+          newContact: created,
+          audienceId: audience.id,
+        },
+      },
+    ]);
     if (created) await bumpFormStat(tx, organisationId, form.id, 'new_contacts');
 
     return submitAnswer(form.content, audience.double_opt_in);

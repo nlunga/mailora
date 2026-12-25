@@ -14,7 +14,7 @@ import {
 import { purgeOldFormConfirmations } from '../src/jobs/session-cleanup.js';
 import { withTenant } from '../src/db/tenant.js';
 import { signFormToken } from '../src/modules/forms/form-token.js';
-import { clientKey } from '../src/modules/forms/public-routes.js';
+import { clientKey } from '../src/lib/client-key.js';
 import {
   MemoryMailer,
   ORIGIN,

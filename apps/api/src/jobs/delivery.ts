@@ -59,6 +59,7 @@ import {
 } from '../delivery/unsubscribe-token.js';
 import { dkimKeyContext } from '../delivery/dkim.js';
 import { personaliseTracking, prepareTracking, signTrackingToken } from '../delivery/tracking.js';
+import { emitWebhookEvents } from '../modules/webhooks/emit.js';
 import { recordAudit } from '../lib/audit.js';
 import { markCampaignChanged } from '../modules/analytics/dirty.js';
 import type { SecretBox } from '../lib/secret-box.js';
@@ -986,6 +987,29 @@ async function finishOrWait(
         skipped: byStatus.skipped ?? 0,
       },
     });
+    // Outbound webhook (ADR-0015), for campaigns people send, not automation emails.
+    if (campaign.kind === 'regular') {
+      const [info] = (
+        await tx.execute<{ name: string; subject: string }>(sql`
+          select name, subject from campaigns
+          where organisation_id = ${job.organisationId} and id = ${job.campaignId}`)
+      ).rows;
+      await emitWebhookEvents(tx, job.organisationId, [
+        {
+          type: 'campaign.sent',
+          data: {
+            campaign: {
+              id: job.campaignId,
+              name: info?.name ?? null,
+              subject: info?.subject ?? null,
+            },
+            sent: byStatus.sent ?? 0,
+            failed: byStatus.failed ?? 0,
+            skipped: byStatus.skipped ?? 0,
+          },
+        },
+      ]);
+    }
     return { completed: true } as const;
   });
   if ('stopped' in decision) return { status: 'skipped', reason: 'no longer sending' };

@@ -118,7 +118,7 @@ export function isPublicAddress(address: string): boolean {
 export type WebhookResult =
   | { ok: true; status: number }
   /** `retry`: worth trying again later (network, timeout, 5xx, 429, 408). */
-  | { ok: false; retry: boolean; detail: string };
+  | { ok: false; retry: boolean; detail: string; status?: number };
 
 export interface WebhookRequest {
   url: string;
@@ -126,6 +126,8 @@ export interface WebhookRequest {
   secret: string;
   /** Unique per step of a run: receivers can drop repeats (delivery is at least once). */
   idempotencyKey: string;
+  /** Outbound webhooks (ADR-0015): the event id, the same on every retry. */
+  webhookId?: string;
 }
 
 export type Lookup = (
@@ -272,6 +274,7 @@ export async function sendWebhook(
           'user-agent': 'Mailora-Webhook/1',
           'mailora-signature': signWebhook(request.secret, request.body, nowSeconds),
           'idempotency-key': request.idempotencyKey,
+          ...(request.webhookId ? { 'mailora-webhook-id': request.webhookId } : {}),
         },
         signal: deadline,
         agent: false,
@@ -291,10 +294,11 @@ export async function sendWebhook(
               ok: false,
               retry: false,
               detail: `Redirects are not followed (HTTP ${status}).`,
+              status,
             });
           } else {
             const retry = status >= 500 || status === 429 || status === 408;
-            finish({ ok: false, retry, detail: `The address replied HTTP ${status}.` });
+            finish({ ok: false, retry, detail: `The address replied HTTP ${status}.`, status });
           }
         };
         res.on('end', done);

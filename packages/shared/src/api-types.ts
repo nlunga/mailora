@@ -1,3 +1,4 @@
+import type { RevenueSummary } from './integrations.js';
 import type { OrganisationRole, Permission } from './permissions.js';
 import type { EmailDocument, EmailRow } from './email/document.js';
 import type { BrandKit } from './email/brand.js';
@@ -590,6 +591,10 @@ export interface CampaignReport {
   devices: Record<string, number>;
   clients: Record<string, number>;
   timeline: CampaignTimelinePoint[];
+  /** Orders attributed to the campaign (ADR-0015): a person clicked it within 5 days before. */
+  orders: number;
+  /** Their revenue per currency, in minor units. */
+  revenue: Record<string, number>;
 }
 
 export interface CampaignPerformanceRow {
@@ -649,6 +654,11 @@ export interface AnalyticsOverview {
   days: AnalyticsDay[];
   campaigns: CampaignPerformanceRow[];
   activity: AnalyticsActivity[];
+  /** Orders sent through the API in the period and the one before (ADR-0015). */
+  revenue: {
+    current: RevenueSummary;
+    previous: RevenueSummary;
+  };
   /** The oldest figure shown was computed at this time (they refresh every few minutes). */
   refreshedAt: string | null;
 }

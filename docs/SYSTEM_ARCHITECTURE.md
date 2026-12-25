@@ -35,6 +35,7 @@ or Amazon SES, ADR-0010). SES reports bounces, complaints and deliveries to the 
 | `analytics.rollup` | cron `*/5 * * * *` | `jobs/analytics.ts`: recomputes `campaign_stats` for dirty and active campaigns, then each affected organisation's `org_daily_stats` from 7 days back; each organisation's marks are taken inside the refreshing transaction, so a failure keeps them (ADR-0012) | `singleton`, concurrency 1, 1 retry, 10 min expiry |
 | `automations.tick` | cron every minute, plus a nudge every `AUTOMATION_POLL_SECONDS` (10 s) | `jobs/automations.ts`: due runs of active automations (`app_due_automation_runs`, 200 at a time, at most 25 per organisation, organisations interleaved), claimed with `SKIP LOCKED`, `AUTOMATION_CONCURRENCY` (2) at once; each step commits on its own; webhooks run outside the transaction under a 60 s lease; stops after 45 s (ADR-0013) | `stately` with one singleton key (never two ticks), concurrency 1 |
 | `automations.sweep` | cron every minute | each automation in its own transaction, a failure logged and skipped; date triggers (once a day per automation, UTC, 5,000 at a time) and campaign-activity triggers (from a watermark up to one minute ago) | `singleton`, concurrency 1 |
+| `webhooks.tick` | cron every minute, plus a nudge every `AUTOMATION_POLL_SECONDS` (10 s) | `jobs/webhooks.ts`: due deliveries (`app_due_webhook_deliveries`), each claimed with a 60 s lease and its attempt counted, signed and sent outside the transaction by the automation webhook sender (SSRF guard, pinned address, no redirects, 5 s), then recorded: success, a retry after 1 m, 5 m, 30 m, 2 h, 6 h or 24 h, or failure (7 attempts, or at once when the address can never work); 50 failures in a row turn the endpoint off; stops after 45 s (ADR-0015) | `stately` with one singleton key, concurrency 1 |
 
 Queues and their policies are declared once in `jobs/queue.ts` and created or updated idempotently at
 worker start.
@@ -101,6 +102,22 @@ thank-you and double opt-in confirmation pages, no JavaScript, a CSP per page). 
 resolved to its organisation by a `SECURITY DEFINER` function, then `submit.ts` runs in that
 tenant's transaction: contact, tags, subscription, consent history, stats, and the confirmation
 email job (`email.platform`, kind `form-confirmation`) enqueued in the same transaction.
+
+The public API (`modules/api-v1`, ADR-0015) is one encapsulated plugin under `/api/v1`. Its
+`onRequest` hook takes a Bearer key (sessions are refused there and the origin check does not
+apply), counts bad keys per IP, resolves the key's hash through `app_api_key_by_hash`, and applies
+the per-key limit with `RateLimit-*` headers. `inApiScope` checks the route's scope and opens the
+tenant transaction; contact routes share `modules/contacts/operations.ts` with the web app, so
+consent, the resubscribe refusal, suppression and history (source `api`) are the same rules.
+`onSend` writes the request log (route pattern, status, error code, duration). The OpenAPI
+document at `/api/v1/openapi.json` is generated from `openapi.ts`, and a test checks it names every
+registered route. Keys are managed under `/api/integrations/api-keys` (session, `integrations:*`).
+
+Outbound webhooks (`modules/webhooks`) are an outbox: `emit.ts` inserts one delivery per
+subscribed endpoint in the transaction that made the change (contacts through
+`recordContactEvents`, forms, campaigns, commerce events); imports emit nothing. The worker's
+`webhooks.tick` sends them; the API never calls customer URLs itself, so "Send test" queues a
+`ping`.
 
 ### Request lifecycle (organisation-scoped endpoint)
 

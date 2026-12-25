@@ -35,7 +35,7 @@ import { withTenant } from '../../db/tenant.js';
 import { AppError } from '../../lib/errors.js';
 import { WindowCounter } from '../../lib/window-counter.js';
 import { quietRoute } from '../analytics/tracking-routes.js';
-import { ipv6Groups } from '../automations/webhook.js';
+import { clientKey } from '../../lib/client-key.js';
 import { hashToken } from '../auth/sessions.js';
 import { checkFormToken, signFormToken } from './form-token.js';
 import { pageCsp, renderFormPage, renderMessagePage, type PageForm } from './pages.js';
@@ -507,22 +507,6 @@ export async function formPublicRoutes(app: FastifyInstance): Promise<void> {
       );
     },
   );
-}
-
-/**
- * The limiter key for a client address: IPv6 by its /64 prefix (AUD-221),
- * because one host is usually given a whole /64 and can rotate within it.
- * IPv4 and IPv4-mapped addresses as they are.
- */
-export function clientKey(ip: string): string {
-  const groups = ipv6Groups(ip);
-  if (!groups) return ip;
-  const mapped = groups.slice(0, 6).every((g, i) => (i === 5 ? g === 0xffff : g === 0));
-  if (mapped) return ip;
-  return `${groups
-    .slice(0, 4)
-    .map((g) => g.toString(16))
-    .join(':')}::/64`;
 }
 
 function parsePublicId(params: unknown): { publicId: string } {

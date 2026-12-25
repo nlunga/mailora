@@ -213,6 +213,22 @@ This Mac, local PostgreSQL, through the API routes in-process (300 each, one aft
 - Each view and submission upserts one `form_daily_stats` row: contention only within one very busy form. The in-memory limiters hold at most 50,000 IP keys and 10,000 form keys.
 - Not measured on the target VPS.
 
+### Public API and webhooks (slice 18, 2026-12-25)
+
+This Mac, local PostgreSQL, through the API routes in-process (one after another, within the per-key limit):
+
+| Request                                                                   | p50    | p95    |
+| ------------------------------------------------------------------------- | ------ | ------ |
+| `POST /api/v1/contacts` (key lookup, contact, history, outbox row, log)   | 4.1 ms | 6.0 ms |
+| `GET /api/v1/contacts?limit=50`                                           | 2.2 ms | 4.2 ms |
+| `POST /api/v1/events` (match, attribution, insert, triggers, outbox, log) | 4.6 ms | 8.9 ms |
+
+- One webhook tick claimed, signed and recorded 165 deliveries in 94 ms with a sender that answers at once; real sends are bounded by the receivers (5 s each, `AUTOMATION_CONCURRENCY` at a time, 45 s a tick).
+- Touch triggers (migration 0025, AUD-239), measured in the test database with 100,000 contacts: inserting 100,000 memberships 1.75 s → 3.7 s (about 10 ms more per 500-row import batch; contacts created in the same transaction are skipped); deleting a 100,000-member audience 77 ms → 345 ms (cascaded removals are not counted as contact changes; counting them took 2.4 s).
+- `updatedSince` pages and the endpoint list's counts are index scans (migration 0025); the counts stop at 10,001 rows per endpoint.
+- Each v1 request writes one log row (a throttled key: one per window); `last_used_at` is written at most once a minute per key. The in-memory limiters hold at most one counter per key and per bad-key IP.
+- Not measured on the target VPS.
+
 ## Budgets
 
 | Resource       | Budget (2 GB host)                                                                           |

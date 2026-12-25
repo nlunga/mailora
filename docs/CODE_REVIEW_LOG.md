@@ -583,3 +583,46 @@ The self-review found AUD-059 and AUD-060 (both fixed) and three layout problems
 - Automated browser test for the pop-up path (AUD-223); measure on the target host.
 
 **Final status: Approved with follow-ups.**
+
+## 2026-12-25: Slice 18: public API, API keys, outbound webhooks and e-commerce events
+
+- **Scope:**
+  - Shared: `integrations.ts` (limits, scopes, key format, webhook events and retry schedule, endpoint and commerce schemas, v1 request schemas, revenue formatting), `order_placed` and `cart_abandoned` triggers in `automations.ts`, revenue in the analytics types.
+  - API: migration `0024_public_api` (five tables with forced RLS, three `SECURITY DEFINER` functions); `modules/api-v1` (key hook, scopes, limits, request log, contacts, lists, campaigns, events, OpenAPI); `modules/integrations/keys.ts`; `modules/webhooks` (outbox emitters, endpoint routes); `jobs/webhooks.ts` and its queue; `modules/contacts/operations.ts` (contact rules shared by the app and v1); emitters in contacts, forms and delivery; revenue in analytics; `lib/client-key.ts`; `WindowCounter.take`.
+  - Web: Settings → Integrations (keys, webhooks, request log), the webhook page (settings, test, secret rotation, on/off, delivery log with payloads and resend), revenue on the dashboard and campaign report, the commerce triggers, `CopyButton` shared.
+  - Tests: `test/api-v1.test.ts`, `test/webhooks.test.ts`, web `IntegrationsPage.test.tsx`, `e2e/tests/integrations.spec.ts`.
+  - Docs: ADR-0015; database, security, architecture, deployment, performance, testing, roadmap and status updates.
+- **Intended behaviour:** brief §10 (public REST API, API keys, webhooks, Zapier-style integrations through webhooks) and the e-commerce parts of §7 and §9 (order and abandoned-cart triggers, conversions and revenue), under the consent rules (AUD-045) and tenant isolation.
+- **Reviewer type:** (1) author self-review with mutation checks, E2E and a latency measurement; (2) **independent review** on 2026-12-25 by a separate read-only review agent (it ran the API v1 and webhook tests, 23 passed, and probed the schemas). Its findings were fixed the same day and verified by tests and mutation checks, not re-reviewed.
+
+### Checks executed
+
+| Check                             | Result                                                                                                                                                                                    |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                   | Pass: email 33, shared 109, api 558 (+2 opt-in skipped), web 191 (891 tests) after the review fixes; build ok; entry chunk 117.38 KB gzip (budget 130)                                    |
+| `npm run e2e` (desktop + Pixel 7) | Pass: 41 passed, 5 skipped by design, before and after the review fixes (the integrations spec failed first on the revoke button's name, AUD-233)                                         |
+| Measurement                       | v1 create p50 4.1 ms, p95 6.0 ms; list p50 2.2 ms; event p50 4.6 ms; webhook tick 165 deliveries in 94 ms (fake receiver)                                                                 |
+| Mutation checks                   | 16 (scope, per-key limit, three key-lookup conditions, consent ×2, resubscribe, import filter, retries ×2, auto-disable, attribution and others), all caught after AUD-230–232            |
+| Migrations                        | 0024 applied to the development database; its request-log index was corrected before any commit and swapped by hand on the development and test databases; `db:generate` reports no drift |
+
+### Findings
+
+- **Self-review:**
+  - P4, fixed: the "nothing for imports" test ran no import (AUD-230); the attribution window and consent on the v1 subscription route had no failing test (AUD-231, AUD-232, found by mutation checks); the revoke button hid its armed label from screen readers (AUD-233, found by E2E).
+  - P4, open: webhook payloads keep a deleted contact's data until the 30-day purge (AUD-234); API key limits are per process (AUD-235).
+  - Accepted: webhook addresses are checked for form when saved and for resolved addresses at each send (AUD-236).
+  - Traced: RLS on all five tables; the definer functions' conditions (revoked, expired, suspended organisation, active endpoints only); sessions refused on `/api/v1`; secrets shown once with `no-store` and sealed; delivery payloads behind `contacts:read`; consent and resubscribe rules shared with the app; outbox rows in the same transaction; imports emit nothing.
+
+- **Independent review:** changes required. Two P2s, five P3s, five P4s, all fixed (AUD-246 partly accepted: `matched` stays visible to `events:write` keys):
+  - P2: the per-IP bad-key limit also blocks valid keys from a shared address (AUD-237); an email change frees a complained or unsubscribed address for re-creation (AUD-238, existed in the app before).
+  - P3: `updatedSince` misses subscription and tag changes (AUD-239) and has no index (AUD-240); manual disable strands pending deliveries (AUD-241); backdated orders start automations (AUD-242); bulk deletion sends no `contact.deleted` (AUD-243).
+  - P4: poison deliveries retried without limit (AUD-244), concurrent upsert 409 (AUD-245), contact membership visible to `events:write` keys (AUD-246), 429s still logged (AUD-247), endpoint list counts scan (AUD-248).
+  - Test gaps named: scopes checked on 3 routes only (a table over every route is needed), and no tests for the cases above.
+  - Traced and held: key format, hashing and lookup; every route's scope; sessions refused and the origin exemption safe; roles; RLS and composite keys on all five tables; cursors; consent and resubscribe rules (apart from AUD-238); SSRF guard and signing; secrets sealed, shown once, never listed or audited; outbox in the caller's transaction; atomic claim and lease; retry indexing; auto-disable audited once; commerce idempotency and attribution; no XSS in payload display.
+
+### Follow-ups
+
+- AUD-234 and AUD-235 remain open; measure on the target host.
+- AUD-234 and AUD-235; measure on the target host.
+
+**Final status: Approved with follow-ups.**

@@ -30,6 +30,9 @@ export function defaultTrigger(type: TriggerType, l: Lookups): AutomationTrigger
       return { type, campaignId: l.campaigns[0]?.id ?? '', action: 'opened' };
     case 'form_submitted':
       return { type, formId: l.forms[0]?.id ?? '' };
+    case 'order_placed':
+    case 'cart_abandoned':
+      return { type };
   }
 }
 
@@ -183,6 +186,14 @@ export function TriggerFields({
             double opt-in.
           </p>
         </>
+      )}
+      {(trigger.type === 'order_placed' || trigger.type === 'cart_abandoned') && (
+        <p className="text-xs text-ink-500">
+          Starts when your shop sends{' '}
+          {trigger.type === 'order_placed' ? 'an order' : 'an abandoned cart'} for a contact through
+          the API (Settings → Integrations). Only contacts subscribed to the automation’s audience
+          enter.
+        </p>
       )}
     </div>
   );

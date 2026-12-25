@@ -15,7 +15,13 @@ export interface TriggerEvent {
   audienceId?: string | null;
   source: string;
   /** Details for triggers, not stored with the history. */
-  trigger?: { tagIdsAdded?: string[]; fields?: string[]; formId?: string };
+  trigger?: {
+    tagIdsAdded?: string[];
+    fields?: string[];
+    formId?: string;
+    /** An order or abandoned cart sent through the API (ADR-0015). */
+    commerce?: 'order_placed' | 'cart_abandoned';
+  };
 }
 
 type ListeningAutomation = {
@@ -32,6 +38,7 @@ function triggerTypes(events: TriggerEvent[]): TriggerType[] {
     if (e.trigger?.tagIdsAdded?.length) types.add('tag_added');
     if (e.trigger?.fields?.length) types.add('field_updated');
     if (e.trigger?.formId) types.add('form_submitted');
+    if (e.trigger?.commerce) types.add(e.trigger.commerce);
   }
   return [...types];
 }
@@ -51,6 +58,9 @@ function matches(trigger: AutomationTrigger, audienceId: string, e: TriggerEvent
       return e.source !== 'import' && (e.trigger?.fields ?? []).includes(trigger.field);
     case 'form_submitted':
       return e.trigger?.formId === trigger.formId;
+    case 'order_placed':
+    case 'cart_abandoned':
+      return e.trigger?.commerce === trigger.type;
     default:
       return false;
   }

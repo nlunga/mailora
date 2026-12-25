@@ -124,3 +124,12 @@ See `.env.example`. Production additionally requires:
 - `/api/f/*` answers any origin (CORS without credentials); keep `TRUST_PROXY` right, because the per-IP submission limits (5 a minute, 30 an hour) key on the client address.
 - Confirmation emails go through the platform mailer (`SMTP_*`/SES settings for platform email) from the platform address, with links to `APP_ORIGIN/f/confirm/…`; `APP_ORIGIN` must be the public origin that serves `/f/`.
 - Rate limits and the per-form hourly ceiling are kept in memory: correct for one API process; a second instance needs a shared store (ADR-0001).
+
+### Public API and webhooks (slice 18, ADR-0015)
+
+- Nginx passes `/api/v1/` to the API like the rest of `/api/`; it must keep the `Authorization` header and must not cache `/api/v1` responses (the API sends `cache-control: no-store`, except the OpenAPI document, 5 minutes).
+- The worker sends webhooks (`webhooks.tick`), so outbound HTTPS from the worker host must be allowed; the API never calls customer URLs. Do not route the worker through a proxy that resolves names itself: the SSRF guard checks the addresses it resolves and connects to them directly.
+- Webhook secrets are sealed under `DATA_ENCRYPTION_KEY`, like DKIM keys: losing or changing the key makes every endpoint's secret unreadable (rotate each endpoint's secret afterwards).
+- `TRUST_PROXY` must be right: bad-key limits key on the client address.
+- API key limits are kept in memory: correct for one API process (AUD-235).
+- Request logs and finished deliveries are purged after 30 days by the hourly cleanup.

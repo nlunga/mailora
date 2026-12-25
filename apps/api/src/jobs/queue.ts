@@ -113,6 +113,18 @@ export const QUEUES = {
       deleteAfterSeconds: 24 * 3600,
     },
   },
+  webhookTick: {
+    name: 'webhooks.tick',
+    options: {
+      // Sends due outbound webhook deliveries (ADR-0015). Like automation
+      // ticks: nudged every few seconds, one waiting and one running; the
+      // state is in webhook_deliveries, so a lost tick only delays sending.
+      policy: 'stately',
+      retryLimit: 0,
+      expireInSeconds: 5 * 60,
+      deleteAfterSeconds: 3600,
+    },
+  },
   domainCheck: {
     name: 'domains.check',
     options: {
@@ -137,6 +149,10 @@ export const QUEUES = {
     },
   },
 } as const satisfies Record<string, { name: string; options: Omit<Queue, 'name'> }>;
+
+/** Outbound webhooks (ADR-0015): a floor under the workers' nudges. */
+export const WEBHOOK_TICK_CRON = '* * * * *';
+export const WEBHOOK_TICK_KEY = 'webhooks';
 
 /** Every 5 minutes (ADR-0012). */
 export const ANALYTICS_ROLLUP_CRON = '*/5 * * * *';

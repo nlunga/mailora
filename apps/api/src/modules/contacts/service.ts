@@ -14,6 +14,7 @@ import {
 } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { enrolFromEvents } from '../automations/enrol.js';
+import { emitContactWebhooks } from '../webhooks/emit.js';
 
 export interface EventInput {
   contactId: string;
@@ -81,6 +82,7 @@ export async function recordContactEvents(
     })),
   );
   await enrolFromEvents(tx, ctx.organisationId, events);
+  await emitContactWebhooks(tx, ctx.organisationId, events);
 }
 
 /**
