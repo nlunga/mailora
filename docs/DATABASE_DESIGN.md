@@ -299,6 +299,16 @@ Worst-case version storage is 50 snapshots × 200 KB per design before TOAST com
 
 When adding a column to `users`, also add it to the column grant in `scripts/setup-local-db.sh` and in a migration. The startup check refuses production if `password_hash` becomes selectable.
 
+### Forms and landing pages (migration 0022, ADR-0014)
+
+- `forms`: uuid id, organisation, `public_id` (16 base62 characters, unique across organisations, used in embed codes and page URLs), `name`, `kind` (`embedded`/`popup`/`landing`), `status` (`draft`/`published`), `audience_id` (composite foreign key, SET NULL on the column; publishing needs one), `tag_ids` (uuid[]), `fields`, `content`, `style`, `popup` (jsonb, validated by the shared `formInputSchema`), `allowed_domains` (text[]), `revision`, `published_at`, created and updated by and at. Unique `(organisation_id, id)`.
+- `form_confirmations`: double opt-in. uuid id, organisation, `form_id` (SET NULL on the column: a confirmation outlives its form), contact and audience (composite foreign keys, cascade), `form_name` and `consent_text` (copied, the consent evidence), `token_hash` (SHA-256 hex, unique, set by the worker when it sends), `sent_at`, `confirmed_at`, `expires_at` (7 days). Indexed by `(organisation_id, contact_id, audience_id, created_at desc)` for the 24-hour email cooldown (per contact, whichever audience, AUD-217), and by `expires_at`.
+- `form_daily_stats`: `(form_id, day)` primary key, organisation, `views`, `submissions`, `new_contacts`, `confirmations`; upserted at each event; cascade with the form.
+- All three: forced RLS with the usual four policies.
+- `SECURITY DEFINER` functions (pinned `search_path`, EXECUTE for `mailora_app` only): `app_public_form(public_id)` returns the organisation and form ids of a **published** form only; `app_form_confirmation_by_token(token_hash)` returns the organisation and confirmation ids; `app_purge_old_form_confirmations(batch)` deletes rows a day after they expired or were confirmed, and earlier days' address counts (hourly cleanup).
+- `form_confirmation_limits` (migration 0023, AUD-217): not tenant data. `(email_hash, day)` primary key and a `sent` count of confirmation emails per address per UTC day across all organisations; the address is kept only as its SHA-256 hash. Forced RLS with no policies and no privileges for `mailora_app`: only `app_claim_form_confirmation(email_hash, max)` (`SECURITY DEFINER`) counts, returning false once the address has had `max` today.
+- Contact history: form events use the existing kinds (`created`, `updated`, `pending`, `subscribed`, `tags_changed`) with source `form` and the form's id, name and consent text in `metadata`.
+
 ## RLS policies
 
 Defined in `apps/api/drizzle/0001_row_level_security.sql`. Context comes from

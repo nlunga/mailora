@@ -279,6 +279,21 @@ Visual regression baselines once the design stabilises; load tests for imports a
   - `AutomationPage.test.tsx` (7): trigger and steps with "here now · done"; adding a step from the + menu, saving with the revision, publishing; adding "Send email" creates its email and saves; moving with the keyboard alternative and by dragging; problems shown and publishing blocked; history with "Try again"; no editing for read-only roles.
 - `e2e/tests/automations.spec.ts` (desktop and mobile): creates an automation in the UI, adds a "Send email" step and a tag step, saves and publishes. A new subscriber then receives the email from the worker (through the local sink) with one-click unsubscribe headers. History shows the completed run and its steps, and campaign lists don't show the email.
 
+## Forms and landing pages (slice 17)
+
+- Shared `forms.test.ts` (15): form schema defaults and refinements (one email field, no repeats, redirect address, paragraphs, hex colours), every template valid, https-only URLs, domain list syntax, `originAllowed` (exact, wildcard, look-alike hosts), public field naming, submission validation with the contact rules.
+- `test/forms.test.ts` (24), through HTTP routes, the platform email handler and the hourly purge:
+  - team API: create, list, revision conflicts, publish needs an audience, a live form keeps one, unpublish, delete, audit (saves with the changed field names); other organisations' audiences, tags, fields and forms refused or hidden; read-only members can only look;
+  - public definition: published only, no internal ids, CORS `*` without credentials, `cross-origin` resource policy, views counted (not on refresh); the embed script under 5 KB gzip, no `innerHTML`, ETag;
+  - double opt-in: pending, one confirmation email with only the token's hash stored, a GET changes nothing, POST confirms (idempotent), consent text in the history, stats; one email a day per address, none for suppressed addresses (no confirmation row at all), identical answers; one per address per organisation across audiences, and three a day across organisations (the counter holds a hash and is closed to the app); known contacts never overwritten; confirmation after the form is deleted; expired and unknown links; purge;
+  - without double opt-in: subscribed at once and a "submits a form" automation starts, but not for someone already subscribed; someone who unsubscribed stays unsubscribed until they confirm;
+  - abuse: missing, early, expired, forged and other forms' tokens; honeypot (answered exactly like a real sign-up); allowed websites; the per-IP limit, IPv6 by /64; validation and body size;
+  - pop-up views counted when shown (`POST /api/f/{id}/view`);
+  - hosted pages: escaping, CSP and framing, no-JavaScript errors and success, thank-you page and redirect.
+- Web `forms.test.tsx` (8): list with conversion, create from a template, read-only members, editing with live preview and revision, client-side validation of addresses and domains, adding, moving and removing fields, embed codes and figures, publishing.
+- E2E `forms.spec.ts` (desktop and mobile): a form created and published in the UI, a sign-up on the hosted page, the confirmation email from the SMTP sink and the confirm page; and the embed script on a separate-origin website served by a local server (Shadow DOM, the site's CSS kept out, cross-origin submit, confirmation).
+- Mutation checks: 12 protections broken one at a time (overwriting known contacts, the unsubscribed rule, the email cooldown, honeypot, token check, token bound to the form, origin check, per-IP limit, expiry, escaping, framing, suppressed addresses): all caught once the submit-level suppression check got its own assertion (it was covered only by the worker's second check before, AUD-226). After the independent review: 8 more (per-organisation cooldown, platform cap, resubmission trigger, save audit, IPv6 /64, honeypot answer, pop-up views, the unsubscribed rule's two checks together), all caught once the cooldown test checked one organisation before the others (the platform cap had hidden it); either unsubscribed check alone is covered by the other. Not covered by an automated test: the embed script's pop-up path (AUD-223) and the confirmation lock order (AUD-220).
+
 ## Email in tests (slice 5)
 
 - **API integration tests:**

@@ -200,6 +200,19 @@ webhook to an in-memory receiver), then a yearly date sweep over all 100,002.
 - The RSS figures are the test process (API and worker in one), not a production worker.
 - Still to measure on the target host.
 
+### Forms and landing pages (slice 17, 2026-12-25)
+
+This Mac, local PostgreSQL, through the API routes in-process (300 each, one after another):
+
+| Request                                                                                                              | p50    | p95    |
+| -------------------------------------------------------------------------------------------------------------------- | ------ | ------ |
+| Submission (new contact, tags, pending membership, consent events, confirmation row and email job, two stat upserts) | 4.7 ms | 6.9 ms |
+| Form definition for the embed script (lookup, custom fields, one stat upsert)                                        | 1.0 ms | 1.5 ms |
+
+- Embed script: 12 KB, 3.9 KB gzip, unminified; cached an hour with an ETag; no dependencies. The web app's entry chunk grew 0.16 KB gzip (forms pages load on demand).
+- Each view and submission upserts one `form_daily_stats` row: contention only within one very busy form. The in-memory limiters hold at most 50,000 IP keys and 10,000 form keys.
+- Not measured on the target VPS.
+
 ## Budgets
 
 | Resource       | Budget (2 GB host)                                                                           |

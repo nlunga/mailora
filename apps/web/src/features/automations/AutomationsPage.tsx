@@ -20,6 +20,7 @@ import { useCan } from '../auth/session';
 import { useCampaigns } from '../campaigns/api';
 import { useAudiences, useCustomFields, useTags } from '../contacts/api';
 import { useAutomations, useCreateAutomation } from './api';
+import { useForms } from '../forms/api';
 import { describeTrigger, EMPTY_LOOKUPS, type Lookups } from './labels';
 import { TriggerFields } from './TriggerFields';
 
@@ -31,12 +32,13 @@ export const AUTOMATION_TONES: Record<AutomationStatus, 'neutral' | 'success' | 
 
 const number = new Intl.NumberFormat();
 
-/** Audiences, tags, fields and campaigns, for labels and pickers. */
+/** Audiences, tags, fields, campaigns and forms, for labels and pickers. */
 export function useLookups(): Lookups {
   const audiences = useAudiences();
   const tags = useTags();
   const fields = useCustomFields();
   const campaigns = useCampaigns(false);
+  const forms = useForms();
   return useMemo(
     () => ({
       ...EMPTY_LOOKUPS,
@@ -44,8 +46,9 @@ export function useLookups(): Lookups {
       tags: tags.data ?? [],
       fields: fields.data ?? [],
       campaigns: (campaigns.data ?? []).map((c) => ({ id: c.id, name: c.name })),
+      forms: (forms.data ?? []).map((f) => ({ id: f.id, name: f.name })),
     }),
-    [audiences.data, tags.data, fields.data, campaigns.data],
+    [audiences.data, tags.data, fields.data, campaigns.data, forms.data],
   );
 }
 

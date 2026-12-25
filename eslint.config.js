@@ -30,4 +30,9 @@ export default tseslint.config(
     plugins: { 'react-hooks': reactHooks },
     rules: reactHooks.configs.recommended.rules,
   },
+  {
+    // The form embed script runs on visitors' browsers (ADR-0014): plain script, browser globals.
+    files: ['apps/api/public/**/*.js'],
+    languageOptions: { globals: globals.browser, sourceType: 'script' },
+  },
 );

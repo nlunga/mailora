@@ -544,3 +544,42 @@ The self-review found AUD-059 and AUD-060 (both fixed) and three layout problems
 - Measure the worker and enrolment on the target host.
 
 **Final status: Approved with follow-ups.**
+
+## 2026-12-25: Slice 17: forms and landing pages
+
+- **Scope:**
+  - Shared: `forms.ts` (form schema, limits, templates, public field naming, submission validation, origin matching), the `form_submitted` trigger in `automations.ts`.
+  - API: migrations `0022_forms` (three tables with forced RLS, three `SECURITY DEFINER` functions) and `0023_forms_review` (the cross-organisation confirmation counter); `modules/forms` (team routes, public routes, submission and confirmation, hosted pages, form tokens); `apps/api/public/form-embed.js`; `lib/window-counter.ts`; cookieless paths in `lib/csrf.ts`; the `form-confirmation` platform email; the hourly purge; trigger plumbing in contacts and automations.
+  - Web: forms list, form editor with preview, embed codes and figures, the nav item, the automation trigger picker.
+  - Tests: shared `forms.test.ts`, `test/forms.test.ts`, web `forms.test.tsx`, `e2e/tests/forms.spec.ts`.
+  - Docs: ADR-0014; database, security, architecture, deployment, performance, testing, roadmap and status updates.
+- **Intended behaviour:** brief §6 (embedded forms, pop-ups, landing pages, templates, custom fields, double opt-in, consent tracking, thank-you options, conversion stats) under the consent rules (AUD-045) and §2.5 (low resource use).
+- **Reviewer type:** (1) author self-review with mutation checks, E2E (including the embed script on a separate-origin site) and a latency measurement; (2) **independent review** on 2026-12-25 by a separate read-only review agent (it ran the forms tests). Its findings were fixed the same day and verified by tests and mutation checks, not re-reviewed.
+
+### Checks executed (final state)
+
+| Check                             | Result                                                                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                   | Pass: email 33, shared 109, api 526 (+2 opt-in skipped), web 187 (855 tests); build ok; entry chunk 117.12 KB gzip (budget 130) |
+| `npm run e2e` (desktop + Pixel 7) | Pass: 37 passed, 5 skipped by design (before and after the review fixes)                                                        |
+| Measurement                       | Submission p50 4.7 ms, p95 6.9 ms; definition p50 1.0 ms (development Mac, in-process); embed script 4.25 KB gzip               |
+| Mutation checks                   | 12 before the review, all caught after AUD-226; 8 for the review fixes, all caught after the cooldown test was tightened        |
+| Migrations                        | 0022 and 0023 applied to the development database; the test and E2E databases migrate in their setup                            |
+
+### Findings
+
+- **Self-review:**
+  - P4: no test failed if the submit path created confirmations for suppressed addresses; only the worker's second check was asserted (AUD-226, found by a mutation check, fixed).
+  - Accepted: no CAPTCHA (AUD-227). Open: in-memory form limits (AUD-228).
+- **Independent review:** no tenant-isolation, XSS, CSRF or consent defect; two P2s, four P3s and P4 notes, all fixed except one open P4.
+  - P2: confirmation emails limited per audience, so one account could mail a victim 100 times a day from the platform address (AUD-217); pop-up views counted on every page load (AUD-223).
+  - P3: form saves not audited (AUD-218); a repeat submission from a subscriber started automations (AUD-219); a possible deadlock between confirming and submitting (AUD-220); IPv6 rotation escaping per-IP limits (AUD-221).
+  - P4, fixed: a distinguishable honeypot answer (AUD-222), ADR drift (AUD-224), the unsubscribed status check (AUD-225). Open: no focus trap in the pop-up (AUD-229).
+  - Traced and held: RLS and the definer functions, no session use on public paths, CORS without credentials, escaping and CSP on hosted pages, the embed script's DOM handling, AUD-045, the double opt-in link (GET never confirms, hashed token, expiry, idempotent), the job enqueued in the transaction, body limits, bounded counters.
+
+### Follow-ups
+
+- AUD-228 before a second API instance; AUD-229 with the next embed change; revisit AUD-227 with real traffic.
+- Automated browser test for the pop-up path (AUD-223); measure on the target host.
+
+**Final status: Approved with follow-ups.**

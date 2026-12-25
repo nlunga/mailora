@@ -8,7 +8,8 @@ Decisions and their rationale are recorded as ADRs in [`adr/`](adr/).
 flowchart LR
   B[Browser] -->|HTTPS| N[Nginx]
   N -->|static files| S[(web/dist)]
-  N -->|/api/*| A[API process<br/>Fastify]
+  N -->|/api/*, /f/*| A[API process<br/>Fastify]
+  V[Visitor on a customer's website] -->|embed script, form posts<br/>CORS, no cookies| N
   A --> P[(PostgreSQL)]
   W[Worker process<br/>pg-boss, ADR-0002] --> P
   W -.->|send| E[Email provider<br/>planned]
@@ -92,9 +93,18 @@ the recipient query (segment SQL plus suppression and exclusions) used for count
 one-time freeze, and scheduling enqueues the dispatch job inside its transaction
 (`jobs/tx-executor.ts`). Delivery of queued campaigns is slice 13.
 
+Forms (`modules/forms`, ADR-0014) have two route plugins. `routes.ts` is the team's API under
+`/api/forms`. `public-routes.ts` serves visitors with no session: the definition and submit
+endpoints under `/api/f/` (CORS for any origin, without credentials) for the embed script
+(`apps/api/public/form-embed.js`), and API-rendered HTML under `/f/` (`pages.ts`: hosted page,
+thank-you and double opt-in confirmation pages, no JavaScript, a CSP per page). A public id is
+resolved to its organisation by a `SECURITY DEFINER` function, then `submit.ts` runs in that
+tenant's transaction: contact, tags, subscription, consent history, stats, and the confirmation
+email job (`email.platform`, kind `form-confirmation`) enqueued in the same transaction.
+
 ### Request lifecycle (organisation-scoped endpoint)
 
-1. `onRequest` origin check rejects cross-origin state-changing requests (`lib/csrf.ts`).
+1. `onRequest` origin check rejects cross-origin state-changing requests (`lib/csrf.ts`), except on paths that never read the session cookie: unsubscribe links, provider webhooks, and public forms (`/api/f/`, `/f/`).
 2. The route calls `requireAuth`, which hashes the cookie token and loads session + user (`modules/auth/sessions.ts`).
 3. `inActiveOrganisation(db, auth, permission, fn)` opens a transaction, sets the RLS context, re-reads the caller's membership and organisation status, checks the permission, then runs `fn` in that same transaction.
 4. Errors become `{ error: { code, message, fieldErrors? } }`. Unexpected errors are logged and returned as a generic 500.

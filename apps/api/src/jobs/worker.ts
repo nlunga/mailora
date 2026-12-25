@@ -45,6 +45,7 @@ import {
   failStalledCampaigns,
   failStalledImports,
   purgeOldCampaignTestSends,
+  purgeOldFormConfirmations,
   purgeExpiredImportRows,
   purgeExpiredSessions,
   purgeStaleUserTokens,
@@ -129,6 +130,7 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
       const stalledImports = await failStalledImports(options.db);
       const importRows = await purgeExpiredImportRows(options.db);
       const testSends = await purgeOldCampaignTestSends(options.db);
+      const formConfirmations = await purgeOldFormConfirmations(options.db);
       const stalledCampaigns = await failStalledCampaigns(options.db);
       // A lost delivery job must not strand a campaign: give each campaign
       // waiting for or in delivery a job if it has none. One that has a job
@@ -157,6 +159,7 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
           stalledImports,
           importRows,
           testSends,
+          formConfirmations,
           stalledCampaigns,
           inDelivery: inDelivery.length,
           deliveryJobsRestored: lost.length,

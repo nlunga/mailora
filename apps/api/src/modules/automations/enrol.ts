@@ -15,7 +15,7 @@ export interface TriggerEvent {
   audienceId?: string | null;
   source: string;
   /** Details for triggers, not stored with the history. */
-  trigger?: { tagIdsAdded?: string[]; fields?: string[] };
+  trigger?: { tagIdsAdded?: string[]; fields?: string[]; formId?: string };
 }
 
 type ListeningAutomation = {
@@ -31,6 +31,7 @@ function triggerTypes(events: TriggerEvent[]): TriggerType[] {
     if (e.kind === 'subscribed' && e.audienceId) types.add('subscribed');
     if (e.trigger?.tagIdsAdded?.length) types.add('tag_added');
     if (e.trigger?.fields?.length) types.add('field_updated');
+    if (e.trigger?.formId) types.add('form_submitted');
   }
   return [...types];
 }
@@ -48,6 +49,8 @@ function matches(trigger: AutomationTrigger, audienceId: string, e: TriggerEvent
       return e.source !== 'import' && (e.trigger?.tagIdsAdded ?? []).includes(trigger.tagId);
     case 'field_updated':
       return e.source !== 'import' && (e.trigger?.fields ?? []).includes(trigger.field);
+    case 'form_submitted':
+      return e.trigger?.formId === trigger.formId;
     default:
       return false;
   }

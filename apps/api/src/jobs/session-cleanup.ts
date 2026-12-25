@@ -129,6 +129,14 @@ export async function purgeOldCampaignTestSends(db: Database, batchSize = 5_000)
   return Number(result.rows[0]?.n ?? 0);
 }
 
+/** Delete form confirmations a day after they expired or were confirmed (ADR-0014). */
+export async function purgeOldFormConfirmations(db: Database, batchSize = 5_000): Promise<number> {
+  const result = await db.execute<{ n: number }>(
+    sql`select app_purge_old_form_confirmations(${batchSize}) as n`,
+  );
+  return Number(result.rows[0]?.n ?? 0);
+}
+
 /** Campaigns waiting for or in delivery (ids only), across organisations. */
 export async function campaignsInDelivery(
   db: Database,

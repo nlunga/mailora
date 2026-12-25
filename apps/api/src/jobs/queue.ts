@@ -205,7 +205,8 @@ export type PlatformEmailJob =
   | { kind: 'verify-email'; userId: string }
   | { kind: 'password-reset'; userId: string }
   | { kind: 'password-changed'; userId: string }
-  | { kind: 'invitation'; organisationId: string; invitationId: string };
+  | { kind: 'invitation'; organisationId: string; invitationId: string }
+  | { kind: 'form-confirmation'; organisationId: string; confirmationId: string };
 
 /** Runs a query on the caller's connection: lets a job be enqueued inside a transaction. */
 export interface QueueExecutor {

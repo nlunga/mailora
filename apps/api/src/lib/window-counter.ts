@@ -1,0 +1,47 @@
+/**
+ * Fixed-window counters kept in memory: correct for the single API process
+ * this deployment runs (ADR-0001), like @fastify/rate-limit's own store.
+ * Bounded: when it holds `maxKeys` keys, expired windows are dropped first,
+ * then the oldest keys, so a flood of distinct keys cannot grow it without end.
+ */
+export class WindowCounter {
+  private readonly windows = new Map<string, { start: number; count: number }>();
+
+  constructor(
+    private readonly max: number,
+    private readonly windowMs: number,
+    private readonly maxKeys = 50_000,
+  ) {}
+
+  /** Count one hit for `key`; false if it is over the limit (the hit is not counted then). */
+  hit(key: string, now = Date.now()): boolean {
+    let w = this.windows.get(key);
+    if (!w || now - w.start >= this.windowMs) {
+      if (!w && this.windows.size >= this.maxKeys) this.evict(now);
+      w = { start: now, count: 0 };
+      this.windows.delete(key);
+      this.windows.set(key, w);
+    }
+    if (w.count >= this.max) return false;
+    w.count += 1;
+    return true;
+  }
+
+  get size(): number {
+    return this.windows.size;
+  }
+
+  private evict(now: number): void {
+    for (const [k, w] of this.windows) {
+      if (now - w.start >= this.windowMs) this.windows.delete(k);
+    }
+    // Still full: drop the oldest tenth (Map keeps insertion order).
+    if (this.windows.size >= this.maxKeys) {
+      let drop = Math.ceil(this.maxKeys / 10);
+      for (const k of this.windows.keys()) {
+        if (drop-- <= 0) break;
+        this.windows.delete(k);
+      }
+    }
+  }
+}

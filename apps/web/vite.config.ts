@@ -12,7 +12,11 @@ export default defineConfig({
   server: {
     port: Number(process.env.WEB_PORT ?? 5173),
     strictPort: true,
-    proxy: { '/api': process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3000' },
+    // `/f/` serves hosted form pages from the API (ADR-0014).
+    proxy: {
+      '/api': process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3000',
+      '/f/': process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3000',
+    },
   },
   build: {
     target: 'es2022',

@@ -107,6 +107,30 @@ const NAV: NavItem[] = [
     ),
   },
   {
+    to: '/app/forms',
+    label: 'Forms',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <rect
+          x="3.5"
+          y="2.5"
+          width="13"
+          height="15"
+          rx="1.5"
+          stroke="currentColor"
+          strokeWidth="1.6"
+        />
+        <path
+          d="M6.5 7h7M6.5 10.5h7"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+        <rect x="6.5" y="13" width="4" height="2" rx="0.5" fill="currentColor" />
+      </svg>
+    ),
+  },
+  {
     to: '/app/analytics',
     label: 'Reports',
     icon: (

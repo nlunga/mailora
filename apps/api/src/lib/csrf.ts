@@ -23,11 +23,17 @@ export function isTokenApiPath(pathname: string): boolean {
 /**
  * Endpoints that never read the session cookie, so a cross-site request gains
  * nothing from it: unsubscribe links (authorised by their signed token, and
- * POSTed by mail clients for RFC 8058 one-click without an Origin header) and
- * provider webhooks (authorised by their signature).
+ * POSTed by mail clients for RFC 8058 one-click without an Origin header),
+ * provider webhooks (authorised by their signature), and public forms and
+ * their confirmation links (ADR-0014: posted from other websites by design).
  */
 export function isCookielessPath(pathname: string): boolean {
-  return pathname.startsWith('/api/unsubscribe/') || pathname.startsWith('/api/webhooks/');
+  return (
+    pathname.startsWith('/api/unsubscribe/') ||
+    pathname.startsWith('/api/webhooks/') ||
+    pathname.startsWith('/api/f/') ||
+    pathname.startsWith('/f/')
+  );
 }
 
 /**

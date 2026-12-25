@@ -29,6 +29,8 @@ import { campaignRoutes } from './modules/campaigns/routes.js';
 import { sectionRoutes } from './modules/sections/routes.js';
 import { templateRoutes } from './modules/templates/routes.js';
 import { unsubscribeRoutes } from './modules/delivery/unsubscribe-routes.js';
+import { formPublicRoutes } from './modules/forms/public-routes.js';
+import { formRoutes } from './modules/forms/routes.js';
 import { deliverabilityRoutes } from './modules/domains/deliverability-routes.js';
 import { sendingDomainRoutes } from './modules/domains/routes.js';
 import { trackingRoutes } from './modules/analytics/tracking-routes.js';
@@ -166,6 +168,8 @@ export async function buildApp({
   await app.register(unsubscribeRoutes);
   await app.register(trackingRoutes);
   await app.register(automationRoutes);
+  await app.register(formRoutes);
+  await app.register(formPublicRoutes);
   await app.register(
     webhookRoutes(
       webhooks ?? {

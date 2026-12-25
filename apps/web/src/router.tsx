@@ -119,6 +119,8 @@ export const router = createBrowserRouter([
             path: 'automations/:id',
             element: page(() => import('./features/automations/AutomationPage')),
           },
+          { path: 'forms', element: page(() => import('./features/forms/FormsPage')) },
+          { path: 'forms/:id', element: page(() => import('./features/forms/FormPage')) },
           {
             path: 'analytics',
             element: page(() => import('./features/analytics/AnalyticsPage')),

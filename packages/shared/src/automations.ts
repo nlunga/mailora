@@ -73,6 +73,7 @@ export const TRIGGER_TYPES = [
   'field_updated',
   'date',
   'campaign_activity',
+  'form_submitted',
 ] as const;
 export type TriggerType = (typeof TRIGGER_TYPES)[number];
 export const TRIGGER_LABELS: Record<TriggerType, string> = {
@@ -81,6 +82,7 @@ export const TRIGGER_LABELS: Record<TriggerType, string> = {
   field_updated: 'Has a field changed',
   date: 'Reaches a date',
   campaign_activity: 'Opens or clicks a campaign',
+  form_submitted: 'Submits a form',
 };
 
 export const automationTriggerSchema = z.discriminatedUnion('type', [
@@ -110,6 +112,8 @@ export const automationTriggerSchema = z.discriminatedUnion('type', [
     campaignId: z.uuid(),
     action: z.enum(['opened', 'clicked']),
   }),
+  /** A sign-up form (ADR-0014): when the person is, or becomes, subscribed through it. */
+  z.object({ type: z.literal('form_submitted'), formId: z.uuid() }),
 ]);
 export type AutomationTrigger = z.output<typeof automationTriggerSchema>;
 

@@ -13,6 +13,7 @@ export interface Lookups {
   tags: TagSummary[];
   fields: CustomFieldSummary[];
   campaigns: Array<{ id: string; name: string }>;
+  forms: Array<{ id: string; name: string }>;
   emails: AutomationEmail[];
 }
 
@@ -21,6 +22,7 @@ export const EMPTY_LOOKUPS: Lookups = {
   tags: [],
   fields: [],
   campaigns: [],
+  forms: [],
   emails: [],
 };
 
@@ -62,6 +64,8 @@ export function describeTrigger(t: AutomationTrigger, l: Lookups): string {
         t.campaignId,
         'a campaign',
       )}”`;
+    case 'form_submitted':
+      return `When someone signs up through “${nameOf(l.forms, t.formId, 'a form')}”`;
   }
 }
 

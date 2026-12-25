@@ -244,6 +244,13 @@ export async function automationIssues(
         issue(null, 'TRIGGER_CAMPAIGN', 'The trigger names a campaign that was deleted.'),
       );
   }
+  if (trigger.type === 'form_submitted') {
+    const [f] = (
+      await tx.execute<{ id: string }>(sql`
+        select id from forms where organisation_id = ${organisationId} and id = ${trigger.formId}`)
+    ).rows;
+    if (!f) issues.push(issue(null, 'TRIGGER_FORM', 'The trigger names a form that was deleted.'));
+  }
 
   // The workflow's shape, then each step's references.
   issues.push(...graphIssues(graph));

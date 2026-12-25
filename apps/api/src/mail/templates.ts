@@ -134,3 +134,29 @@ export function invitationTemplate(input: {
     }),
   };
 }
+
+/**
+ * Double opt-in confirmation for a sign-up form (ADR-0014). Sent from the
+ * platform address on the organisation's behalf, so it names the organisation
+ * plainly and says what to do if the person did not sign up.
+ */
+export function formConfirmationTemplate(input: {
+  organisationName: string;
+  url: string;
+  validDays: number;
+}): RenderedEmail {
+  const subject = `Confirm your subscription to ${input.organisationName}`;
+  return {
+    subject,
+    text: `Please confirm that you want to receive emails from ${input.organisationName}.\n\nConfirm your subscription:\n\n${input.url}\n\nThe link expires in ${input.validDays} days. If you did not sign up, ignore this email: you will not be subscribed.\n`,
+    html: layout({
+      preheader: `One click to start receiving emails from ${input.organisationName}.`,
+      heading: 'Confirm your subscription',
+      paragraphs: [
+        `Please confirm that you want to receive emails from <strong>${escapeHtml(input.organisationName)}</strong>.`,
+      ],
+      action: { label: 'Confirm subscription', url: input.url },
+      footnote: `The link expires in ${input.validDays} days. If you did not sign up, ignore this email: you will not be subscribed. Sent by Mailora on behalf of ${escapeHtml(input.organisationName)}.`,
+    }),
+  };
+}

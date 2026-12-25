@@ -28,6 +28,8 @@ export function defaultTrigger(type: TriggerType, l: Lookups): AutomationTrigger
       };
     case 'campaign_activity':
       return { type, campaignId: l.campaigns[0]?.id ?? '', action: 'opened' };
+    case 'form_submitted':
+      return { type, formId: l.forms[0]?.id ?? '' };
   }
 }
 
@@ -159,6 +161,26 @@ export function TriggerFields({
           <p className="text-xs text-ink-500">
             Only activity after publishing counts, and only people (not privacy proxies or link
             scanners). Checked every minute.
+          </p>
+        </>
+      )}
+      {trigger.type === 'form_submitted' && (
+        <>
+          <SelectField
+            label="Form"
+            value={trigger.formId}
+            disabled={disabled}
+            onChange={(e) => onChange({ ...trigger, formId: e.target.value })}
+            options={[
+              ...(trigger.formId ? [] : [{ value: '', label: 'Choose a form' }]),
+              ...lookups.forms.map((f) => ({ value: f.id, label: f.name })),
+            ]}
+            error={lookups.forms.length === 0 ? 'Create a form under Forms first.' : undefined}
+          />
+          <p className="text-xs text-ink-500">
+            Starts when the person becomes subscribed through the form (not when someone already
+            subscribed sends it again): at once, or when they confirm by email if the audience uses
+            double opt-in.
           </p>
         </>
       )}

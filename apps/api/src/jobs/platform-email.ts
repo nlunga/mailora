@@ -1,10 +1,11 @@
-import { and, eq, isNull } from 'drizzle-orm';
-import { ROLE_LABELS } from '@mailora/shared';
+import { and, eq, isNull, sql } from 'drizzle-orm';
+import { FORM_LIMITS, ROLE_LABELS } from '@mailora/shared';
 import type { Database } from '../db/client.js';
 import { invitations, organisations, users } from '../db/schema/index.js';
 import { withTenant } from '../db/tenant.js';
 import type { Mailer } from '../mail/mailer.js';
 import {
+  formConfirmationTemplate,
   invitationTemplate,
   passwordChangedTemplate,
   passwordResetTemplate,
@@ -40,6 +41,41 @@ export async function handlePlatformEmail(
 ): Promise<PlatformEmailOutcome> {
   const link = (path: string, token: string) =>
     `${deps.appOrigin}${path}?token=${encodeURIComponent(token)}`;
+
+  if (job.kind === 'form-confirmation') {
+    // The token is minted here and committed before sending (ADR-0014): the
+    // queue never holds it, and a retry replaces the previous link.
+    const prepared = await withTenant(
+      deps.db,
+      { organisationId: job.organisationId, userId: null },
+      async (tx) => {
+        const token = newRawToken();
+        const [row] = (
+          await tx.execute<{ email: string; organisation_name: string }>(sql`
+            update form_confirmations fc
+            set token_hash = ${hashToken(token)}, sent_at = now()
+            from contacts c, organisations o
+            where fc.organisation_id = ${job.organisationId} and fc.id = ${job.confirmationId}
+              and fc.confirmed_at is null and fc.expires_at > now()
+              and c.organisation_id = fc.organisation_id and c.id = fc.contact_id
+              and c.email_status = 'active'
+              and o.id = fc.organisation_id
+            returning c.email, o.name as organisation_name`)
+        ).rows;
+        return row ? { row, token } : null;
+      },
+    );
+    if (!prepared) return { status: 'skipped', reason: 'confirmation no longer needed' };
+    return send(
+      deps,
+      prepared.row.email,
+      formConfirmationTemplate({
+        organisationName: prepared.row.organisation_name,
+        url: `${deps.appOrigin}/f/confirm/${encodeURIComponent(prepared.token)}`,
+        validDays: FORM_LIMITS.confirmationDays,
+      }),
+    );
+  }
 
   if (job.kind === 'invitation') {
     const prepared = await withTenant(

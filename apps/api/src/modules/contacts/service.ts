@@ -23,9 +23,10 @@ export interface EventInput {
   metadata?: Record<string, unknown>;
   /**
    * What automations need to know (ADR-0013), not stored: the tags added, and
-   * the fields changed (`first_name`, `last_name` or a custom field id).
+   * the fields changed (`first_name`, `last_name` or a custom field id), and
+   * the form submitted (ADR-0014).
    */
-  trigger?: { tagIdsAdded?: string[]; fields?: string[] };
+  trigger?: { tagIdsAdded?: string[]; fields?: string[]; formId?: string };
 }
 
 export interface EventContext {

@@ -116,3 +116,11 @@ See `.env.example`. Production additionally requires:
 - Webhook names are resolved by the worker with c-ares from the name servers in `/etc/resolv.conf`; `/etc/hosts` is not read, so a webhook host cannot be pointed somewhere through the hosts file. The worker needs outbound DNS (UDP and TCP 53) to those servers.
 - Webhook signing secrets are sealed with `DATA_ENCRYPTION_KEY`. Losing the key means every automation needs a new secret (Rotate in the webhook step), and receivers need the new one.
 - Automation history (`automation_run_steps`) grows by 4 to 6 rows per contact per series. Retention arrives with slice 21; until then, watch its size with the other large tables.
+
+### Forms and landing pages (slice 17, ADR-0014)
+
+- Nginx must pass `/f/` (hosted form pages, thank-you and confirmation pages) to the API, as well as `/api/`. Do not add `X-Frame-Options` or a site-wide CSP to these responses: the API sets each page's own CSP, including `frame-ancestors`, so forms can be framed where the organisation allows.
+- The embed script is the file `apps/api/public/form-embed.js`, read once when the API starts and served at `/api/f/embed.js`; the release must ship it with the API's built code (`apps/api/public` next to `apps/api/dist`).
+- `/api/f/*` answers any origin (CORS without credentials); keep `TRUST_PROXY` right, because the per-IP submission limits (5 a minute, 30 an hour) key on the client address.
+- Confirmation emails go through the platform mailer (`SMTP_*`/SES settings for platform email) from the platform address, with links to `APP_ORIGIN/f/confirm/…`; `APP_ORIGIN` must be the public origin that serves `/f/`.
+- Rate limits and the per-form hourly ceiling are kept in memory: correct for one API process; a second instance needs a shared store (ADR-0001).

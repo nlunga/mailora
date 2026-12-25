@@ -38,6 +38,12 @@ import type {
   StoredDesignKind,
   EmailDocument,
   EmailRow,
+  FormContent,
+  FormField,
+  FormKind,
+  FormPopup,
+  FormStatus,
+  FormStyle,
   ImportOptions,
   SectionCategory,
   SegmentDefinition,
@@ -1405,4 +1411,137 @@ export const automationNodeCounts = pgTable(
       foreignColumns: [automations.organisationId, automations.id],
     }).onDelete('cascade'),
   ],
+);
+
+// ---- Forms and landing pages (ADR-0014) ----------------------------------------
+
+export const forms = pgTable(
+  'forms',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    /** The id in embed codes and page URLs (16 base62 characters), unique across organisations. */
+    publicId: text('public_id').notNull(),
+    name: text('name').notNull(),
+    kind: text('kind').$type<FormKind>().notNull(),
+    status: text('status').$type<FormStatus>().notNull().default('draft'),
+    /** Cleared (by hand-written FK) if the audience is deleted; publishing needs one. */
+    audienceId: uuid('audience_id'),
+    tagIds: uuid('tag_ids')
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    fields: jsonb('fields').$type<FormField[]>().notNull(),
+    content: jsonb('content').$type<FormContent>().notNull(),
+    style: jsonb('style').$type<FormStyle>().notNull(),
+    popup: jsonb('popup').$type<FormPopup>().notNull(),
+    allowedDomains: text('allowed_domains')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    revision: integer('revision').notNull().default(1),
+    publishedAt: timestamp('published_at', { withTimezone: true }),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    updatedByUserId: uuid('updated_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('forms_org_id_key').on(t.organisationId, t.id),
+    uniqueIndex('forms_public_id_key').on(t.publicId),
+    index('forms_org_updated_idx').on(t.organisationId, t.updatedAt.desc()),
+    check('forms_name_length', sql`char_length(${t.name}) between 1 and 120`),
+    check('forms_kind', sql`${t.kind} in ('embedded', 'popup', 'landing')`),
+    check('forms_status', sql`${t.status} in ('draft', 'published')`),
+    check('forms_public_id_format', sql`${t.publicId} ~ '^[A-Za-z0-9]{16}$'`),
+  ],
+);
+
+/**
+ * Double opt-in confirmations (ADR-0014). The worker mints the token when it
+ * sends the email and stores only its SHA-256 hash. Form name and consent
+ * text are copied, so the consent record stays complete if the form changes
+ * or is deleted.
+ */
+export const formConfirmations = pgTable(
+  'form_confirmations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id').notNull(),
+    formId: uuid('form_id'),
+    contactId: uuid('contact_id').notNull(),
+    audienceId: uuid('audience_id').notNull(),
+    formName: text('form_name').notNull(),
+    consentText: text('consent_text').notNull(),
+    tokenHash: text('token_hash'),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('form_confirmations_token_hash_key').on(t.tokenHash),
+    index('form_confirmations_contact_idx').on(
+      t.organisationId,
+      t.contactId,
+      t.audienceId,
+      t.createdAt.desc(),
+    ),
+    index('form_confirmations_expires_idx').on(t.expiresAt),
+    foreignKey({
+      name: 'form_confirmations_contact_fk',
+      columns: [t.organisationId, t.contactId],
+      foreignColumns: [contacts.organisationId, contacts.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'form_confirmations_audience_fk',
+      columns: [t.organisationId, t.audienceId],
+      foreignColumns: [audiences.organisationId, audiences.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/** Per form and UTC day: views, submissions, new contacts and confirmations. */
+export const formDailyStats = pgTable(
+  'form_daily_stats',
+  {
+    organisationId: uuid('organisation_id').notNull(),
+    formId: uuid('form_id').notNull(),
+    day: date('day', { mode: 'string' }).notNull(),
+    views: integer('views').notNull().default(0),
+    submissions: integer('submissions').notNull().default(0),
+    newContacts: integer('new_contacts').notNull().default(0),
+    confirmations: integer('confirmations').notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ columns: [t.formId, t.day] }),
+    index('form_daily_stats_org_day_idx').on(t.organisationId, t.day),
+    foreignKey({
+      name: 'form_daily_stats_form_fk',
+      columns: [t.organisationId, t.formId],
+      foreignColumns: [forms.organisationId, forms.id],
+    }).onDelete('cascade'),
+  ],
+);
+
+/**
+ * Confirmation emails per address per UTC day, across all organisations
+ * (AUD-217): one person cannot be flooded through many organisations' forms.
+ * Holds only the address's SHA-256 hash (as the suppression list does). The
+ * app has no privileges on it: `app_claim_form_confirmation` counts and
+ * decides, `app_purge_old_form_confirmations` clears old days.
+ */
+export const formConfirmationLimits = pgTable(
+  'form_confirmation_limits',
+  {
+    emailHash: text('email_hash').notNull(),
+    day: date('day', { mode: 'string' }).notNull(),
+    sent: integer('sent').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.emailHash, t.day] })],
 );
