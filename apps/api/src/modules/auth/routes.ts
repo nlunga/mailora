@@ -13,7 +13,11 @@ import {
   requireAuth,
   setSessionCookie,
 } from '../../lib/http.js';
-import { createOrganisationWithOwner, listOrganisationsForUser } from '../organisations/service.js';
+import {
+  createOrganisationWithOwner,
+  listOrganisationsForUser,
+  listSuspendedOrganisationsForUser,
+} from '../organisations/service.js';
 import { hashPassword, verifyAgainstDummy, verifyPassword } from './password.js';
 import { createSession, deleteSession, resolveSession, type AuthContext } from './sessions.js';
 
@@ -23,16 +27,20 @@ export async function buildMeResponse(
 ): Promise<MeResponse> {
   // User-only context: the session's stored organisation may be stale (the
   // membership could have been removed), so it must not widen RLS visibility.
-  const organisations = await withTenant(
+  const { organisations, suspended } = await withTenant(
     app.db,
     { organisationId: null, userId: auth.user.id },
-    (tx) => listOrganisationsForUser(tx, auth.user.id),
+    async (tx) => ({
+      organisations: await listOrganisationsForUser(tx, auth.user.id),
+      suspended: await listSuspendedOrganisationsForUser(tx, auth.user.id),
+    }),
   );
   const active = organisations.find((o) => o.id === auth.activeOrganisationId);
   return {
     user: auth.user,
     organisations,
     activeOrganisation: active ? { ...active, permissions: permissionsFor(active.role) } : null,
+    ...(suspended.length > 0 ? { suspendedOrganisations: suspended } : {}),
   };
 }
 
@@ -43,6 +51,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
   app.post('/api/auth/register', { config: authRateLimit }, async (request, reply) => {
     const input = parseInput(registerSchema, request.body);
+    if (!(await app.platformSettings.get()).signups.enabled) {
+      throw new AppError(403, 'SIGNUPS_CLOSED', 'New accounts cannot be created right now.');
+    }
     const meta = clientMeta(request);
     const passwordHash = await hashPassword(input.password);
     const previous = await getAuth(request);
@@ -142,6 +153,17 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     }
 
     app.loginThrottle.reset(input.email);
+
+    // Locked by a platform administrator (ADR-0017). Said only after the
+    // password is proven, so it confirms nothing to anyone else.
+    const [lock] = await app.db
+      .select({ lockedAt: users.lockedAt })
+      .from(users)
+      .where(eq(users.id, user.id))
+      .limit(1);
+    if (lock?.lockedAt) {
+      throw new AppError(403, 'ACCOUNT_LOCKED', 'This account is locked. Contact support.');
+    }
 
     // Rotate: never reuse a session that existed before authentication.
     const previous = await getAuth(request);

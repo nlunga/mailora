@@ -330,7 +330,7 @@ describe('credential isolation (AUD-022)', () => {
 });
 
 describe('startup role check (AUD-022 drift)', () => {
-  const COLUMNS = 'id, email, name, email_verified_at, created_at, updated_at';
+  const COLUMNS = 'id, email, name, email_verified_at, created_at, updated_at, locked_at';
 
   it('accepts the restricted application role', async () => {
     expect(await checkRestrictedRole(ctx.database.pool)).toBeNull();
@@ -343,6 +343,51 @@ describe('startup role check (AUD-022 drift)', () => {
     } finally {
       await ctx.owner.query('REVOKE SELECT ON users FROM mailora_app');
       await ctx.owner.query(`GRANT SELECT (${COLUMNS}) ON users TO mailora_app`);
+    }
+    expect(await checkRestrictedRole(ctx.database.pool)).toBeNull();
+  });
+
+  it('flags an application role that can lock users or reach admin tables (ADR-0017)', async () => {
+    await ctx.owner.query('GRANT UPDATE ON users TO mailora_app');
+    try {
+      expect(await checkRestrictedRole(ctx.database.pool)).toMatch(/locked_at/);
+    } finally {
+      await ctx.owner.query('REVOKE UPDATE ON users FROM mailora_app');
+      await ctx.owner.query(
+        'GRANT UPDATE (email, name, password_hash, email_verified_at, updated_at) ON users TO mailora_app',
+      );
+    }
+    await ctx.owner.query('GRANT SELECT ON platform_admins TO mailora_app');
+    try {
+      expect(await checkRestrictedRole(ctx.database.pool)).toMatch(/platform_admins/);
+      // Even with the grant, row-level security without a policy shows nothing.
+      const seen = await ctx.database.pool.query('select count(*)::int as n from platform_admins');
+      expect(seen.rows[0].n).toBe(0);
+    } finally {
+      await ctx.owner.query('REVOKE ALL ON platform_admins FROM mailora_app');
+    }
+    expect(await checkRestrictedRole(ctx.database.pool)).toBeNull();
+  });
+
+  it('flags an application role that can suspend organisations or run admin helpers', async () => {
+    await ctx.owner.query('GRANT UPDATE ON organisations TO mailora_app');
+    try {
+      expect(await checkRestrictedRole(ctx.database.pool)).toMatch(/organisations\.status/);
+    } finally {
+      await ctx.owner.query('REVOKE UPDATE ON organisations FROM mailora_app');
+      await ctx.owner.query(
+        'GRANT UPDATE (name, slug, updated_at) ON organisations TO mailora_app',
+      );
+    }
+    for (const fn of ['admin_hotp(bytea, bigint)', 'admin_audit_user(uuid, text, text, jsonb)']) {
+      await ctx.owner.query(`GRANT EXECUTE ON FUNCTION ${fn} TO mailora_app`);
+      try {
+        expect(await checkRestrictedRole(ctx.database.pool), fn).toMatch(
+          /internal admin functions/,
+        );
+      } finally {
+        await ctx.owner.query(`REVOKE EXECUTE ON FUNCTION ${fn} FROM mailora_app`);
+      }
     }
     expect(await checkRestrictedRole(ctx.database.pool)).toBeNull();
   });

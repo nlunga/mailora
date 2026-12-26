@@ -3,7 +3,9 @@ import {
   bigint,
   boolean,
   check,
+  customType,
   date,
+  doublePrecision,
   foreignKey,
   index,
   inet,
@@ -89,6 +91,8 @@ export const users = pgTable(
     name: text('name').notNull(),
     passwordHash: text('password_hash').notNull(),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+    /** Locked by a platform administrator: no sign-in, no sessions (ADR-0017). */
+    lockedAt: timestamp('locked_at', { withTimezone: true }),
     ...timestamps,
   },
   (t) => [uniqueIndex('users_email_key').on(t.email)],
@@ -915,6 +919,10 @@ export const campaignRecipients = pgTable(
     // Deliverability trends (slice 14): sends by day, and the rarer events by their own day.
     index('campaign_recipients_org_sent_idx')
       .on(t.organisationId, t.sentAt)
+      .where(sql`${t.sentAt} is not null`),
+    // Platform-wide sending health (ADR-0017): recent sends of every organisation.
+    index('campaign_recipients_sent_at_idx')
+      .on(t.sentAt)
       .where(sql`${t.sentAt} is not null`),
     index('campaign_recipients_org_bounced_idx')
       .on(t.organisationId, t.bouncedAt)
@@ -1964,3 +1972,100 @@ export const billingEvents = pgTable(
       .where(sql`processed_at is null and next_attempt_at is not null`),
   ],
 );
+
+// ---- Platform administration (ADR-0017) -----------------------------------------
+// Not tenant data. The application role has no privileges on the admin
+// tables: SECURITY DEFINER functions check an admin session and audit.
+
+/** Platform administrators: granted and revoked only by the `admin` CLI. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType: () => 'bytea',
+});
+
+export const platformAdmins = pgTable('platform_admins', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  /**
+   * The raw TOTP secret. Codes are checked inside the database
+   * (`app_admin_session_open`), so only the owner role ever reads it: the
+   * app role has no privilege on this table (ADR-0017).
+   */
+  totpSecret: bytea('totp_secret').notNull(),
+  /** The last TOTP time step accepted: a code is never accepted twice. */
+  lastTotpStep: bigint('last_totp_step', { mode: 'number' }),
+  /** Wrong codes since `codeFailuresSince` (five in 15 minutes, then wait). */
+  codeFailures: integer('code_failures').notNull().default(0),
+  codeFailuresSince: timestamp('code_failures_since', { withTimezone: true }),
+  grantedAt: timestamp('granted_at', { withTimezone: true }).notNull().defaultNow(),
+  note: text('note'),
+  revokedAt: timestamp('revoked_at', { withTimezone: true }),
+});
+
+/** A signed-in user's admin session, opened with a TOTP code. */
+export const adminSessions = pgTable(
+  'admin_sessions',
+  {
+    /** SHA-256 of the cookie token. */
+    id: text('id').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** Ends with the ordinary session it was opened from. */
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    absoluteExpiresAt: timestamp('absolute_expires_at', { withTimezone: true }).notNull(),
+    ipAddress: inet('ip_address'),
+    userAgent: text('user_agent'),
+  },
+  (t) => [index('admin_sessions_user_idx').on(t.userId)],
+);
+
+/** Global settings: maintenance mode, the announcement, sign-ups. */
+export const platformSettings = pgTable('platform_settings', {
+  key: text('key').primaryKey(),
+  value: jsonb('value').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
+});
+
+/** Each worker process reports in every 30 seconds. */
+export const workerHeartbeats = pgTable('worker_heartbeats', {
+  id: text('id').primaryKey(),
+  host: text('host').notNull(),
+  pid: integer('pid').notNull(),
+  version: text('version'),
+  startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
+  rssBytes: bigint('rss_bytes', { mode: 'number' }).notNull().default(0),
+  heapUsedBytes: bigint('heap_used_bytes', { mode: 'number' }).notNull().default(0),
+  hostMemoryTotal: bigint('host_memory_total', { mode: 'number' }).notNull().default(0),
+  hostMemoryFree: bigint('host_memory_free', { mode: 'number' }).notNull().default(0),
+  loadAverage: doublePrecision('load_average').notNull().default(0),
+  cpuCount: integer('cpu_count').notNull().default(1),
+});
+
+/** Server errors worth an operator's look (5xx, billing problems), kept 14 days. */
+export const platformErrors = pgTable(
+  'platform_errors',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    source: text('source').notNull(),
+    code: text('code').notNull(),
+    message: text('message'),
+    route: text('route'),
+    organisationId: uuid('organisation_id'),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('platform_errors_occurred_idx').on(t.occurredAt)],
+);
+
+/** When each resource warning was last emailed to the administrators. */
+export const platformAlertState = pgTable('platform_alert_state', {
+  key: text('key').primaryKey(),
+  lastSentAt: timestamp('last_sent_at', { withTimezone: true }).notNull(),
+});

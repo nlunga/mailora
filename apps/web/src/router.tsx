@@ -71,6 +71,27 @@ export const router = createBrowserRouter([
         element: page(() => import('./features/designs/builder/BuilderPage')),
       },
       {
+        // Platform administration (ADR-0017): its own layout and chunks.
+        path: '/admin',
+        element: page(() => import('./features/admin/AdminLayout')),
+        children: [
+          { index: true, element: page(() => import('./features/admin/OverviewPage')) },
+          { path: 'monitoring', element: page(() => import('./features/admin/MonitoringPage')) },
+          {
+            path: 'organisations',
+            element: page(() => import('./features/admin/OrganisationsPage')),
+          },
+          {
+            path: 'organisations/:id',
+            element: page(() => import('./features/admin/OrganisationPage')),
+          },
+          { path: 'users', element: page(() => import('./features/admin/UsersPage')) },
+          { path: 'plans', element: page(() => import('./features/admin/PlansPage')) },
+          { path: 'settings', element: page(() => import('./features/admin/SettingsPage')) },
+          { path: 'audit', element: page(() => import('./features/admin/AuditPage')) },
+        ],
+      },
+      {
         path: '/app',
         element: <AppShell />,
         children: [

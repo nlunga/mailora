@@ -333,6 +333,21 @@ When adding a column to `users`, also add it to the column grant in `scripts/set
 - `SECURITY DEFINER` functions (pinned `search_path`, EXECUTE for `mailora_app` only): `app_record_billing_event`, `app_billing_event`, `app_finish_billing_event`, `app_billing_org_by_reference`, `app_billing_org_by_codes` (subscription code first; by customer, the organisation on the charged plan whose period ends nearest the charge), `app_billing_subscription_holder`, `app_defer_billing_event`, `app_billing_events_due`, `app_expire_billing_checkouts`, `app_next_invoice_number`, `app_billing_subscriptions_due` (including paid rows without a code; ordered by `last_synced_at`), `app_plan_paused_campaigns` (ordered by `plan_checked_at`), `app_purge_billing_events`, `app_take_usage_notices` (`FOR UPDATE SKIP LOCKED`).
 - Test and E2E databases add a trigger (`test/unlimited-plan.ts`) giving each new organisation a manual Enterprise subscription unless its name starts with `Free plan`, so older suites are not limited. It is never in a migration.
 
+### Super-admin portal and monitoring (migration 0027, ADR-0017)
+
+- `platform_admins`: `user_id` (primary key), `totp_secret` (bytea, the raw TOTP secret; read only inside `app_admin_session_open`), `last_totp_step` (replay guard), `code_failures` and `code_failures_since` (5 wrong codes per 15 minutes, updated under a row lock), `granted_at`, `note`, `revoked_at`. No privilege for `mailora_app`; RLS enabled with no policy. Backups contain the secrets (AUD-302).
+- `admin_sessions`: `id` (SHA-256 of the cookie token), `user_id`, `session_id` (the ordinary session it was opened from), `last_seen_at`, `expires_at` (30 idle minutes), `absolute_expires_at` (8 hours), `ip_address` (inet), `user_agent`. Same protection as `platform_admins`.
+- `platform_settings`: `key` (`maintenance`, `announcement`, `signups`), `value` jsonb, `updated_by`, `updated_at`. The app may read; only `app_admin_update_setting` writes.
+- `worker_heartbeats`: one row per worker process (`id` host:pid, `version`, `started_at`, `last_seen_at`, memory); upserted every 30 s, deleted on a clean stop, purged after a day.
+- `platform_errors`: `source` (`api`, `worker`, `billing`), `code`, `message` (fixed text from the code, never request data), `route`, `organisation_id`, `occurred_at` (indexed). Insert-only for the app, at most 60 a minute per process, purged after 14 days. Exempt from forced RLS (no tenant data, AUD-278).
+- `platform_alert_state`: `key` (`<warning>:<level>`), `last_sent_at`: an alert is emailed at most every 6 hours per warning and level, claimed in the transaction that queues the email.
+- `organisations.status`: not writable by the app (`UPDATE` granted on `name`, `slug`, `updated_at` only); set by `app_admin_set_organisation_status`.
+- `campaign_recipients_sent_at_idx`: partial index on `sent_at` where it is set, for the sending counts of the overview and the monitor.
+- `users.locked_at`: column `SELECT` for the app, no `UPDATE` (column grants); set by `app_admin_set_user_lock`.
+- `audit_logs_insert` policy: `is_platform_action = false` for every app insert (AUD-023).
+- pgcrypto (`CREATE EXTENSION IF NOT EXISTS pgcrypto`) for `hmac`.
+- `SECURITY DEFINER` functions: `admin_session_check`, `admin_audit`, `admin_audit_user` and `admin_hotp` (internal, not executable by the app; the session check needs the transaction settings `mailora.admin_session`, and reads `mailora.admin_activity` and `mailora.client_ip`); `app_admin_session_open` (checks the code: `ok`, `invalid`, `used`, `throttled`), `_touch`, `_close`, `app_admin_is_admin`; reads `app_admin_overview`, `_organisations`, `_organisation`, `_users`, `_audit`, `_errors`, `_sending`; changes `app_admin_set_organisation_status`, `_assign_plan`, `_set_user_lock`, `_end_user_sessions`, `_update_plan`, `_update_setting`, `_release_domain`; for the worker `app_platform_admin_recipients`, `app_platform_error_count`, `app_platform_sending_health`, `app_purge_platform`. `app_due_automation_runs` and `app_due_webhook_deliveries` now join active organisations only.
+
 ## RLS policies
 
 Defined in `apps/api/drizzle/0001_row_level_security.sql`. Context comes from

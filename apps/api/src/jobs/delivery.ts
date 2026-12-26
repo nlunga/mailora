@@ -377,6 +377,16 @@ export async function handleCampaignDelivery(
   for (;;) {
     if (deps.signal?.aborted || (processed > 0 && Date.now() >= deadline)) break;
     const claim = await t.run(async (tx) => {
+      // Suspended by a platform administrator (ADR-0017): stop, and carry on
+      // only when the organisation is reactivated.
+      const [org] = await tx
+        .select({ status: organisations.status })
+        .from(organisations)
+        .where(eq(organisations.id, job.organisationId));
+      if (org?.status !== 'active') {
+        await pauseCampaign(tx, job, SUSPENDED_REASON, 'suspended');
+        return { suspended: true } as const;
+      }
       // The plan's monthly emails (ADR-0016): claim no more than are left.
       // Campaigns sending at once can each overshoot by at most one batch.
       const quota = await emailsLeft(tx, job.organisationId);
@@ -388,6 +398,9 @@ export async function handleCampaignDelivery(
     });
     if ('planLimit' in claim) {
       return { status: 'paused', reason: 'plan_limit', sent: totals.sent };
+    }
+    if ('suspended' in claim) {
+      return { status: 'paused', reason: 'suspended', sent: totals.sent };
     }
     if ('stopped' in claim) return { status: 'skipped', reason: claim.stopped };
     if (claim.claimed.length === 0) {
@@ -884,6 +897,10 @@ async function recordResults(tx: Transaction, job: CampaignDeliveryJob, results:
   );
 }
 
+/** Why delivery stopped for a suspended organisation; reactivation resumes it. */
+export const SUSPENDED_REASON =
+  'Paused: this organisation is suspended. Sending carries on when it is reactivated.';
+
 /** Why delivery stopped at the plan's monthly emails; it resumes by itself. */
 export function planLimitReason(planName: string): string {
   return `Paused: the ${planName} plan's emails for this month are used up. It carries on by itself next month, or straight away after an upgrade under Settings → Billing.`;
@@ -893,7 +910,7 @@ async function pauseCampaign(
   tx: Transaction,
   job: CampaignDeliveryJob,
   reason: string,
-  cause: 'provider' | 'sending_domain' | 'plan_limit' = 'provider',
+  cause: 'provider' | 'sending_domain' | 'plan_limit' | 'suspended' = 'provider',
 ) {
   const paused = await tx
     .update(campaigns)

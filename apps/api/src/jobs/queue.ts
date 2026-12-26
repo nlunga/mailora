@@ -174,7 +174,20 @@ export const QUEUES = {
       deleteAfterSeconds: 3600,
     },
   },
+  platformMonitor: {
+    name: 'platform.monitor',
+    options: {
+      // Resource warnings and platform clean-up (ADR-0017).
+      policy: 'stately',
+      retryLimit: 0,
+      expireInSeconds: 2 * 60,
+      deleteAfterSeconds: 3600,
+    },
+  },
 } as const satisfies Record<string, { name: string; options: Omit<Queue, 'name'> }>;
+
+/** Resource monitoring (ADR-0017): every 5 minutes. */
+export const PLATFORM_MONITOR_CRON = '*/5 * * * *';
 
 /** Billing (ADR-0016): every 5 minutes. */
 export const BILLING_TICK_CRON = '*/5 * * * *';
@@ -272,6 +285,15 @@ export type PlatformEmailJob =
       organisationId: string;
       notice: BillingNotice;
       recipient?: BillingRecipient;
+    }
+  /**
+   * Resource warnings (ADR-0017). Without `userId` it fans out to each active
+   * administrator. The messages hold counts and queue names, nothing personal.
+   */
+  | {
+      kind: 'platform-alert';
+      alerts: { key: string; level: 'warning' | 'critical'; message: string }[];
+      userId?: string;
     };
 
 /** An owner by id, or the organisation's billing address: never the address itself. */

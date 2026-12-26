@@ -205,3 +205,27 @@ export function billingNoticeTemplate(input: {
     }),
   };
 }
+
+/** Resource warnings for the platform administrators (ADR-0017). */
+export function platformAlertTemplate(input: {
+  alerts: { level: 'warning' | 'critical'; message: string }[];
+  url: string;
+}): RenderedEmail {
+  const critical = input.alerts.some((a) => a.level === 'critical');
+  const heading = critical ? 'Mailora needs attention now' : 'Mailora resource warning';
+  const lines = input.alerts.map(
+    (a) => `${a.level === 'critical' ? 'Critical' : 'Warning'}: ${a.message}`,
+  );
+  return {
+    subject: `${heading} (${input.alerts.length})`,
+    text: `${lines.join('\n')}\n\nOpen the monitor:\n\n${input.url}\n`,
+    html: layout({
+      preheader: lines[0]?.slice(0, 120) ?? heading,
+      heading,
+      paragraphs: lines.map(escapeHtml),
+      action: { label: 'Open the monitor', url: input.url },
+      footnote:
+        'You get this email because you are a Mailora platform administrator. Each warning is sent at most once every 6 hours while it lasts.',
+    }),
+  };
+}

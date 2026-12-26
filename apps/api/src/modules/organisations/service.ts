@@ -32,6 +32,19 @@ export async function createOrganisationWithOwner(
   return { id, name: input.name, slug, role: 'owner' };
 }
 
+/** Suspended organisations the user belongs to (ADR-0017): named, so the app can say why. */
+export function listSuspendedOrganisationsForUser(
+  tx: Transaction,
+  userId: string,
+): Promise<{ id: string; name: string }[]> {
+  return tx
+    .select({ id: organisations.id, name: organisations.name })
+    .from(memberships)
+    .innerJoin(organisations, eq(organisations.id, memberships.organisationId))
+    .where(and(eq(memberships.userId, userId), eq(organisations.status, 'suspended')))
+    .orderBy(asc(organisations.name), asc(organisations.id));
+}
+
 /** Organisations the user belongs to. Requires a tenant context carrying `userId`. */
 export function listOrganisationsForUser(
   tx: Transaction,

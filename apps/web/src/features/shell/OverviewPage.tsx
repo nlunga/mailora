@@ -20,6 +20,22 @@ import {
 import { presetRange, rangeLabel } from '../analytics/range';
 import { TrendChart } from '../analytics/TrendChart';
 
+/** Organisations a platform administrator suspended (ADR-0017): say so, rather than hide them. */
+function SuspendedNotices() {
+  const me = useSession();
+  return (
+    <>
+      {me.suspendedOrganisations?.map((s) => (
+        <Alert key={s.id} tone="warning">
+          <span className="font-medium">{s.name} is suspended.</span> A Mailora administrator has
+          paused this organisation: sending and its forms are stopped, and nothing has been deleted.
+          Contact support to have it reactivated.
+        </Alert>
+      ))}
+    </>
+  );
+}
+
 export default function OverviewPage() {
   const me = useSession();
   const org = me.activeOrganisation;
@@ -29,6 +45,7 @@ export default function OverviewPage() {
     return (
       <div className="flex flex-col gap-6">
         <PageHeader title={`Welcome, ${firstName}`} />
+        <SuspendedNotices />
         <Card className="p-8 text-center">
           <h2 className="text-base font-semibold text-ink-900">You are not in an organisation</h2>
           <p className="mx-auto mt-1 max-w-sm text-sm text-ink-500">
@@ -45,7 +62,16 @@ export default function OverviewPage() {
       </div>
     );
   }
-  return <Dashboard firstName={firstName ?? ''} orgName={org.name} />;
+  return (
+    <>
+      {me.suspendedOrganisations && (
+        <div className="mb-6">
+          <SuspendedNotices />
+        </div>
+      )}
+      <Dashboard firstName={firstName ?? ''} orgName={org.name} />
+    </>
+  );
 }
 
 function Dashboard({ firstName, orgName }: { firstName: string; orgName: string }) {

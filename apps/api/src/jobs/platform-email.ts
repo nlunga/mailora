@@ -11,6 +11,7 @@ import {
   invitationTemplate,
   passwordChangedTemplate,
   passwordResetTemplate,
+  platformAlertTemplate,
   verifyEmailTemplate,
   type RenderedEmail,
 } from '../mail/templates.js';
@@ -90,6 +91,10 @@ export async function handlePlatformEmail(
 
   if (job.kind === 'billing-receipt' || job.kind === 'billing-notice') {
     return sendBilling(deps, job);
+  }
+
+  if (job.kind === 'platform-alert') {
+    return sendPlatformAlert(deps, job);
   }
 
   if (job.kind === 'invitation') {
@@ -203,6 +208,45 @@ export async function handlePlatformEmail(
         }),
       );
   }
+}
+
+async function sendPlatformAlert(
+  deps: PlatformEmailDeps,
+  job: Extract<PlatformEmailJob, { kind: 'platform-alert' }>,
+): Promise<PlatformEmailOutcome> {
+  // Re-read at send time: a revoked or locked administrator gets nothing.
+  const admins = (
+    await deps.db.execute<{ user_id: string; email: string }>(
+      sql`select user_id, email from app_platform_admin_recipients()`,
+    )
+  ).rows;
+  const email = platformAlertTemplate({
+    alerts: job.alerts,
+    url: `${deps.appOrigin}/admin/monitoring`,
+  });
+  if (job.userId) {
+    const admin = admins.find((a) => a.user_id === job.userId);
+    if (!admin) return { status: 'skipped', reason: 'no longer an administrator' };
+    return send(deps, admin.email, email);
+  }
+  if (admins.length === 0) return { status: 'skipped', reason: 'no administrators' };
+  if (deps.jobs) {
+    // All or none: a retry after a partial fan-out must not email anyone twice.
+    const jobs = deps.jobs;
+    await deps.db.transaction(async (tx) => {
+      for (const admin of admins) {
+        await jobs.send(
+          QUEUES.platformEmail.name,
+          { ...job, userId: admin.user_id },
+          { db: transactionExecutor(tx) },
+        );
+      }
+    });
+    return { status: 'skipped', reason: `fanned out to ${admins.length}` };
+  }
+  let last: PlatformEmailOutcome = { status: 'skipped', reason: 'no administrators' };
+  for (const admin of admins) last = await send(deps, admin.email, email);
+  return last;
 }
 
 async function send(

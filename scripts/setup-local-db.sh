@@ -56,6 +56,19 @@ BEGIN
     REVOKE SELECT ON users FROM mailora_app;
     GRANT SELECT (id, email, name, email_verified_at, created_at, updated_at) ON users TO mailora_app;
   END IF;
+  -- Migration 0027 (ADR-0017): take back what the blanket grant gave again.
+  -- Admin tables are reached only through functions; the app may read
+  -- users.locked_at but never set it; platform_errors is write-only.
+  IF to_regclass('public.platform_admins') IS NOT NULL THEN
+    REVOKE ALL ON platform_admins, admin_sessions FROM mailora_app;
+    REVOKE INSERT, UPDATE, DELETE ON platform_settings FROM mailora_app;
+    REVOKE SELECT, UPDATE, DELETE ON platform_errors FROM mailora_app;
+    GRANT SELECT (locked_at) ON users TO mailora_app;
+    REVOKE UPDATE ON users FROM mailora_app;
+    GRANT UPDATE (email, name, password_hash, email_verified_at, updated_at) ON users TO mailora_app;
+    REVOKE UPDATE ON organisations FROM mailora_app;
+    GRANT UPDATE (name, slug, updated_at) ON organisations TO mailora_app;
+  END IF;
 END
 $$;
 SQL

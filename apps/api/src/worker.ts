@@ -15,6 +15,7 @@ import { deliveryProviderConfig, loadWorkerConfig, mailTransportConfig } from '.
 import { createMailer } from './mail/mailer.js';
 import { startWorker } from './jobs/worker.js';
 import { serializeError } from './lib/log-serializers.js';
+import { recordingLog } from './lib/platform-errors.js';
 import { sendWebhook } from './modules/automations/webhook.js';
 
 /** Background worker entrypoint: `node dist/worker.js` (ADR-0002). */
@@ -97,8 +98,13 @@ const worker = await startWorker({
   },
   billing: createBillingDeps(
     { ...config, appOrigin: new URL(config.APP_ORIGIN).origin },
-    { log: logger },
+    { log: recordingLog(logger, database.db, 'billing') },
   ),
+  platform: {
+    provider: config.DELIVERY_PROVIDER,
+    diskPath: config.MONITOR_DISK_PATH,
+    version: process.env.npm_package_version ?? null,
+  },
 });
 
 let shuttingDown = false;

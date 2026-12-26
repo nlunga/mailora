@@ -843,6 +843,27 @@ async function sweepAutomation(
   ).rows;
   if (!a || !a.audience_id) return 0;
   const trigger = a.published_trigger;
+  // Suspended by a platform administrator (ADR-0017): nobody enrols, and the
+  // dates and activity that pass meanwhile are not caught up on afterwards.
+  const [org] = (
+    await tx.execute<{ status: string }>(
+      sql`select status from organisations where id = ${organisationId}`,
+    )
+  ).rows;
+  if (org?.status !== 'active') {
+    if (trigger.type === 'date') {
+      await tx.execute(sql`
+        update automations set date_swept_on = ${a.today}::date
+        where organisation_id = ${organisationId} and id = ${automationId}`);
+    } else if (trigger.type === 'campaign_activity') {
+      const bound = sql`${a.bound}::timestamptz`;
+      await tx.execute(sql`
+        update automations
+        set activity_watermark = greatest(coalesce(activity_watermark, ${bound}), ${bound})
+        where organisation_id = ${organisationId} and id = ${automationId}`);
+    }
+    return 0;
+  }
   if (trigger.type === 'date') {
     if (a.date_swept_on === a.today) return 0;
     // The contact's date plus the offset is today: their date is today minus the offset.

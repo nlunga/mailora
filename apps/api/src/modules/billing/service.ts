@@ -300,7 +300,10 @@ export async function completeCheckout(
   if (mismatch) {
     // Never applied. Logged without personal data for someone to look at
     // in the provider (the money may need refunding).
-    deps.log.error({ reference, mismatch }, 'billing payment does not match its checkout');
+    deps.log.error(
+      { reference, mismatch, organisationId },
+      'billing payment does not match its checkout',
+    );
     await failCheckout(db, organisationId, reference, plan.key, `mismatch:${mismatch}`);
     return { status: 'failed' };
   }
@@ -479,7 +482,7 @@ async function supersede(
     throw new BillingProviderError('The new subscription is not there yet.', null, true);
   }
   deps.log.error(
-    { reference: input.reference, planKey: input.plan.key },
+    { reference: input.reference, planKey: input.plan.key, organisationId: input.organisationId },
     'billing payment superseded by a later plan: refund it',
   );
   await failCheckout(db, input.organisationId, input.reference, input.plan.key, 'superseded');
@@ -1132,7 +1135,10 @@ async function recordRenewal(
       plans.find((p) => p.key === now?.plan_key) ??
       null;
     if (!now || !plan || now.status === 'cancelled') {
-      deps.log.error({ reference }, 'billing charge on an ended subscription: refund it');
+      deps.log.error(
+        { reference, organisationId },
+        'billing charge on an ended subscription: refund it',
+      );
       await recordAudit(tx, {
         organisationId,
         actorUserId: null,

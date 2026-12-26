@@ -7,12 +7,14 @@ import { TextField } from '../../components/ui/TextField';
 import { apiErrorState, zodFieldErrors, type FieldErrors } from '../../lib/forms';
 import { AuthLayout } from './AuthLayout';
 import { useRegister } from './session';
+import { usePlatformStatus } from '../admin/api';
 
 export default function RegisterPage() {
   const navigate = useNavigate();
   const register = useRegister();
   const [fields, setFields] = useState<FieldErrors>({});
   const [message, setMessage] = useState<string | null>(null);
+  const closed = usePlatformStatus().data?.signupsEnabled === false;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -54,6 +56,12 @@ export default function RegisterPage() {
       }
     >
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
+        {closed && (
+          <Alert tone="warning">
+            New accounts cannot be created right now. If you were invited, use the link in your
+            invitation email.
+          </Alert>
+        )}
         {message && <Alert tone="danger">{message}</Alert>}
         <TextField label="Your name" name="name" autoComplete="name" required error={fields.name} />
         <TextField

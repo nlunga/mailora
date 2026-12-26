@@ -114,7 +114,9 @@ export async function formPublicRoutes(app: FastifyInstance): Promise<void> {
             join organisations o on o.id = f.organisation_id
             join audiences au on au.organisation_id = f.organisation_id and au.id = f.audience_id
             where f.organisation_id = ${found.organisation_id} and f.id = ${found.form_id}
-              and f.status = 'published'`)
+              and f.status = 'published'
+              -- A suspended organisation's forms are gone until it is reactivated (ADR-0017).
+              and o.status = 'active'`)
         ).rows;
         if (!row || !row.audience_id) return null;
         const custom = await customFieldDefinitions(tx, found.organisation_id);

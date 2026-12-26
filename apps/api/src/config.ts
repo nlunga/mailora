@@ -196,6 +196,8 @@ const envSchema = z.object({
   DELIVERY_RATE_PER_SECOND: z.coerce.number().min(0.1).max(500).default(10),
   /** Read by reports: only SES reports deliveries (ADR-0012). */
   DELIVERY_PROVIDER: z.enum(['smtp', 'ses']).default('smtp'),
+  /** The file system the resource monitor reports on (ADR-0017). */
+  MONITOR_DISK_PATH: z.string().min(1).default('/'),
   ...billingEnvShape,
 });
 

@@ -142,3 +142,13 @@ See `.env.example`. Production additionally requires:
 - The API and the worker both call Paystack, so both need outbound HTTPS to `api.paystack.co`.
 - Before launch, confirm the items marked † in ADR-0016 with test keys: the webhook signature, event names and response fields (AUD-250).
 - Organisations created before billing have no subscription and are on Free; give existing customers a `manual` subscription before going live if they should keep their limits.
+
+### Super-admin portal and monitoring (slice 20, ADR-0017)
+
+- Make the first administrator on the server: the person registers and verifies their email, then `npm run admin -w @mailora/api -- grant EMAIL --note "why"` runs with `DATABASE_MIGRATION_URL` only. It prints the TOTP secret and `otpauth://` URI once: add it to an authenticator app straight away. `list`, `reset-totp EMAIL` and `revoke EMAIL` do the rest. The secrets live in the database (owner-only), so database backups hold them: protect backups like the owner's credentials.
+- Migration 0027 creates the `pgcrypto` extension: the migration role needs `CREATE` on the database (or create the extension beforehand as a superuser).
+- `MONITOR_DISK_PATH` (default `/`) on the API and the worker: the filesystem whose free space the monitor reports, normally the one holding PostgreSQL's data.
+- **Required:** point an external uptime monitor at `GET /api/health/worker` (200 with a fresh worker heartbeat, 503 otherwise; 60 requests a minute per address) as well as `/api/health`. The in-app alerts are emailed by the worker, so they cannot report a dead worker or a dead host (AUD-303).
+- Alert emails go to every active, verified, unlocked administrator through the platform email path; check that the platform sender works before relying on them.
+- Maintenance mode is a setting in the portal, not a deploy step: it pauses customer changes for planned work while sign-in, webhooks, unsubscribes, public forms and sending carry on.
+- After a rerun of `scripts/setup-local-db.sh` on any database, check the API's startup log: the role check names grants that drifted (AUD-272).

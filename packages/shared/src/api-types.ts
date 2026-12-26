@@ -66,6 +66,8 @@ export interface MeResponse {
   user: SessionUser;
   organisations: OrganisationSummary[];
   activeOrganisation: (OrganisationSummary & { permissions: Permission[] }) | null;
+  /** Organisations the user belongs to that a platform administrator suspended (ADR-0017). */
+  suspendedOrganisations?: { id: string; name: string }[];
 }
 
 export interface MemberSummary {

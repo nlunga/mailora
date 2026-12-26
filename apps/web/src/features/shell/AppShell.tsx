@@ -6,6 +6,7 @@ import { Logo } from '../../components/ui/Logo';
 import { cn } from '../../lib/cn';
 import { useCan, useLogout, useSession, useSwitchOrganisation } from '../auth/session';
 import { useBilling } from '../billing/api';
+import { useAdminSession, usePlatformStatus } from '../admin/api';
 import { VerificationBanner } from './VerificationBanner';
 
 interface NavItem {
@@ -347,6 +348,7 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         )}
       </nav>
       <div className="mt-auto border-t border-ink-200 pt-4">
+        <AdminLink onNavigate={onNavigate} />
         <div className="px-1">
           <p className="truncate text-sm font-medium text-ink-900">{me.user.name}</p>
           <p className="truncate text-xs text-ink-500">{me.user.email}</p>
@@ -365,6 +367,59 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         </Button>
       </div>
     </div>
+  );
+}
+
+/** For platform administrators only (the API decides; ADR-0017). */
+function AdminLink({ onNavigate }: { onNavigate?: () => void }) {
+  const session = useAdminSession();
+  if (!session.data?.isAdmin) return null;
+  return (
+    <Link
+      to="/admin"
+      onClick={onNavigate}
+      className="mb-3 block rounded-md px-2.5 py-2 text-sm font-medium text-ink-600 hover:bg-ink-100 hover:text-ink-900"
+    >
+      Platform admin
+    </Link>
+  );
+}
+
+/** Maintenance and the administrators' announcement, above every page (ADR-0017). */
+function PlatformBanner() {
+  const status = usePlatformStatus();
+  const data = status.data;
+  if (!data) return null;
+  const maintenance = data.maintenance.enabled;
+  const announcement = data.announcement;
+  if (!maintenance && !announcement) return null;
+  return (
+    <>
+      {maintenance && (
+        <div
+          role="status"
+          className="border-b border-warning-600/20 bg-warning-50 px-4 py-2 text-sm text-warning-700 print:hidden"
+        >
+          <div className="mx-auto max-w-6xl">
+            {data.maintenance.message ||
+              'Mailora is undergoing maintenance. You can look around, but changes are paused for a few minutes.'}
+          </div>
+        </div>
+      )}
+      {announcement && (
+        <div
+          role="status"
+          className={cn(
+            'border-b px-4 py-2 text-sm print:hidden',
+            announcement.tone === 'warning'
+              ? 'border-warning-600/20 bg-warning-50 text-warning-700'
+              : 'border-brand-200 bg-brand-50 text-brand-800',
+          )}
+        >
+          <div className="mx-auto max-w-6xl">{announcement.message}</div>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -491,6 +546,7 @@ export function AppShell() {
         </div>
       )}
 
+      <PlatformBanner />
       <VerificationBanner />
       <BillingBanner />
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">

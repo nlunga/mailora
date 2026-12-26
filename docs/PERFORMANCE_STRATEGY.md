@@ -260,3 +260,13 @@ This Mac, local PostgreSQL, through the API routes in-process (one after another
 - Monthly emails and API requests are counter rows per organisation and month (in separate tables, so API requests never wait for a delivery batch's transaction, AUD-261), updated in the same transaction as the sends or the request; delivery claims at most what is left, so there is no per-message count.
 - The billing tick reads only subscriptions past their period end or grace and at most 100 paused campaigns per run.
 - Web: the Billing page loads on demand; entry chunk 118.2 KB gzip (budget 130).
+
+### Super-admin portal and monitoring (slice 20, 2026-12-26)
+
+- Resource thresholds (ADR-0017, `THRESHOLDS` in `modules/admin/monitoring.ts`): memory under 15% available (critical under 5%), disk over 85% used (critical over 95%), 5-minute load over 2 per CPU, database connections over 80% of `max_connections` (critical at 95%), a queue's oldest waiting job over 15 minutes, any job failed for good in the last hour, no worker heartbeat for 120 s (critical), any server error in the last hour, hard bounces over 5% or complaints over 0.1% once 200 were sent in 24 hours.
+- A snapshot costs a handful of catalogue queries; the database size is estimated from `pg_class.relpages` (2.7 ms) because `pg_database_size` took 2.8 s on a busy disk (AUD-273). The monitoring page refreshes every 15 s; the job runs every 5 minutes.
+- Platform settings are cached for 10 s per process, so the maintenance gate and the status endpoint cost no query per request.
+- Organisation and user lists page with a keyset cursor (50 a page); the audit log pages by id.
+- The sending counts of the overview and the monitor use the partial index `campaign_recipients_sent_at_idx` (independent review, AUD-288).
+- The code check runs a few HMACs in the database under a row lock on one administrator's row; it is rare and cheap.
+- Web: the portal is lazily loaded, outside the customer entry chunk.

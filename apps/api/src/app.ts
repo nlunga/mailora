@@ -13,6 +13,10 @@ import { apiV1Routes } from './modules/api-v1/routes.js';
 import { apiKeyRoutes } from './modules/integrations/keys.js';
 import { webhookEndpointRoutes } from './modules/webhooks/routes.js';
 import { LoginThrottle } from './lib/login-throttle.js';
+import { recordPlatformError, recordingLog, errorCode } from './lib/platform-errors.js';
+import { adminRoutes } from './modules/admin/routes.js';
+import { platformRoutes, registerMaintenanceGate } from './modules/platform/routes.js';
+import { SettingsCache } from './modules/platform/settings.js';
 import { serializeError } from './lib/log-serializers.js';
 import { accountRoutes } from './modules/auth/account-routes.js';
 import { authRoutes } from './modules/auth/routes.js';
@@ -60,6 +64,8 @@ declare module 'fastify' {
     jobs: JobSender;
     /** Email rendering, off the event loop; started on first use. */
     renderer: RenderPool;
+    /** Maintenance mode, announcement and sign-ups (ADR-0017), cached briefly. */
+    platformSettings: SettingsCache;
   }
 }
 
@@ -105,6 +111,7 @@ export async function buildApp({
     perAccount: new LoginThrottle(10, 60 * 60 * 1000),
   });
   app.decorate('jobs', jobs);
+  app.decorate('platformSettings', new SettingsCache(db));
   app.decorate('renderer', createRenderPool({ timeoutMs: config.EMAIL_RENDER_TIMEOUT_MS }));
   app.addHook('onClose', () => app.renderer.close());
 
@@ -123,6 +130,7 @@ export async function buildApp({
   });
 
   registerOriginCheck(app);
+  registerMaintenanceGate(app);
 
   app.setErrorHandler((error: FastifyError | AppError, request, reply) => {
     if (error instanceof AppError) {
@@ -148,6 +156,13 @@ export async function buildApp({
       } satisfies ApiErrorBody);
     }
     request.log.error({ err: error }, 'unhandled error');
+    // For the admin portal: the error's code and route only, never its message
+    // (it may quote data) or the request.
+    void recordPlatformError(db, {
+      source: 'api',
+      code: errorCode(error),
+      route: `${request.method} ${request.routeOptions.url ?? 'unknown'}`,
+    });
     return reply.code(500).send({
       error: { code: 'INTERNAL_ERROR', message: 'Something went wrong. Please try again.' },
     } satisfies ApiErrorBody);
@@ -160,6 +175,7 @@ export async function buildApp({
   );
 
   await app.register(healthRoutes);
+  await app.register(platformRoutes);
   await app.register(authRoutes);
   await app.register(accountRoutes);
   await app.register(organisationRoutes);
@@ -187,9 +203,11 @@ export async function buildApp({
   await app.register(apiV1Routes);
   await app.register(apiKeyRoutes);
   await app.register(webhookEndpointRoutes);
-  const billingDeps = billing ?? createBillingDeps(config, { jobs, log: app.log });
+  const billingDeps =
+    billing ?? createBillingDeps(config, { jobs, log: recordingLog(app.log, db, 'billing') });
   await app.register(billingRoutes(billingDeps));
   await app.register(billingWebhookRoutes(billingDeps));
+  await app.register(adminRoutes(billingDeps));
   await app.register(
     webhookRoutes(
       webhooks ?? {

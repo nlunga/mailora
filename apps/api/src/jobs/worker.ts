@@ -30,6 +30,7 @@ import {
   WEBHOOK_TICK_CRON,
   WEBHOOK_TICK_KEY,
   SESSION_CLEANUP_CRON,
+  PLATFORM_MONITOR_CRON,
   createQueueClient,
   ensureQueues,
   type CampaignDeliveryJob,
@@ -43,6 +44,15 @@ import {
   type JobSender,
 } from './queue.js';
 import { handleBillingTick } from './billing.js';
+import { errorCode, recordPlatformError } from '../lib/platform-errors.js';
+import {
+  clearHeartbeat,
+  handlePlatformMonitor,
+  newHeartbeatInfo,
+  writeHeartbeat,
+  HEARTBEAT_SECONDS,
+  type HeartbeatInfo,
+} from './platform.js';
 import { processBillingEvent, type BillingDeps } from '../modules/billing/service.js';
 import { handleCampaignDispatch, handleCampaignTestEmail } from './campaigns.js';
 import { processContactImport } from '../modules/imports/process.js';
@@ -93,6 +103,8 @@ export interface WorkerOptions {
   };
   /** Billing (ADR-0016). Tests that drive it directly leave it out. */
   billing?: BillingDeps;
+  /** Heartbeat and resource warnings (ADR-0017). Tests that drive them directly leave it out. */
+  platform?: { provider: string; diskPath: string; version: string | null };
   /** Campaign delivery (ADR-0010). Tests that do not deliver leave it out. */
   delivery?: {
     provider: DeliveryProvider;
@@ -371,6 +383,10 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     ? await startWebhooks(boss, options, options.webhooks, schedule)
     : null;
 
+  const heartbeat = options.platform
+    ? await startPlatform(boss, options, options.platform, schedule)
+    : null;
+
   if (schedule) {
     await boss.schedule(QUEUES.analyticsRollup.name, ANALYTICS_ROLLUP_CRON);
     await boss.schedule(QUEUES.sessionCleanup.name, SESSION_CLEANUP_CRON);
@@ -384,9 +400,44 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
       stopping.abort();
       if (automationTimer) clearInterval(automationTimer);
       if (webhookTimer) clearInterval(webhookTimer);
+      if (heartbeat) clearInterval(heartbeat.timer);
       await boss.stop({ graceful: true, timeout: timeoutSeconds * 1000, close: true });
+      if (heartbeat) await clearHeartbeat(options.db, heartbeat.info).catch(() => {});
     },
   };
+}
+
+/** The heartbeat every 30 seconds and the resource monitor every 5 minutes (ADR-0017). */
+async function startPlatform(
+  boss: PgBoss,
+  options: WorkerOptions,
+  settings: NonNullable<WorkerOptions['platform']>,
+  schedule: boolean,
+): Promise<{ timer: NodeJS.Timeout; info: HeartbeatInfo }> {
+  const { logger } = options;
+  const info = newHeartbeatInfo(settings.version);
+  const beat = () =>
+    writeHeartbeat(options.db, info).catch((err) => logger.warn({ err }, 'heartbeat failed'));
+  await beat();
+  const timer = setInterval(() => void beat(), HEARTBEAT_SECONDS * 1000);
+  timer.unref();
+  await boss.work(
+    QUEUES.platformMonitor.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      const outcome = await handlePlatformMonitor({
+        db: options.db,
+        jobs: boss as unknown as JobSender,
+        provider: settings.provider,
+        diskPath: settings.diskPath,
+      });
+      if (outcome.warnings > 0) logger.warn({ jobId: job.id, ...outcome }, 'resource warnings');
+      return outcome;
+    },
+  );
+  if (schedule) await boss.schedule(QUEUES.platformMonitor.name, PLATFORM_MONITOR_CRON);
+  return { timer, info };
 }
 
 /** Automation queues (ADR-0013): ticks run due steps, the sweep finds date and activity triggers. */
@@ -537,6 +588,11 @@ async function registerBilling(
         // The last try: nothing retries it after this, so someone must look.
         if (job.retryCount >= QUEUES.billingEvent.options.retryLimit) {
           logger.error({ err, eventId: job.data.eventId }, 'billing event failed for good');
+          await recordPlatformError(options.db, {
+            source: 'billing',
+            code: errorCode(err),
+            message: 'billing event failed for good',
+          });
         }
         throw err;
       }

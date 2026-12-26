@@ -18,10 +18,26 @@ function meAs(role: OrganisationRole): MeResponse {
   };
 }
 
-function open(role: OrganisationRole, billing?: unknown) {
+function open(
+  role: OrganisationRole,
+  billing?: unknown,
+  platform: { status?: unknown; admin?: boolean } = {},
+) {
   routeFetch({
     'GET /api/auth/me': () => ({ status: 200, body: meAs(role) }),
     'GET /api/billing': () => ({ status: 200, body: billing }),
+    'GET /api/platform/status': () => ({
+      status: 200,
+      body: platform.status ?? {
+        maintenance: { enabled: false, message: '' },
+        announcement: null,
+        signupsEnabled: true,
+      },
+    }),
+    'GET /api/admin/session': () => ({
+      status: 200,
+      body: { isAdmin: platform.admin ?? false, active: false, expiresAt: null },
+    }),
   });
   renderRoutes(
     [{ path: '/app', element: <AppShell />, children: [{ index: true, element: <p>Home</p> }] }],
@@ -46,5 +62,31 @@ describe('AppShell', () => {
     });
     expect((await screen.findAllByRole('link', { name: 'Billing' })).length).toBeGreaterThan(0);
     expect(await screen.findByText(/last payment for your plan failed/)).toBeInTheDocument();
+  });
+
+  it('shows maintenance and the announcement above every page', async () => {
+    open('analyst', undefined, {
+      status: {
+        maintenance: { enabled: true, message: 'Upgrading until 10:00' },
+        announcement: { message: 'New editor next week', tone: 'info' },
+        signupsEnabled: true,
+      },
+    });
+    expect(await screen.findByText('Upgrading until 10:00')).toBeInTheDocument();
+    expect(screen.getByText('New editor next week')).toBeInTheDocument();
+  });
+
+  it('links platform administrators to the admin portal, and nobody else', async () => {
+    open('owner', { status: 'active', meters: [] }, { admin: true });
+    expect((await screen.findAllByRole('link', { name: 'Platform admin' })).length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it('shows no admin link to customers', async () => {
+    open('owner', { status: 'active', meters: [] });
+    expect(await screen.findByText('Home')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByRole('link', { name: 'Platform admin' })).not.toBeInTheDocument();
   });
 });

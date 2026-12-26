@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, gt, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import type { Database, Executor } from '../../db/client.js';
 import { sessions, users } from '../../db/schema/index.js';
 
@@ -69,6 +69,8 @@ export async function resolveSession(
     .where(
       and(
         eq(sessions.id, id),
+        // A locked account's sessions are deleted; this also covers a race.
+        isNull(users.lockedAt),
         gt(sessions.expiresAt, sql`now()`),
         gt(sessions.absoluteExpiresAt, sql`now()`),
       ),

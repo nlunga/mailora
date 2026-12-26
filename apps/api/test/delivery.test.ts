@@ -962,7 +962,10 @@ describe('the delivery log, permissions and tenancy', () => {
       expect.arrayContaining(['campaign_contents', 'campaign_recipients']),
     );
     // audit_logs keeps platform events (no organisation) and is append-only by grant.
-    const unprotected = tables.rows.filter((r) => !(r.rls && r.forced) && r.table !== 'audit_logs');
+    // platform_errors (ADR-0017) holds an error code, route and fixed message, no tenant data;
+    // the app may only insert, and administrators read it through a function.
+    const exempt = new Set(['audit_logs', 'platform_errors']);
+    const unprotected = tables.rows.filter((r) => !(r.rls && r.forced) && !exempt.has(r.table));
     expect(unprotected).toEqual([]);
   });
 });

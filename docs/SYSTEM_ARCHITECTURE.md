@@ -38,6 +38,7 @@ or Amazon SES, ADR-0010). SES reports bounces, complaints and deliveries to the 
 | `webhooks.tick` | cron every minute, plus a nudge every `AUTOMATION_POLL_SECONDS` (10 s) | `jobs/webhooks.ts`: due deliveries (`app_due_webhook_deliveries`), each claimed with a 60 s lease and its attempt counted, signed and sent outside the transaction by the automation webhook sender (SSRF guard, pinned address, no redirects, 5 s), then recorded: success, a retry after 1 m, 5 m, 30 m, 2 h, 6 h or 24 h, or failure (7 attempts, or at once when the address can never work); 50 failures in a row turn the endpoint off; stops after 45 s (ADR-0015) | `stately` with one singleton key, concurrency 1 |
 | `billing.event` | queued in the transaction that stores a Paystack webhook | `jobs/billing.ts`: re-reads the subscription or transaction from Paystack and applies it (renewal and invoice, failed payment with a 7-day grace, cancellation); an event matching no organisation yet is deferred for the tick; the last failed retry is logged as an error (ADR-0016) | retry limit 10 |
 | `billing.tick` | cron every 5 minutes | `jobs/billing.ts`: retries deferred provider events (gives up after a day, loudly), syncs subscriptions past their period end (48 h renewal leeway) or grace or without a provider code yet (oldest-synced first), swaps scheduled downgrades, expires checkouts unpaid for 48 h, resumes campaigns paused for the monthly email limit when there is room, emails usage warnings (`app_take_usage_notices`) and purges webhook events older than 90 days | `stately`, concurrency 1 |
+| `platform.monitor` | cron `*/5 * * * *` | `jobs/platform.ts`: collects a resource snapshot, purges old platform rows, and emails administrators about warnings not sent in the last 6 hours (`email.platform`, kind `platform-alert`) | singleton |
 
 Queues and their policies are declared once in `jobs/queue.ts` and created or updated idempotently at
 worker start.
@@ -114,6 +115,18 @@ delivery all call it. `service.ts` holds the payment flows and calls the provide
 Paystack, or a fake in development and tests) outside database transactions. Webhooks are stored
 once and processed by the `billing.event` job, which re-reads the provider rather than trusting
 the body.
+
+The super-admin portal (ADR-0017) is `/admin` in the same web app and `/api/admin/*` in the same
+API. `modules/admin/session.ts` checks the admin cookie through `app_admin_session_touch` and that
+it belongs to the request's own ordinary session; every route then calls one `app_admin_*`
+definer function with the token, so the database, not the route, decides what an administrator
+may do. `runAdminSql` wraps each call in a transaction that sets `mailora.admin_session`,
+`mailora.client_ip` and `mailora.admin_activity`, which the session check and the audit rows
+read. Codes are checked in the database (`app_admin_session_open`); the API never sees a
+TOTP secret. `modules/platform` serves `GET /api/platform/status` and the maintenance gate, reading
+`platform_settings` through a 10-second cache. `modules/admin/monitoring.ts` builds the resource
+snapshot for the monitoring page and the `platform.monitor` job; the worker writes a heartbeat
+every 30 seconds, and `GET /api/health/worker` reports it to external uptime monitors.
 
 The public API (`modules/api-v1`, ADR-0015) is one encapsulated plugin under `/api/v1`. Its
 `onRequest` hook takes a Bearer key (sessions are refused there and the origin check does not

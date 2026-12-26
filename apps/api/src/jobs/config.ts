@@ -49,6 +49,8 @@ const workerEnvSchema = z.object({
   // ---- Campaign delivery (ADR-0010) ----
   /** `smtp`: a provider's SMTP relay (a local catcher in development). `ses`: Amazon SES API. */
   DELIVERY_PROVIDER: z.enum(['smtp', 'ses']).default('smtp'),
+  /** The file system the resource monitor reports on (ADR-0017). */
+  MONITOR_DISK_PATH: z.string().min(1).default('/'),
   /** Required in production for `smtp`; defaults to a local catcher otherwise. */
   DELIVERY_SMTP_HOST: z.string().min(1).optional(),
   DELIVERY_SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
