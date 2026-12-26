@@ -81,6 +81,8 @@ const workerEnvSchema = z.object({
   ),
   /** Base URL for social icons in emails (same setting as the API's). */
   EMAIL_SOCIAL_ICON_BASE_URL: socialIconBaseUrlSchema,
+  /** Heap ceiling of the email render thread, in MB (see the API's config). */
+  EMAIL_RENDER_MAX_HEAP_MB: z.coerce.number().int().min(64).max(2048).default(256),
   // ---- Sending domains (ADR-0011): same settings as the API's ----
   DATA_ENCRYPTION_KEY: dataEncryptionKeySchema,
   SENDING_DOMAIN_POLICY: sendingDomainPolicySchema,

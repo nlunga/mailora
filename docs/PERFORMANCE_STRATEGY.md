@@ -270,3 +270,10 @@ This Mac, local PostgreSQL, through the API routes in-process (one after another
 - The sending counts of the overview and the monitor use the partial index `campaign_recipients_sent_at_idx` (independent review, AUD-288).
 - The code check runs a few HMACs in the database under a row lock on one administrator's row; it is rare and cheap.
 - Web: the portal is lazily loaded, outside the customer entry chunk.
+
+### Production packaging (slice 21a, 2026-12-26)
+
+- Memory limits per container (ADR-0018, `docs/deployment/scaling.md`): postgres 512 MB, api 448 MB (heap 192 MB + render thread 128 MB), worker 512 MB (heap 224 MB + render thread 160 MB), nginx 64 MB; about 500 MB left for the OS and page cache on 2 GB. The render thread's own heap counts against the container limit (independent review).
+- Idle on a workstation: about 190 MB for all five containers. PostgreSQL tuned for 2 GB (`shared_buffers` 128 MB, 40 connections, `work_mem` 4 MB, slow statements over 500 ms logged).
+- Nginx serves hashed assets with a year's caching and gzip, `index.html` uncached; imports stream to the API without buffering.
+- Measurements under load in memory-limited containers come in slice 21b.

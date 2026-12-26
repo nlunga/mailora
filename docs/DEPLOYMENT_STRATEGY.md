@@ -1,8 +1,9 @@
 # Deployment Strategy
 
-> **Status: strategy, not yet verified.** No production deployment, Dockerfile or Nginx config has
-> been built or tested. Full step-by-step guides (`docs/deployment/`) come in the deployment phase
-> and will be verified on a real 2 GB VPS before being called complete.
+> **Status:** the production stack is built (ADR-0018: `Dockerfile`, `deploy/`) and verified on a
+> workstation; the step-by-step guides are in [`docs/deployment/`](deployment/README.md), which
+> supersede the planned procedures below. Not yet run on a real VPS. The per-slice notes below stay
+> as the reasons behind the configuration.
 
 ## Target: single VPS
 

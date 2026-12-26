@@ -17,7 +17,7 @@ import { recordPlatformError, recordingLog, errorCode } from './lib/platform-err
 import { adminRoutes } from './modules/admin/routes.js';
 import { platformRoutes, registerMaintenanceGate } from './modules/platform/routes.js';
 import { SettingsCache } from './modules/platform/settings.js';
-import { serializeError } from './lib/log-serializers.js';
+import { serializeError, serializeRequest } from './lib/log-serializers.js';
 import { accountRoutes } from './modules/auth/account-routes.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
@@ -93,7 +93,7 @@ export async function buildApp({
     logger: {
       level: config.LOG_LEVEL,
       redact: ['req.headers.cookie', 'req.headers.authorization', 'res.headers["set-cookie"]'],
-      serializers: { err: serializeError },
+      serializers: { err: serializeError, req: serializeRequest },
     },
     trustProxy: toTrustProxy(config.TRUST_PROXY),
     bodyLimit: 256 * 1024,
@@ -112,7 +112,13 @@ export async function buildApp({
   });
   app.decorate('jobs', jobs);
   app.decorate('platformSettings', new SettingsCache(db));
-  app.decorate('renderer', createRenderPool({ timeoutMs: config.EMAIL_RENDER_TIMEOUT_MS }));
+  app.decorate(
+    'renderer',
+    createRenderPool({
+      timeoutMs: config.EMAIL_RENDER_TIMEOUT_MS,
+      maxHeapMb: config.EMAIL_RENDER_MAX_HEAP_MB,
+    }),
+  );
   app.addHook('onClose', () => app.renderer.close());
 
   await app.register(helmet);

@@ -1,0 +1,200 @@
+# Mailora on one VPS (ADR-0018). From this directory:
+#   docker compose build
+#   docker compose up -d        # runs migrations first, then starts everything
+# Secrets: deploy/.env (database passwords, domain) and deploy/mailora.env (app
+# settings). Both are created from the *.example files and never committed.
+#
+# Memory budget for a 2 GB host: postgres 512 MB, api 448 MB, worker 512 MB,
+# nginx 64 MB, about 1.5 GB in all, leaving room for the OS and page cache.
+# In api and worker, the Node heap (NODE_OPTIONS) plus the email render
+# thread's own heap (EMAIL_RENDER_MAX_HEAP_MB) stay below the limit.
+#
+# Local changes (limits, ports): put them in compose.override.yaml, which
+# docker compose reads automatically and git ignores, so git pull stays clean.
+#
+# Networks: nginx reaches only the API (frontend); the database is on backend.
+
+name: mailora
+
+x-app: &app
+  image: ${MAILORA_APP_IMAGE:-mailora-app:latest}
+  build:
+    context: ..
+    target: app
+  env_file: ${MAILORA_ENV_FILE:-mailora.env}
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging: &logging
+    driver: local
+    options:
+      max-size: 10m
+      max-file: '5'
+  pids_limit: 256
+  networks: [backend]
+  depends_on:
+    postgres:
+      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: ${MAILORA_POSTGRES_IMAGE:-postgres:18-alpine}
+    hostname: mailora-db
+    restart: unless-stopped
+    command: ['postgres', '-c', 'config_file=/etc/postgresql/postgresql.conf']
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set in deploy/.env}
+      MAILORA_OWNER_PASSWORD: ${MAILORA_OWNER_PASSWORD:?set in deploy/.env}
+      MAILORA_APP_PASSWORD: ${MAILORA_APP_PASSWORD:?set in deploy/.env}
+      MAILORA_DB: mailora
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./postgres/10-mailora-roles.sh:/docker-entrypoint-initdb.d/10-mailora-roles.sh:ro
+    shm_size: 128m
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 256
+    networks: [backend]
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d mailora']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # One-shot: applies pending migrations as the owner role, then exits.
+  migrate:
+    image: ${MAILORA_APP_IMAGE:-mailora-app:latest}
+    build:
+      context: ..
+      target: app
+    command: ['node', 'dist/db/migrate.js']
+    environment:
+      DATABASE_MIGRATION_URL: postgres://mailora_owner:${MAILORA_OWNER_PASSWORD}@postgres:5432/mailora
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+    pids_limit: 128
+    networks: [backend]
+    logging: *logging
+    restart: 'no'
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    hostname: mailora-api
+    command: ['node', 'dist/server.js']
+    environment:
+      DATABASE_URL: postgres://mailora_app:${MAILORA_APP_PASSWORD}@postgres:5432/mailora
+      HOST: 0.0.0.0
+      PORT: '3000'
+      TRUST_PROXY: '1'
+      NODE_OPTIONS: --max-old-space-size=192
+      EMAIL_RENDER_MAX_HEAP_MB: '128'
+    mem_limit: 448m
+    cpus: 1.0
+    networks: [frontend, backend]
+    # The API drains requests for up to 10 s on shutdown; Docker waits longer.
+    stop_grace_period: 15s
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  worker:
+    <<: *app
+    hostname: mailora-worker
+    command: ['node', 'dist/worker.js']
+    environment:
+      DATABASE_URL: postgres://mailora_app:${MAILORA_APP_PASSWORD}@postgres:5432/mailora
+      NODE_OPTIONS: --max-old-space-size=224
+      EMAIL_RENDER_MAX_HEAP_MB: '160'
+    # Running jobs get time to finish (WORKER_SHUTDOWN_TIMEOUT_SECONDS, 30 s) before Docker kills it.
+    stop_grace_period: 40s
+    mem_limit: 512m
+    cpus: 1.0
+    # Healthy while the API reports a worker heartbeat in the last two minutes.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://api:3000/api/health/worker').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+  nginx:
+    image: ${MAILORA_WEB_IMAGE:-mailora-web:latest}
+    build:
+      context: ..
+      target: web
+    hostname: mailora-web
+    restart: unless-stopped
+    environment:
+      MAILORA_SERVER_NAME: ${MAILORA_SERVER_NAME:?set in deploy/.env}
+    ports:
+      - '${MAILORA_HTTP_PORT:-80}:80'
+      - '${MAILORA_HTTPS_PORT:-443}:443'
+    volumes:
+      - ./certbot/conf:/etc/letsencrypt:ro
+      - ./certbot/www:/var/www/certbot:ro
+    mem_limit: 64m
+    cpus: 0.5
+    pids_limit: 64
+    networks: [frontend]
+    # Read-only except what Nginx writes: its cache, pid file and the site
+    # configuration the start script generates. The master process needs to bind
+    # 80 and 443 and switch its workers to the nginx user.
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx:size=16m
+      - /var/run:size=1m
+      - /etc/nginx/conf.d:size=1m
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE, CHOWN, SETUID, SETGID]
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -q -O /dev/null http://127.0.0.1/nginx-health || exit 1']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # On demand only: docker compose run --rm certbot certonly ... (see docs/deployment).
+  certbot:
+    image: certbot/certbot:v5.12.1
+    profiles: [certbot]
+    networks: [frontend]
+    volumes:
+      - ./certbot/conf:/etc/letsencrypt
+      - ./certbot/www:/var/www/certbot
+
+networks:
+  frontend:
+  backend:
+
+volumes:
+  pgdata:

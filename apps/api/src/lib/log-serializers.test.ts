@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { serializeError } from './log-serializers.js';
+import { serializeError, serializeRequest } from './log-serializers.js';
 
 describe('serializeError', () => {
   it('redacts bound parameters from query errors, including nested causes', () => {
@@ -23,5 +23,29 @@ describe('serializeError', () => {
       type: 'TypeError',
       message: 'boom',
     });
+  });
+});
+
+describe('serializeRequest', () => {
+  it('drops the query string, which can carry tokens', () => {
+    const out = serializeRequest({
+      method: 'GET',
+      url: '/api/auth/verify?token=secret-token-value&x=1',
+      host: 'mail.example.com',
+      ip: '203.0.113.9',
+      socket: { remotePort: 4000 },
+    });
+    expect(out).toEqual({
+      method: 'GET',
+      url: '/api/auth/verify?[query]',
+      host: 'mail.example.com',
+      remoteAddress: '203.0.113.9',
+      remotePort: 4000,
+    });
+    expect(JSON.stringify(out)).not.toContain('secret-token-value');
+  });
+
+  it('keeps paths without a query as they are', () => {
+    expect(serializeRequest({ method: 'POST', url: '/api/contacts' }).url).toBe('/api/contacts');
   });
 });

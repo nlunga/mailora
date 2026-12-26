@@ -47,7 +47,7 @@ const mailer = createMailer(mailTransportConfig(config), logger);
 // Campaign delivery: the provider and a render worker that starts on first
 // use and is released when idle (ADR-0006).
 const provider = await createDeliveryProvider(deliveryProviderConfig(config));
-const renderer = createRenderPool();
+const renderer = createRenderPool({ maxHeapMb: config.EMAIL_RENDER_MAX_HEAP_MB });
 logger.info(
   { provider: provider.name, ratePerSecond: config.DELIVERY_RATE_PER_SECOND },
   'campaign delivery configured',

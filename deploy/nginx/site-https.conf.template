@@ -1,0 +1,61 @@
+# HTTPS with the Let's Encrypt certificate for ${MAILORA_SERVER_NAME}.
+
+# Any other host name: no TLS handshake, and plain HTTP requests are dropped
+# (only the container health checks answer).
+server {
+  listen 80 default_server;
+  server_name _;
+  # Container health check (plain HTTP, no redirect), and the same through to
+  # the API for deploy/scripts/wait-healthy.sh.
+  location = /nginx-health {
+    access_log off;
+    default_type text/plain;
+    return 200 "ok\n";
+  }
+  location = /nginx-health/api {
+    access_log off;
+    proxy_pass http://mailora_api/api/health/ready;
+    include /etc/nginx/mailora-proxy.conf;
+  }
+  location / {
+    return 444;
+  }
+}
+
+server {
+  listen 443 ssl default_server;
+  server_name _;
+  ssl_reject_handshake on;
+}
+
+server {
+  listen 80;
+  server_name ${MAILORA_SERVER_NAME};
+
+  location ^~ /.well-known/acme-challenge/ {
+    root /var/www/certbot;
+    default_type text/plain;
+  }
+  location / {
+    return 301 https://${MAILORA_SERVER_NAME}$request_uri;
+  }
+}
+
+server {
+  listen 443 ssl;
+  http2 on;
+  server_name ${MAILORA_SERVER_NAME};
+
+  ssl_certificate /etc/letsencrypt/live/${MAILORA_SERVER_NAME}/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/${MAILORA_SERVER_NAME}/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  # Mozilla "intermediate" (2026): forward secrecy and AEAD only for TLS 1.2;
+  # TLS 1.3 suites are fixed by OpenSSL.
+  ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+  ssl_prefer_server_ciphers off;
+  ssl_session_cache shared:mailora_tls:5m;
+  ssl_session_timeout 1d;
+  ssl_session_tickets off;
+
+  include /etc/nginx/mailora-common.conf;
+}

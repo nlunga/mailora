@@ -2,12 +2,12 @@
 
 _Last updated: 2026-12-26_
 
-|                               |                                                                                                                                                       |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                                                               |
-| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                                                               |
-| Branch / last verified commit | `main` / `6b7cc1e` (slices 1–19, pushed)                                                                                                              |
-| Current phase                 | Slices 1–20 delivered (… billing and plan limits, super-admin portal and resource monitoring); slice 20 uncommitted, independently reviewed and fixed |
+|                               |                                                                                                                                                                                |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                                                                                        |
+| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                                                                                        |
+| Branch / last verified commit | `main` / `b78be3f` (slices 1–20, pushed)                                                                                                                                       |
+| Current phase                 | Slices 1–20 delivered; slice 21a (Docker Compose packaging, Nginx, backups, deployment guides) built, independently reviewed and fixed, verified on a workstation; uncommitted |
 
 ## Implemented and verified
 
@@ -41,6 +41,7 @@ _Last updated: 2026-12-26_
 - Public API, webhooks and e-commerce events (slice 18, ADR-0015; independent review: approved with follow-ups): Settings → Integrations. **API keys** with scopes (read contacts, write contacts, read campaigns, send events) and optional expiry, shown once, stored as a hash, revocable, audited, at most 25. **API v1** under `/api/v1` (Bearer key only, no session, no CORS): contacts (list with paging and `updatedSince`, get, create, upsert, update, delete, subscriptions, tags) under the app's consent, resubscribe and suppression rules; audiences, tags and custom fields; campaigns with results, orders and revenue; e-commerce events; 120 requests a minute per key with `RateLimit-*` headers; a request log without bodies (30 days); an OpenAPI 3.1 document at `/api/v1/openapi.json`. **Outbound webhooks**: up to 10 https endpoints choosing from 12 events (contacts, bounces and complaints, form submissions, campaign sent, orders, abandoned carts), written to an outbox in the same transaction, sent by the worker with an HMAC signature and an idempotent event id, retried for about a day, turned off after 50 failures in a row; "Send test", a delivery log with payloads (needs `contacts:read`) and resend; nothing for imports. **E-commerce**: `order_placed` and `cart_abandoned` events for known contacts (idempotent by `externalId`), orders attributed to the campaign last clicked by a person within 5 days, "places an order" and "abandons a cart" automation triggers, and orders and revenue per currency on the dashboard and campaign report.
 - Billing and plan limits (slice 19, ADR-0016; independent review: changes required, all fixed or accepted): plans as database rows (Free; Starter R249, Professional R699 and Business R1,799 a month, VAT included; Enterprise by arrangement) with limits on contacts, monthly emails, users (pending invitations count), audiences, automations, integrations and monthly API requests, enforced on the server under a per-organisation lock (402 `PLAN_LIMIT`, 429 for API requests; a full public form answers as for a known address); delivery pauses at the monthly email limit and resumes when there is room. Paystack subscriptions in ZAR: checkout on Paystack's page, completed only after re-reading the transaction; upgrades at once, downgrades and cancellation at period end, resume, card update, failed payments with a 7-day grace; signed webhooks stored once and re-read from Paystack; numbered invoices with VAT, printable; receipts, payment and plan emails, 80% and 100% usage warnings. Settings → Billing with usage meters, and a banner across the app. A fake provider with a test payment page in development and tests; production refuses it.
 - Super-admin portal and resource monitoring (slice 20, ADR-0017; independent review: changes required, all fixed or accepted): administrators made only by `npm run admin` with owner credentials; `/admin` entered with a TOTP code checked inside the database (the app role can only submit a code) on top of the ordinary session (30 minutes without the person acting, tied to that session); suspension stops a live Paystack renewal and does not replay what fell due; every admin action through checked `SECURITY DEFINER` functions, audited with a reason; metadata-only organisation views (each audited); suspend and reactivate (sending, forms, keys, automations and webhooks stop, data kept), assign plans, release stale domains (AUD-173), lock users and end sessions, edit plans and limits, maintenance mode, announcement, sign-ups; the audit log across organisations; monitoring of memory, disk, load, database connections, queues, workers, sending health and server errors, with warnings emailed to administrators at most every 6 hours; `/api/health/worker` for uptime monitors; platform audit rows no longer forgeable (AUD-023).
+- Production packaging (slice 21a, ADR-0018; verified on a workstation, not yet on a VPS): one `Dockerfile` (app and web images), `deploy/compose.yaml` (PostgreSQL 18, one-shot migrations, API, worker, Nginx, certbot) with memory and CPU limits, read-only app containers without capabilities, least-privilege database passwords; Nginx with HTTPS (Let's Encrypt webroot), CSP and security headers, a request limit and streamed imports; `backup.sh`, `restore.sh` (worker held back until sending campaigns are checked), `update.sh`, `rollback.sh`; the admin and plan-sync CLIs compiled into the image (`dist/cli/`); guides in `docs/deployment/`; a CI job that lints the scripts and Dockerfile and builds the images.
 - Tooling: npm workspaces, ESLint, Prettier, Vitest, Playwright (desktop + mobile), CI workflow.
 
 ## Partially implemented
@@ -52,24 +53,28 @@ _Last updated: 2026-12-26_
 
 Slices still to build:
 
-- 20: super-admin portal and resource monitoring (AUD-173).
-- 21: hardening, load tests, documentation site, deployment guides and production verification; also automation history retention (AUD-202), a per-host webhook rate limit (AUD-203), custom tracking domains and a per-IP limit for invalid tracking tokens (AUD-193), data retention.
+- 21b: load and resource tests in memory-limited containers. 21c: technical docs, user manual, campaign guide, VitePress site. 21d: security test pass, coverage report, release-readiness review.
+- 21 (also): hardening, load tests, documentation site, deployment guides and production verification; also automation history retention (AUD-202), a per-host webhook rate limit (AUD-203), custom tracking domains and a per-IP limit for invalid tracking tokens (AUD-193), data retention.
 - 11b: image uploads, image library and optimisation (AUD-120, AUD-126).
 
 Brief features not yet assigned to a slice: MFA; platform email through provider APIs; background exports; conditional content; A/B, transactional and RSS campaigns; DKIM key and `DATA_ENCRYPTION_KEY` rotation; custom MAIL FROM (AUD-177, AUD-178); bounce handling for plain SMTP providers and soft-bounce thresholds; geography in reports; automation activity on the dashboard; an audit log viewer; the user manual.
 
 ## Known defects / open findings
 
-Open: AUD-002, AUD-058, AUD-126, AUD-161, AUD-250 (P3); AUD-012, AUD-037, AUD-055, AUD-131, AUD-134, AUD-177, AUD-178, AUD-183, AUD-202, AUD-203, AUD-228, AUD-229, AUD-234, AUD-235 (P4). Mitigated: AUD-010, AUD-032, AUD-166 (slice 13), AUD-193 (slice 15), AUD-303 (slice 20).
+Open: AUD-002, AUD-058, AUD-126, AUD-161, AUD-250 (P3); AUD-012, AUD-037, AUD-055, AUD-131, AUD-134, AUD-177, AUD-178, AUD-183, AUD-202, AUD-203, AUD-228, AUD-229, AUD-234, AUD-235, AUD-311, AUD-332 (P4). Mitigated: AUD-010, AUD-032, AUD-166 (slice 13), AUD-193 (slice 15), AUD-303 (slice 20).
 Mitigated (slice 9): AUD-092, AUD-095. Mitigated (slice 10): AUD-120. Mitigated (slice 11): AUD-125. Accepted: AUD-001, AUD-004 (kept for now by the owner, 2026-12-25), AUD-251, AUD-267, AUD-269, AUD-270, AUD-277, AUD-278, AUD-279, AUD-301, AUD-302, AUD-024, AUD-039, AUD-040, AUD-054, AUD-067, AUD-068, AUD-070, AUD-072, AUD-076, AUD-091, AUD-104, AUD-107, AUD-114, AUD-118, AUD-119, AUD-129, AUD-132, AUD-135, AUD-180, AUD-227, AUD-236. No open P0–P2. Details: [`audits/CODEBASE_AUDIT.md`](audits/CODEBASE_AUDIT.md).
 
 ## Quality gates (last run 2026-12-26)
+
+Slice 21a (after the independent review): `npm run check` passed (1,019 tests, 2 opt-in skips); `npm run e2e` 46 passed, 5 skipped by design, the desktop campaign test timed out once under load and passed alone in 28.6 s of its 30 s (AUD-332); ShellCheck, hadolint, both `nginx -t` modes and `docker compose config` clean.
 
 `npm run check` passed (format, lint, typecheck, 1,017 tests, build). `npm run e2e` passed: 47 tests (the admin spec on desktop and mobile), 5 skips by design. Slice 20: 14 mutation checks, all caught once three tests were strengthened (AUD-274); after the independent review, 15 on the new guards, all caught, and 8 earlier ones rerun (7 caught, the survivor now a second layer). Slice 19: 18 mutation checks, all caught once four missing tests were added (AUD-249); 25 more on the review fixes, all caught.
 dev-only advisories (AUD-001); local Node 22.12 is below ESLint's stated engine floor, but lint
 runs (AUD-002).
 
 ## Resource observations
+
+Production stack (slice 21a, workstation, Docker): idle memory api 70 MiB, worker 56, postgres 59, nginx 4, about 190 MB in all against limits of 1.5 GB; `app` image 557 MB, `web` 99 MB; the workspace build completes in a container limited to 1 GB and 2 CPUs (31 s); a clean `app` image build 113 s.
 
 Monitoring (slice 20, test database): database size estimated from `pg_class.relpages` in 2.7 ms instead of 2.8 s with `pg_database_size` (AUD-273); settings cached for 10 s per process.
 
@@ -97,7 +102,7 @@ not re-measured with the API's new send-only queue client). Web entry chunk 115 
 ## Architectural decisions
 
 ADR-0001 modular monolith/stack · ADR-0002 PostgreSQL job queue (pg-boss, implemented) · ADR-0003 RLS tenant
-isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time · ADR-0006 email document model and renderer · ADR-0007 saved designs and builder · ADR-0008 templates, sections, version history and brand kits · ADR-0009 campaigns · ADR-0010 delivery engine · ADR-0011 sending domains and deliverability · ADR-0012 engagement tracking and analytics · ADR-0013 automation workflows · ADR-0014 forms and landing pages · ADR-0015 public API, webhooks and e-commerce events · ADR-0016 billing, plans and plan limits. · ADR-0017 super-admin portal and monitoring
+isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time · ADR-0006 email document model and renderer · ADR-0007 saved designs and builder · ADR-0008 templates, sections, version history and brand kits · ADR-0009 campaigns · ADR-0010 delivery engine · ADR-0011 sending domains and deliverability · ADR-0012 engagement tracking and analytics · ADR-0013 automation workflows · ADR-0014 forms and landing pages · ADR-0015 public API, webhooks and e-commerce events · ADR-0016 billing, plans and plan limits. · ADR-0017 super-admin portal and monitoring · ADR-0018 production packaging with Docker Compose
 
 ## Code reviews
 
@@ -120,11 +125,13 @@ isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time ·
 2026-12-26 slice 20: self-review with mutation checks (AUD-273–276 fixed, AUD-272 partly fixed, AUD-277–279 accepted; AUD-023 and AUD-173 closed). Independent review: one P1, two P2s, eight P3s and thirteen P4s; all fixed except AUD-301 and AUD-302 (accepted) and AUD-303 (mitigated) (AUD-280–303; fixes verified by tests and mutation checks, not re-reviewed). Approved with follow-ups.
 2026-12-25 slice 18: self-review with mutation checks (four P4s fixed, two open, one accepted). Independent review: two P2s, five P3s and five P4s, all fixed (AUD-237–248; fixes verified by tests and mutation checks, not re-reviewed). Approved with follow-ups.
 
+2026-12-26 slice 21a: self-review (AUD-304–315: nine fixed or mitigated, AUD-311 open, three accepted); stack, backup and restore, update and rollback verified on a workstation; ShellCheck and hadolint clean. Independent review: two P2s, six P3s and eight P4s (AUD-316–331), all fixed and verified on a workstation, not re-reviewed.
+
 ## Local environment notes
 
 - Databases `mailora_dev`, `mailora_test`, `mailora_e2e` and roles `mailora_owner`/`mailora_app` were created on the local Homebrew PostgreSQL 18 by `scripts/setup-local-db.sh`.
 - `.env` (git-ignored) was created from `.env.example`.
-- Docker daemon was not running; Docker is unused so far. MailHog is installed (`mailhog`: SMTP 1025, UI 8025) for local email; tests use an in-process SMTP server instead.
+- Docker Desktop runs the local production stack (`deploy/compose.local.yaml`, set up by `deploy/scripts/local-setup.sh`; files in the git-ignored `deploy/local/`), HTTPS on 8443 and HTTP on 8081 (8080 is taken by a local Nginx). MailHog is installed (`mailhog`: SMTP 1025, UI 8025) for local email; tests use an in-process SMTP server instead.
 - Playwright Chromium headless shell installed in `~/Library/Caches/ms-playwright`.
 
 ## Next specific tasks
@@ -132,6 +139,6 @@ isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time ·
 1. Confirm CI passes on GitHub.
 2. Before any real sending: self-host social icons (AUD-092); try SES in its sandbox with verified test addresses; measure delivery on the target host.
 3. Before real sending, also: set `DATA_ENCRYPTION_KEY` (backed up) and grant the worker's AWS identity the SES identity permissions; verify a real domain end to end (DNS, SES BYODKIM, a signed message checked by a receiver).
-4. Slice 20 done and independently reviewed, uncommitted: commit with approval. Before launch, grant the first administrator with the CLI and point an uptime monitor at `/api/health/worker` (slice 20); fix AUD-272 (setup script re-grants). Before launch (slice 19), confirm Paystack's webhook signature and fields with test keys (AUD-250), run `billing:sync-plans`, and give any existing customer a `manual` subscription (AUD-251). Then slice 20. Soft-bounce thresholds. Automation activity on the dashboard. Slice 11b: image uploads and library (AUD-120), saved sections listed without rows (AUD-126).
+4. Before launch, grant the first administrator with the CLI and point an uptime monitor at `/api/health/worker` (slice 20); fix AUD-272 (setup script re-grants). Before launch (slice 19), confirm Paystack's webhook signature and fields with test keys (AUD-250), run `billing:sync-plans`, and give any existing customer a `manual` subscription (AUD-251). Soft-bounce thresholds. Automation activity on the dashboard. Slice 11b: image uploads and library (AUD-120), saved sections listed without rows (AUD-126).
 5. Measure email rendering and the builder (production build) on the target VPS / modest hardware.
-6. Deployment phase: Nginx `client_max_body_size` ≥ `IMPORT_MAX_BYTES`; measure import/export on the target host.
+6. Slice 21a: independently reviewed and fixed; commit with approval. AUD-332 (a slow E2E test). On the first VPS: follow `docs/deployment/single-vps.md`, verify Let's Encrypt issuance and renewal, pin image digests (AUD-311), restore a backup there. Then 21b (load tests; measure import/export and rendering in limited containers), 21c, 21d.

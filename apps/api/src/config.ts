@@ -179,6 +179,11 @@ const envSchema = z.object({
   EMAIL_SOCIAL_ICON_BASE_URL: socialIconBaseUrlSchema,
   /** Longest an email may take to render (a fresh worker gets 15 s more to start). */
   EMAIL_RENDER_TIMEOUT_MS: z.coerce.number().int().min(3000).max(60_000).default(10_000),
+  /**
+   * Heap ceiling of the email render thread, in MB. Its own cap, on top of the
+   * process's heap: both must fit inside a container's memory limit (ADR-0018).
+   */
+  EMAIL_RENDER_MAX_HEAP_MB: z.coerce.number().int().min(64).max(2048).default(256),
   /** Verifies unsubscribe links; the worker must sign with the same value (ADR-0010). */
   UNSUBSCRIBE_SECRET: z.preprocess(
     (v) => (v === '' ? undefined : v),

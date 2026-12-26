@@ -1,0 +1,137 @@
+# Environment and secrets
+
+Two files configure a deployment. Neither is committed (`.gitignore` lists them); keep both in a
+password manager as well as on the server.
+
+| File                 | Read by                                | Holds                                                |
+| -------------------- | -------------------------------------- | ---------------------------------------------------- |
+| `deploy/.env`        | Docker Compose (variable substitution) | The domain, the three database passwords, image tags |
+| `deploy/mailora.env` | The `api` and `worker` containers      | Application settings and their secrets               |
+
+`deploy/compose.yaml` builds the database URLs itself, so each container gets only what it needs:
+
+| Secret                                                | postgres | migrate | api | worker |
+| ----------------------------------------------------- | :------: | :-----: | :-: | :----: |
+| `POSTGRES_SUPERUSER_PASSWORD`                         |    ✓     |         |     |        |
+| `MAILORA_OWNER_PASSWORD` (schema owner, bypasses RLS) |    ✓     |    ✓    |     |        |
+| `MAILORA_APP_PASSWORD` (row-level security applies)   |    ✓     |         |  ✓  |   ✓    |
+| Everything in `mailora.env`                           |          |         |  ✓  |   ✓    |
+
+The postgres container keeps the owner and app passwords in its environment for good (its first
+start uses them to create the roles), so anyone who can run `docker inspect` on the server sees
+them. Docker access is root-equivalent: give it to no one but the `mailora` user (AUD-314).
+
+The API and the worker refuse to start in production if their database role can bypass
+row-level security, read password hashes, or reach the admin tables (startup role check), and if
+a required secret is missing or a development default.
+
+## Secrets management
+
+- Permissions: `chmod 600 deploy/.env deploy/mailora.env`, owned by the `mailora` user.
+- Generate: database passwords `openssl rand -hex 24` (hex: safe in a URL);
+  `UNSUBSCRIBE_SECRET` `openssl rand -base64 48`; `DATA_ENCRYPTION_KEY` `openssl rand -base64 32`.
+- Never change `DATA_ENCRYPTION_KEY` or `UNSUBSCRIBE_SECRET` on a running site: the first makes
+  every stored DKIM key and webhook secret unreadable, the second breaks the unsubscribe links in
+  emails already sent.
+- Database backups do not include these files, and do include the administrators' TOTP secrets
+  (AUD-302): protect backups like the owner's credentials, and keep the env files with them.
+- Changing a database password later: `ALTER ROLE … PASSWORD` in `psql`, then the same value in
+  `deploy/.env`, then `docker compose up -d`. The `POSTGRES_*` values in `.env` are used only when
+  the data volume is first created.
+- Logs never contain secret values: invalid settings are reported by name only.
+
+## `deploy/.env`
+
+| Variable                                                           | Required | Meaning                                                                                 |
+| ------------------------------------------------------------------ | :------: | --------------------------------------------------------------------------------------- |
+| `MAILORA_SERVER_NAME`                                              |   yes    | The app's domain (Nginx server name and certificate)                                    |
+| `POSTGRES_SUPERUSER_PASSWORD`                                      |   yes    | The `postgres` superuser (maintenance only)                                             |
+| `MAILORA_OWNER_PASSWORD`                                           |   yes    | `mailora_owner`: migrations, the admin CLI, backups                                     |
+| `MAILORA_APP_PASSWORD`                                             |   yes    | `mailora_app`: the API and worker                                                       |
+| `MAILORA_APP_IMAGE`, `MAILORA_WEB_IMAGE`, `MAILORA_POSTGRES_IMAGE` |    no    | Image names (defaults `mailora-app:latest`, `mailora-web:latest`, `postgres:18-alpine`) |
+| `MAILORA_HTTP_PORT`, `MAILORA_HTTPS_PORT`                          |    no    | Published ports (default 80 and 443)                                                    |
+| `MAILORA_ENV_FILE`                                                 |    no    | Path of the app settings file (default `mailora.env`)                                   |
+
+## `deploy/mailora.env`
+
+A = API, W = worker. Defaults apply when a variable is unset.
+
+### Core
+
+| Variable                  | A   | W   | Default                       | Meaning                                                                  |
+| ------------------------- | --- | --- | ----------------------------- | ------------------------------------------------------------------------ |
+| `NODE_ENV`                | ✓   | ✓   | `development`                 | Must be `production` (turns on every production check)                   |
+| `LOG_LEVEL`               | ✓   | ✓   | `info`                        | `fatal` … `trace`, `silent`                                              |
+| `APP_ORIGIN`              | ✓   | ✓   | —                             | `https://` origin of the site; links in emails and the CSRF check use it |
+| `UNSUBSCRIBE_SECRET`      | ✓   | ✓   | dev value (refused)           | Signs unsubscribe links, at least 32 characters                          |
+| `DATA_ENCRYPTION_KEY`     | ✓   | ✓   | dev value (refused)           | 32 bytes, base64: seals DKIM keys, webhook secrets, card authorizations  |
+| `DB_STATEMENT_TIMEOUT_MS` | ✓   | ✓   | 15 000 (API), 60 000 (worker) | Longest SQL statement                                                    |
+| `MONITOR_DISK_PATH`       | ✓   | ✓   | `/`                           | Filesystem the admin monitor reports                                     |
+
+Set by `compose.yaml`, not here: `DATABASE_URL`, `HOST`, `PORT`, `TRUST_PROXY=1` (one Nginx hop),
+`NODE_OPTIONS`.
+
+### API
+
+| Variable                                        | Default                            | Meaning                                                                                    |
+| ----------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------ |
+| `DB_POOL_MAX`                                   | 10                                 | Database connections of the API                                                            |
+| `SESSION_TTL_DAYS`, `SESSION_ABSOLUTE_TTL_DAYS` | 14, 30                             | Sign-in idle and absolute lifetime                                                         |
+| `AUTH_RATE_LIMIT_PER_MINUTE`                    | 10                                 | Sign-in and registration attempts per address per minute                                   |
+| `LOGIN_FAILURES_PER_ACCOUNT`                    | 10                                 | Failed sign-ins per account per 15 minutes                                                 |
+| `IMPORT_MAX_BYTES`, `IMPORT_MAX_ROWS`           | 20 MB, 100 000                     | CSV import limits (Nginx allows 21 MB; raise `client_max_body_size` with it)               |
+| `EMAIL_RENDER_TIMEOUT_MS`                       | 10 000                             | Longest email render                                                                       |
+| `EMAIL_RENDER_MAX_HEAP_MB`                      | 256 (compose: API 128, worker 160) | Heap ceiling of the email render thread; with `NODE_OPTIONS`, must fit the container limit |
+| `SES_SNS_TOPIC_ARNS`                            | empty (endpoint off)               | SNS topics allowed to post SES events                                                      |
+
+### Platform email (worker)
+
+Verification, password reset, invitations and admin alerts.
+
+| Variable                     | Default | Meaning                                                                      |
+| ---------------------------- | ------- | ---------------------------------------------------------------------------- |
+| `MAIL_TRANSPORT`             | `smtp`  | `log` is refused in production                                               |
+| `MAIL_FROM`                  | —       | Sender, e.g. `"Mailora <no-reply@mail.example.com>"`                         |
+| `SMTP_HOST`, `SMTP_PORT`     | —, 1025 | Provider's SMTP endpoint (587 STARTTLS or 465)                               |
+| `SMTP_SECURE`                | `false` | `true` for implicit TLS on 465; otherwise STARTTLS is required in production |
+| `SMTP_USER`, `SMTP_PASSWORD` | —       | Provider credentials                                                         |
+
+### Campaign delivery (worker; the API reads the provider and rate)
+
+| Variable                                                       | Default   | Meaning                                                                     |
+| -------------------------------------------------------------- | --------- | --------------------------------------------------------------------------- |
+| `DELIVERY_PROVIDER`                                            | `smtp`    | `smtp` or `ses`                                                             |
+| `DELIVERY_SMTP_HOST`, `_PORT`, `_SECURE`, `_USER`, `_PASSWORD` | —         | The relay for campaigns (may be the same as platform email)                 |
+| `SES_REGION`, `SES_CONFIGURATION_SET`                          | —         | For `ses`; credentials from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` |
+| `DELIVERY_RATE_PER_SECOND`                                     | 10        | Messages per second across all campaigns: stay within the provider's rate   |
+| `DELIVERY_CONCURRENCY`, `DELIVERY_BATCH_SIZE`                  | 4, 50     | Parallel sends and recipients claimed per batch                             |
+| `SENDING_DOMAIN_POLICY`                                        | `require` | Only `require` is allowed in production (verified, DKIM-signed domains)     |
+| `SENDING_SPF_INCLUDE`                                          | —         | The provider's SPF include, checked on domain pages                         |
+| `EMAIL_SOCIAL_ICON_BASE_URL`                                   | —         | `https://…/` where social icons are served (AUD-092)                        |
+
+### Worker tuning
+
+| Variable                                            | Default | Meaning                                            |
+| --------------------------------------------------- | ------- | -------------------------------------------------- |
+| `WORKER_DB_POOL_MAX`, `WORKER_QUEUE_POOL_MAX`       | 3, 2    | Database connections for jobs and for the queue    |
+| `WORKER_POLL_INTERVAL_SECONDS`                      | 2       | How often queues are polled                        |
+| `WORKER_SHUTDOWN_TIMEOUT_SECONDS`                   | 30      | Time running jobs get on stop (Compose waits 40 s) |
+| `AUTOMATION_CONCURRENCY`, `AUTOMATION_POLL_SECONDS` | 2, 10   | Automation steps in parallel, and polling          |
+
+### Billing (API and worker)
+
+| Variable                                                   | Default                        | Meaning                                                           |
+| ---------------------------------------------------------- | ------------------------------ | ----------------------------------------------------------------- |
+| `BILLING_PROVIDER`                                         | `fake` (refused in production) | `paystack`                                                        |
+| `PAYSTACK_SECRET_KEY`                                      | —                              | `sk_live_…`; also verifies Paystack webhooks                      |
+| `PAYSTACK_ALLOW_TEST_KEY`                                  | `false`                        | `true` only on a staging site with `sk_test_…`                    |
+| `BILLING_VAT_RATE`                                         | 0                              | VAT included in prices (0.15 once VAT-registered in South Africa) |
+| `BILLING_SELLER_NAME`, `_ADDRESS`, `_VAT_NUMBER`, `_EMAIL` | `Mailora`, —                   | Seller details on invoices                                        |
+
+## Changing a setting
+
+Edit `deploy/mailora.env`, then recreate the two containers (a restart does not reread an env file):
+
+```bash
+cd /opt/mailora/deploy && docker compose up -d api worker
+```

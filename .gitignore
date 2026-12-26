@@ -26,3 +26,11 @@ blob-report/
 .vscode/*
 !.vscode/extensions.json
 .idea/
+
+# Deployment secrets and data (deploy/)
+deploy/*.env*
+!deploy/*.env.example
+deploy/compose.override.yaml
+deploy/certbot/
+deploy/backups/
+deploy/local/

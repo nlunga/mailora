@@ -1,0 +1,27 @@
+# HTTP only: used until a certificate exists (first start, or local checks).
+# Requests for any other host name are dropped.
+server {
+  listen 80 default_server;
+  server_name _;
+  # Container health check (plain HTTP, no redirect), and the same through to
+  # the API for deploy/scripts/wait-healthy.sh.
+  location = /nginx-health {
+    access_log off;
+    default_type text/plain;
+    return 200 "ok\n";
+  }
+  location = /nginx-health/api {
+    access_log off;
+    proxy_pass http://mailora_api/api/health/ready;
+    include /etc/nginx/mailora-proxy.conf;
+  }
+  location / {
+    return 444;
+  }
+}
+
+server {
+  listen 80;
+  server_name ${MAILORA_SERVER_NAME};
+  include /etc/nginx/mailora-common.conf;
+}

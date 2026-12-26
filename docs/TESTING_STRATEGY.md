@@ -319,6 +319,18 @@ Visual regression baselines once the design stabilises; load tests for imports a
 - E2E `admin.spec.ts` (desktop and mobile): an administrator granted as the CLI does enters a computed code, opens monitoring, suspends an organisation (its member sees the notice), finds it in the audit log, reactivates and leaves; customers find no portal. `admin-screenshots.spec.ts` writes `docs/screenshots/admin/`.
 - Mutation checks (14): session tie, replay step, AUD-023 policy, delivery, form and both tick filters, maintenance gate and exemption, alert repeat window, the lock filter; all caught (AUD-274).
 
+## Production packaging (slice 21a)
+
+- CI job `deploy`: ShellCheck on every deployment script, hadolint on the `Dockerfile`, both images
+  built, `nginx -t` on the web image with its start script, the app image loading its compiled
+  code, and `docker compose config` with the example env files.
+- Manual verification on a workstation (`deploy/compose.local.yaml`, ADR-0018 lists every check):
+  the full stack with production settings, HTTPS and STARTTLS through a throwaway CA; registration,
+  email verification and the admin portal through Nginx; Chromium over 14 pages with no CSP
+  violations; a backup restored into a recreated volume with row counts, grants, RLS, passwords
+  and TOTP secrets checked; `update.sh` and `rollback.sh`; a worker crash and restart.
+- Not yet verified: Let's Encrypt issuance and renewal, a real VPS, delivery through a real provider.
+
 ## Email in tests (slice 5)
 
 - **API integration tests:**

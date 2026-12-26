@@ -2,9 +2,10 @@
 
 A lightweight, multi-tenant email marketing platform designed to run on a modest VPS.
 
-> **Status:** early development. Identity, organisations, role-based access, database-enforced
-> tenant isolation, email verification, password reset and team invitations are implemented and
-> tested. Campaigns, the email builder and campaign sending are not yet built. See [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md) and the
+> **Status:** feature-complete for the first release (slices 1–20: contacts, the email builder,
+> templates, campaigns and delivery, deliverability, analytics, automations, forms, the public API,
+> billing and the admin portal), now in hardening and deployment (slice 21). Not yet deployed to a
+> production server. See [`docs/PROJECT_STATUS.md`](docs/PROJECT_STATUS.md) and the
 > [roadmap](docs/DEVELOPMENT_ROADMAP.md).
 
 ## Stack
@@ -42,15 +43,28 @@ npm run e2e            # Playwright, desktop + mobile (first run: npx playwright
 npm run e2e:screenshots
 ```
 
+## Deployment
+
+Production runs with Docker Compose on one server: [`docs/deployment/`](docs/deployment/README.md)
+(start with the [single VPS guide](docs/deployment/single-vps.md)). To try the production stack on
+a workstation with Docker:
+
+```bash
+deploy/scripts/local-setup.sh
+cd deploy && docker compose --env-file local/compose.env -f compose.yaml -f compose.local.yaml up -d --build
+# https://localhost:8443 (certificate from deploy/local/ca.pem), mail at http://localhost:8025
+```
+
 ## Repository layout
 
-| Path              |                                                          |
-| ----------------- | -------------------------------------------------------- |
-| `apps/api`        | API, schema, migrations, integration tests               |
-| `apps/web`        | Web app and design system                                |
-| `packages/shared` | Permissions, validation schemas, API contracts           |
-| `e2e`             | End-to-end tests                                         |
-| `docs`            | Architecture, ADRs, strategies, audit and review records |
+| Path              |                                                             |
+| ----------------- | ----------------------------------------------------------- |
+| `apps/api`        | API, schema, migrations, integration tests                  |
+| `apps/web`        | Web app and design system                                   |
+| `packages/shared` | Permissions, validation schemas, API contracts              |
+| `e2e`             | End-to-end tests                                            |
+| `deploy`          | Docker Compose stack, Nginx, PostgreSQL, operations scripts |
+| `docs`            | Architecture, ADRs, strategies, audit and review records    |
 
 ## Contributing
 

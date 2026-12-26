@@ -1,0 +1,24 @@
+# Only what the image build needs; never secrets or local data.
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+.git
+.github
+.claude
+**/.env
+**/.env.*
+!.env.example
+deploy/*.env*
+deploy/compose.override.yaml
+deploy/backups
+docs
+e2e
+test-results
+playwright-report
+blob-report
+**/.DS_Store
+Mailora_Master_Development_Prompt.md
+deploy/mailora.env
+deploy/certbot
+deploy/local

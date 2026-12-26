@@ -16,7 +16,7 @@
  * are checked inside the database, so no encryption key is involved.
  */
 import pg from 'pg';
-import { base32Decode, newTotpSecret, totpUri } from '../src/lib/totp.js';
+import { base32Decode, newTotpSecret, totpUri } from '../lib/totp.js';
 
 const say = (line: string) => process.stdout.write(`${line}\n`);
 

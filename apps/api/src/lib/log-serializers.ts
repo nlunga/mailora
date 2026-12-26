@@ -34,3 +34,27 @@ export function serializeError(err: unknown, depth = 0): SerializedError {
   if (err.cause !== undefined && depth < 3) out.cause = serializeError(err.cause, depth + 1);
   return out;
 }
+
+interface LoggedRequest {
+  method: string;
+  url: string;
+  host?: string;
+  ip?: string;
+  socket?: { remotePort?: number };
+}
+
+/**
+ * Request serializer: Fastify's default logs `req.url` with its query string.
+ * Logs leave the server (collectors), so the query is dropped: links that carry
+ * tokens there must not put them into logs (ADR-0018).
+ */
+export function serializeRequest(req: LoggedRequest) {
+  const q = req.url.indexOf('?');
+  return {
+    method: req.method,
+    url: q === -1 ? req.url : `${req.url.slice(0, q)}?[query]`,
+    host: req.host,
+    remoteAddress: req.ip,
+    remotePort: req.socket?.remotePort,
+  };
+}

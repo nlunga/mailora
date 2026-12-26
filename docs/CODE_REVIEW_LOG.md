@@ -718,3 +718,97 @@ The self-review found AUD-059 and AUD-060 (both fixed) and three layout problems
 - Before launch: grant the first administrator on production with the CLI, and point an uptime monitor at `/api/health/worker`.
 
 **Final status: Independently reviewed; all findings fixed or accepted and verified; not re-reviewed.**
+
+## 2026-12-26: Slice 21a: production packaging, Nginx, backups and deployment guides
+
+- **Scope:**
+  - Packaging: `Dockerfile` (targets `app` and `web`), `.dockerignore`, `deploy/compose.yaml`,
+    `deploy/compose.local.yaml`, `deploy/.env.example`, `deploy/mailora.env.example`.
+  - Nginx: `deploy/nginx/` (main configuration, common locations, proxy and header includes, HTTP
+    and HTTPS templates, the start script that picks one).
+  - PostgreSQL: `deploy/postgres/10-mailora-roles.sh`, `deploy/postgres/postgresql.conf`.
+  - Scripts: `deploy/scripts/` (`backup.sh`, `restore.sh`, `update.sh`, `rollback.sh`,
+    `wait-healthy.sh`, `local-setup.sh`).
+  - API: the admin and plan-sync CLIs moved from `apps/api/scripts/` to `apps/api/src/cli/`
+    (compiled into `dist/cli/`); `package.json` scripts updated and `start:*` scripts added.
+  - CI: a `deploy` job; the test database moved to PostgreSQL 18 to match production.
+  - Docs: `docs/deployment/` (README, single VPS, environment, email and DNS, operations, scaling,
+    troubleshooting); ADR-0018; README, deployment, security, performance and testing strategies,
+    audit, roadmap and status.
+- **Intended behaviour:** brief §2.7, §2.8, §22.3 and §26; the owner's choices on 2026-12-26: Docker
+  Compose, slice 21 split with deployment first, verification on a workstation until a server
+  exists, no claim of production readiness.
+- **Reviewer type:** (1) author self-review with end-to-end verification on a workstation;
+  (2) **independent review** on 2026-12-26 by a separate agent that had not written the code, with
+  read-only access to the repository and the running stack. Verdict: changes required, narrow.
+
+### Checks executed
+
+| Check                            | Result                                                                                                                                                                                                                                                      |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                  | Pass (email 33, shared 121, api 653 + 2 opt-in skipped, web 210); build ok                                                                                                                                                                                  |
+| ShellCheck (8 scripts), hadolint | Clean, after AUD-315 and two documented intentional exceptions (word splitting of `MAILORA_COMPOSE_ARGS`; envsubst's literal variable list)                                                                                                                 |
+| Images                           | Both build; `app` 557 MB, `web` 99 MB; workspace build in a 1 GB, 2 CPU container (31 s)                                                                                                                                                                    |
+| Stack                            | Migrations exit 0; API and Nginx healthy; idle about 190 MB in all                                                                                                                                                                                          |
+| Through Nginx (`curl`)           | HTTP 301 to HTTPS; TLS 1.1 refused; CSP, one HSTS header, `X-Frame-Options`, `no-cache` on the app; immutable gzip assets; health endpoints and the form embed script served; spoofed `X-Forwarded-For` replaced                                            |
+| User journey                     | Register over HTTPS (`__Host-` cookie), verification email through Mailpit over STARTTLS, verify; admin CLI in the image; computed TOTP code opened the portal; monitoring shows the container                                                              |
+| CSP in Chromium                  | 14 pages, no violations; the builder preview's inline email styles applied                                                                                                                                                                                  |
+| Hardening                        | API runs as uid 1000; root filesystem read-only, `/tmp` writable; a crashed worker drained and restarted                                                                                                                                                    |
+| Backup and restore               | Volume destroyed and recreated; restore matched every table's row count; app role still refused on `password_hash` and the admin tables; forced RLS intact; old password and TOTP secret worked. After AUD-306: site up, worker held, campaign list printed |
+| Update and rollback              | Both completed healthy (rollback after the lesson in AUD-310)                                                                                                                                                                                               |
+| Worker DNS                       | c-ares resolves through Docker's DNS                                                                                                                                                                                                                        |
+
+### Findings
+
+- **Self-review and verification:** AUD-304–315.
+  - P3, fixed: CLIs not runnable in production (AUD-304), Nginx health check behind the HTTPS
+    redirect (AUD-305), restore resuming campaigns at once (AUD-306). Mitigated: data since the last
+    backup lost on restore, unsubscribes included (AUD-307).
+  - P4, fixed: missing or doubled HSTS (AUD-308), duplicate Nginx directive (AUD-309), an
+    unparsable apostrophe in the Nginx start script (AUD-315). Mitigated: rollbacks across
+    `compose.yaml` changes (AUD-310). Open: floating image tags (AUD-311). Accepted: TypeScript in
+    the image (AUD-312), trusted socket inside the database container (AUD-313), passwords visible
+    to Docker users (AUD-314).
+
+### Not verified
+
+Let's Encrypt issuance and renewal; a real VPS (memory, CPU and disk under load are slice 21b);
+delivery through a real provider; the certbot container. The guides say so.
+
+### Independent review
+
+- **Findings:** two P2s, six P3s and eight P4s (AUD-316–331), all fixed:
+  - P2: restore would repeat scheduled campaigns, automation steps and webhooks without warning
+    (AUD-316); restore dropped the live database before proving the backup restores (AUD-317).
+  - P3: Nginx's API address fixed at start, with health checks that would not notice (AUD-318);
+    tokens in Nginx's and the API's logs (AUD-319); the render thread's heap outside the container
+    limit (AUD-320); base images never updated (AUD-321); update and rollback image names and a
+    `:previous` overwritten by a broken release (AUD-322); weak TLS 1.2 ciphers (AUD-323).
+  - P4: body limit everywhere (AUD-324), cached asset 404s (AUD-325), public source maps (AUD-326),
+    API stop grace (AUD-327), docs (AUD-328), ignore files (AUD-329), container hardening and host
+    names (AUD-330), CI gaps (AUD-331).
+- **Confirmed correct by the reviewer:** spoofed forwarding headers do not get around the API's
+  limits; headers per location; routing; ports; container users and filesystems; no secrets in
+  image history; role privileges after a restore; backup modes and rotation; the CI job.
+
+### Checks after the fixes
+
+| Check                                           | Result                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                                 | Pass: email 33, shared 121, api 655 + 2 opt-in skipped, web 210                                                                                                                                                                                                                  |
+| `npm run e2e`                                   | 46 passed, 5 skipped by design, 1 timeout: the desktop campaign test, which then passed alone in 28.6 s against its 30 s limit (it ran while the local stack rebuilt; AUD-332)                                                                                                   |
+| ShellCheck (with the shared `lib.sh`), hadolint | Clean                                                                                                                                                                                                                                                                            |
+| Restore                                         | Damaged file (10 bytes short): failed in staging, live database and site untouched. Good file: swapped in, counts equal to `mailora_previous`, worker held; listing showed an overdue scheduled and a sending campaign, not next week's                                          |
+| Nginx                                           | Followed the API to a new address with the old one taken by another container; weak ciphers refused; other host names dropped; 413 for 2 MB except on imports; maps 404; missing asset not cached; one HSTS header; CSP unchanged; Chromium over 14 pages with no CSP violations |
+| Logs                                            | Test tokens in queries and paths absent from Nginx's and the API's logs                                                                                                                                                                                                          |
+| Containers                                      | Nginx read-only with four capabilities, process limits, cannot reach PostgreSQL; API 448 MB with heaps 192 + 128 MB and 15 s grace; worker healthy through the heartbeat check                                                                                                   |
+| Update and rollback                             | Update kept the running image as `:previous`; an update run with Nginx down kept the old `:previous`; rollback put the previous image id back                                                                                                                                    |
+| CI steps                                        | Run locally: both `nginx -t` modes; all five entry points load; a removed dependency fails the check; the documented override file merges                                                                                                                                        |
+
+### Follow-ups
+
+- AUD-332: lengthen or split the desktop campaign E2E test.
+- On the first server: pin image digests (AUD-311), verify certificates and renewal, restore a
+  backup there.
+
+**Final status: Independently reviewed; all findings fixed and verified on a workstation; not re-reviewed.**
