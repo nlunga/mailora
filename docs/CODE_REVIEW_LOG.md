@@ -812,3 +812,85 @@ delivery through a real provider; the certbot container. The guides say so.
   backup there.
 
 **Final status: Independently reviewed; all findings fixed and verified on a workstation; not re-reviewed.**
+
+## 2026-12-26: Slice 21b: load and resource tests
+
+- **Scope:**
+  - Load-test kit: `loadtest/` (`run.mjs` driver over the public HTTP API, `compose.loadtest.yaml`,
+    `sample.sh`, `summarise.sh`, README); `loadtest/results/` git-ignored; ESLint gives the driver
+    Node globals.
+  - Database: migration 0028 (touch triggers update by primary key), migration 0029 and the schema
+    (16 descending indexes rebuilt `DESC NULLS FIRST`), a schema guard test in `tenancy.test.ts`.
+  - Deployment: `deploy/compose.yaml` (no CPU cap on PostgreSQL), `deploy/postgres/postgresql.conf`
+    (`max_parallel_workers_per_gather = 0`).
+  - Docs: `docs/performance/LOAD_TESTS.md` (new), performance strategy, scaling guide, database
+    design, ADR-0018 table, audit, roadmap and status.
+- **Intended behaviour:** brief §2 (2 vCPU / 2 GB minimum) and its performance-testing list: large
+  imports and audiences, campaign scheduling, queue processing, concurrent users, database queries,
+  email compilation, memory and CPU, under constrained configurations. Measured on a workstation;
+  no claim about a VPS.
+- **Reviewer type:** (1) author self-review with measurements before and after each fix;
+  (2) **independent review** on 2026-12-26 by a separate agent that had not written the code, with
+  read-only access to the repository, the databases and the running stack. Verdict: approve with
+  follow-ups (no P0–P2).
+
+### Checks executed
+
+| Check                       | Result                                                                                                                                       |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`             | Pass (email 33, shared 121, api 656 + 2 opt-in skipped, web 210); build ok                                                                   |
+| `npm run e2e`               | 47 passed, 5 skipped by design (4.9 min)                                                                                                     |
+| Mutation checks             | AUD-239 test fails with the new trigger's update disabled; the schema guard fails with a planted `DESC NULLS LAST` index                     |
+| Plans                       | `auto_explain` on a fresh database before and after 0028; `EXPLAIN ANALYZE` as the app role before and after 0029 (123 ms sort → 0.07 ms)    |
+| Import, queries, campaign   | [Load tests](performance/LOAD_TESTS.md) §1–3: 100,000 rows in 54.7 s; first page 12 ms at 120,000; 120,000 sent, 0 failed, each exactly once |
+| Concurrent users            | §4: 50 users p95 112 ms; 300 users straight to the API 107 requests a second, 0 errors                                                       |
+| Memory                      | No container near its limit; restart count 0 and `OOMKilled` false everywhere                                                                |
+| Migrations on existing data | 0028 and 0029 applied by the stack's migrate service to the 120,000-contact database; dev and test databases migrated                        |
+| Local settings              | `auto_explain` and other diagnosis settings reset (`postgresql.auto.conf` empty)                                                             |
+
+### Findings
+
+- P2, fixed: the touch-trigger plan on large first imports (AUD-333); descending indexes no list
+  used (AUD-334); 500 errors from parallel hash joins filling `/dev/shm` (AUD-336).
+- P3, fixed: PostgreSQL capped at one core (AUD-335). Open: audience counts recomputed on every
+  list (AUD-337), contact search reads every contact (AUD-338).
+- P4, open: Nginx's per-address limit for offices behind one address (AUD-339).
+
+### Not verified
+
+- A real server: the figures come from an Apple M1 under Docker Desktop with the stack pinned to two
+  cores; CPU-bound figures on a VPS will be lower.
+- A real email provider: Mailpit stood in for SMTP; SES events were not exercised under load.
+- Migration 0029's lock time on a large production database; there is no production database yet.
+  (Corrected after the independent review: as first written it blocked reads too; see AUD-340.)
+
+### Independent review
+
+Both migrations correct: same rows and conditions as 0025, RLS and grants intact (`prosecdef` false,
+pinned `search_path`, no PUBLIC grant), every descending query matches its index, snapshots chain.
+Findings, all fixed (AUD-340–348):
+
+- P3: 0029 blocked reads of all 16 tables until it committed, not only writes (AUD-340); "at least
+  one core" for PostgreSQL was not true with caps alone (AUD-341); the 4 GB guidance would bring
+  back the `/dev/shm` failure (AUD-342); figures disagreed with the logs (AUD-343); the audit's
+  counts line was already wrong before this slice (AUD-344); no guard against running the driver
+  on a real server (AUD-345).
+- P4: small defects in the kit (AUD-346); trigger lock order (AUD-347); the schema guard missed
+  `ASC NULLS FIRST` (AUD-348).
+
+### Checks after the fixes
+
+| Check                    | Result                                                                                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`          | Pass (email 33, shared 121, api 656 + 2 opt-in skipped, web 210); build ok                                                                                                      |
+| Migration 0029           | In a rolled-back transaction on 120,000 contacts: 0.8 s, no leftovers, `lock_timeout` back to default; a read served during a build, a write refused after its 2 s lock timeout |
+| All migrations           | Applied to a new database: 30 migrations, no nulls-mismatched indexes, ordered trigger loops, no PUBLIC grant                                                                   |
+| Revised 0028 functions   | Applied to the dev, test, E2E and stack databases; grants unchanged                                                                                                             |
+| Schema guard             | Fails with a planted `ASC NULLS FIRST` index and with a planted `DESC NULLS LAST` index                                                                                         |
+| Driver guards            | Refused a remote address (exit 2), a worker not delivering to Mailpit, and non-numeric arguments; a short real run passed                                                       |
+| Sampler                  | Samples every 2 s                                                                                                                                                               |
+| Capacity, final settings | 300 users 105.9 requests/s, 0 errors; no pauses 109.6 requests/s; PostgreSQL `cpu_shares` 2048 confirmed                                                                        |
+| Audit counts             | Recounted by script: 347 findings, matching the counts line                                                                                                                     |
+| `npm run e2e`            | 47 passed, 5 skipped by design (5.0 min)                                                                                                                                        |
+
+**Final status: Independently reviewed; all findings fixed and verified; not re-reviewed.**

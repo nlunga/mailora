@@ -277,3 +277,27 @@ This Mac, local PostgreSQL, through the API routes in-process (one after another
 - Idle on a workstation: about 190 MB for all five containers. PostgreSQL tuned for 2 GB (`shared_buffers` 128 MB, 40 connections, `work_mem` 4 MB, slow statements over 500 ms logged).
 - Nginx serves hashed assets with a year's caching and gzip, `index.html` uncached; imports stream to the API without buffering.
 - Measurements under load in memory-limited containers come in slice 21b.
+
+### Load and resource tests (slice 21b, 2026-12-26)
+
+Full results: [`docs/performance/LOAD_TESTS.md`](performance/LOAD_TESTS.md); tools in `loadtest/`.
+The production stack with its memory limits, pinned to two cores (Apple M1 under Docker Desktop, so
+read the figures as relative):
+
+| Measurement                                                  | Result                                                                                                     |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
+| Import of 100,000 contacts into a fresh database             | 90.0 s → **54.7 s** after migration 0028 (AUD-333); upload 6.1 s                                           |
+| Contacts first page / 20 pages by cursor at 120,000 contacts | 72 → **12 ms** / 1,164 → **126 ms** after migration 0029 (AUD-334)                                         |
+| Campaign to 120,000 through SMTP                             | 0 failed; 181 messages/s against a 200/s ceiling; worker peak 173 MB                                       |
+| 50 users through Nginx, 1–3 s between pages                  | p95 708 → **112 ms**                                                                                       |
+| Capacity, straight to the API                                | 68.6 → **109.6 requests/s** (no pauses) with PostgreSQL uncapped and weighted (AUD-335, AUD-341); 0 errors |
+| Peak memory under any load: postgres / api / worker / nginx  | 462 / 116 / 173 / 10 MB (limits 512 / 448 / 512 / 64); no OOM kills                                        |
+
+- PostgreSQL's CPU is the first limit on 2 vCPU. Its largest costs in the user mix are the audience
+  list's counts (AUD-337) and contact search (AUD-338), both still linear in the organisation's size.
+- PostgreSQL has no CPU cap and double CPU weight (`cpu_shares: 2048`): caps are ceilings, so the
+  weight is what keeps it a core when the api and worker are busy (AUD-341).
+- Parallel query is off (`max_parallel_workers_per_gather = 0`): on two cores it only made
+  concurrent requests compete, and concurrent parallel hash joins filled `/dev/shm` (AUD-336).
+- Descending indexes must be declared `.desc().nullsFirst()` in the Drizzle schema to match
+  `ORDER BY ... DESC`; a schema test fails otherwise (AUD-334).

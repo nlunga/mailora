@@ -197,6 +197,20 @@
       "when": 1798271880517,
       "tag": "0027_platform_admin",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798291528132,
+      "tag": "0028_touch_triggers_by_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798293223514,
+      "tag": "0029_desc_indexes_nulls_first",
+      "breakpoints": true
     }
   ]
 }

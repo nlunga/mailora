@@ -304,7 +304,11 @@ export const contacts = pgTable(
   (t) => [
     uniqueIndex('contacts_org_id_key').on(t.organisationId, t.id),
     uniqueIndex('contacts_org_email_key').on(t.organisationId, t.email),
-    index('contacts_org_created_idx').on(t.organisationId, t.createdAt.desc(), t.id.desc()),
+    index('contacts_org_created_idx').on(
+      t.organisationId,
+      t.createdAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
     // API v1 `updatedSince` sync: oldest change first, keyset by (updated_at, id) (AUD-240).
     index('contacts_org_updated_idx').on(t.organisationId, t.updatedAt, t.id),
     // Deliverability counts of bounced and suppressed addresses (slice 14).
@@ -429,7 +433,7 @@ export const contactEvents = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('contact_events_contact_idx').on(t.organisationId, t.contactId, t.id.desc()),
+    index('contact_events_contact_idx').on(t.organisationId, t.contactId, t.id.desc().nullsFirst()),
     foreignKey({
       name: 'contact_events_contact_fk',
       columns: [t.organisationId, t.contactId],
@@ -508,7 +512,11 @@ export const contactImports = pgTable(
   },
   (t) => [
     uniqueIndex('contact_imports_org_id_key').on(t.organisationId, t.id),
-    index('contact_imports_org_created_idx').on(t.organisationId, t.createdAt.desc(), t.id.desc()),
+    index('contact_imports_org_created_idx').on(
+      t.organisationId,
+      t.createdAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
     index('contact_imports_rows_expire_idx')
       .on(t.rowsExpireAt)
       .where(sql`${t.rowsExpireAt} is not null`),
@@ -608,7 +616,11 @@ export const emailDesigns = pgTable(
   },
   (t) => [
     uniqueIndex('email_designs_org_id_key').on(t.organisationId, t.id),
-    index('email_designs_org_updated_idx').on(t.organisationId, t.kind, t.updatedAt.desc()),
+    index('email_designs_org_updated_idx').on(
+      t.organisationId,
+      t.kind,
+      t.updatedAt.desc().nullsFirst(),
+    ),
     check('email_designs_name_length', sql`char_length(${t.name}) between 1 and 80`),
     check('email_designs_kind', sql`${t.kind} in ('design', 'template', 'campaign')`),
     check(
@@ -649,7 +661,11 @@ export const emailDesignVersions = pgTable(
       columns: [t.organisationId, t.designId],
       foreignColumns: [emailDesigns.organisationId, emailDesigns.id],
     }).onDelete('cascade'),
-    index('email_design_versions_design_idx').on(t.organisationId, t.designId, t.createdAt.desc()),
+    index('email_design_versions_design_idx').on(
+      t.organisationId,
+      t.designId,
+      t.createdAt.desc().nullsFirst(),
+    ),
     check('email_design_versions_kind', sql`${t.kind} in ('auto', 'named', 'restore')`),
     check(
       'email_design_versions_label',
@@ -825,7 +841,7 @@ export const campaigns = pgTable(
   (t) => [
     uniqueIndex('campaigns_org_id_key').on(t.organisationId, t.id),
     uniqueIndex('campaigns_design_key').on(t.designId),
-    index('campaigns_org_updated_idx').on(t.organisationId, t.updatedAt.desc()),
+    index('campaigns_org_updated_idx').on(t.organisationId, t.updatedAt.desc().nullsFirst()),
     foreignKey({
       name: 'campaigns_design_fk',
       columns: [t.organisationId, t.designId],
@@ -1021,7 +1037,10 @@ export const campaignTestSends = pgTable(
     sentAt: timestamp('sent_at', { withTimezone: true }),
   },
   (t) => [
-    index('campaign_test_sends_org_created_idx').on(t.organisationId, t.createdAt.desc()),
+    index('campaign_test_sends_org_created_idx').on(
+      t.organisationId,
+      t.createdAt.desc().nullsFirst(),
+    ),
     foreignKey({
       name: 'campaign_test_sends_campaign_fk',
       columns: [t.organisationId, t.campaignId],
@@ -1282,7 +1301,7 @@ export const automations = pgTable(
   },
   (t) => [
     uniqueIndex('automations_org_id_key').on(t.organisationId, t.id),
-    index('automations_org_updated_idx').on(t.organisationId, t.updatedAt.desc()),
+    index('automations_org_updated_idx').on(t.organisationId, t.updatedAt.desc().nullsFirst()),
     index('automations_active_idx')
       .on(t.organisationId)
       .where(sql`${t.status} = 'active'`),
@@ -1329,7 +1348,7 @@ export const automationRuns = pgTable(
     index('automation_runs_due_idx')
       .on(t.automationId, t.wakeAt, t.id)
       .where(sql`${t.status} in ('active', 'waiting')`),
-    index('automation_runs_automation_idx').on(t.automationId, t.id.desc()),
+    index('automation_runs_automation_idx').on(t.automationId, t.id.desc().nullsFirst()),
     // Re-entry checks: has this contact been through the automation (recently)?
     index('automation_runs_automation_contact_idx').on(t.automationId, t.contactId, t.enteredAt),
     index('automation_runs_contact_idx').on(t.organisationId, t.contactId),
@@ -1474,7 +1493,7 @@ export const forms = pgTable(
   (t) => [
     uniqueIndex('forms_org_id_key').on(t.organisationId, t.id),
     uniqueIndex('forms_public_id_key').on(t.publicId),
-    index('forms_org_updated_idx').on(t.organisationId, t.updatedAt.desc()),
+    index('forms_org_updated_idx').on(t.organisationId, t.updatedAt.desc().nullsFirst()),
     check('forms_name_length', sql`char_length(${t.name}) between 1 and 120`),
     check('forms_kind', sql`${t.kind} in ('embedded', 'popup', 'landing')`),
     check('forms_status', sql`${t.status} in ('draft', 'published')`),
@@ -1510,7 +1529,7 @@ export const formConfirmations = pgTable(
       t.organisationId,
       t.contactId,
       t.audienceId,
-      t.createdAt.desc(),
+      t.createdAt.desc().nullsFirst(),
     ),
     index('form_confirmations_expires_idx').on(t.expiresAt),
     foreignKey({
@@ -1595,7 +1614,7 @@ export const apiKeys = pgTable(
   (t) => [
     uniqueIndex('api_keys_org_id_key').on(t.organisationId, t.id),
     uniqueIndex('api_keys_key_hash_key').on(t.keyHash),
-    index('api_keys_org_created_idx').on(t.organisationId, t.createdAt.desc()),
+    index('api_keys_org_created_idx').on(t.organisationId, t.createdAt.desc().nullsFirst()),
     check('api_keys_name_length', sql`char_length(${t.name}) between 1 and 60`),
     check('api_keys_prefix_format', sql`${t.prefix} ~ '^[A-Za-z0-9]{8}$'`),
     check('api_keys_hash_format', sql`${t.keyHash} ~ '^[0-9a-f]{64}$'`),
@@ -1624,7 +1643,7 @@ export const apiRequestLogs = pgTable(
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    index('api_request_logs_org_idx').on(t.organisationId, t.id.desc()),
+    index('api_request_logs_org_idx').on(t.organisationId, t.id.desc().nullsFirst()),
     index('api_request_logs_time_idx').on(t.occurredAt),
     foreignKey({
       name: 'api_request_logs_key_fk',
@@ -1697,7 +1716,7 @@ export const webhookDeliveries = pgTable(
     index('webhook_deliveries_due_idx')
       .on(t.endpointId, t.nextAttemptAt, t.id)
       .where(sql`${t.status} = 'pending'`),
-    index('webhook_deliveries_endpoint_idx').on(t.endpointId, t.id.desc()),
+    index('webhook_deliveries_endpoint_idx').on(t.endpointId, t.id.desc().nullsFirst()),
     index('webhook_deliveries_created_idx').on(t.createdAt),
     // Endpoint list: the last 24 hours' counts, a bounded range scan (AUD-248).
     index('webhook_deliveries_endpoint_created_idx').on(t.endpointId, t.createdAt),
@@ -1902,7 +1921,7 @@ export const billingCheckouts = pgTable(
   },
   (t) => [
     uniqueIndex('billing_checkouts_reference_key').on(t.reference),
-    index('billing_checkouts_org_idx').on(t.organisationId, t.createdAt.desc()),
+    index('billing_checkouts_org_idx').on(t.organisationId, t.createdAt.desc().nullsFirst()),
     check('billing_checkouts_status', sql`${t.status} in ('pending', 'completed', 'failed')`),
   ],
 );
@@ -1937,7 +1956,7 @@ export const billingInvoices = pgTable(
   (t) => [
     uniqueIndex('billing_invoices_number_key').on(t.number),
     uniqueIndex('billing_invoices_reference_key').on(t.organisationId, t.providerReference),
-    index('billing_invoices_org_idx').on(t.organisationId, t.createdAt.desc()),
+    index('billing_invoices_org_idx').on(t.organisationId, t.createdAt.desc().nullsFirst()),
     check('billing_invoices_status', sql`${t.status} in ('paid', 'failed')`),
     check('billing_invoices_total', sql`${t.totalMinor} >= 0 and ${t.vatMinor} >= 0`),
   ],

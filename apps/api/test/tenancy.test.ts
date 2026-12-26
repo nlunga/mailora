@@ -196,3 +196,18 @@ describe('database row-level security (application role)', () => {
     expect(result.rows[0]).toEqual({ rolsuper: false, rolbypassrls: false });
   });
 });
+
+describe('schema guards', () => {
+  // ORDER BY ... DESC means NULLS FIRST and ASC means NULLS LAST, and the
+  // planner uses an index for an ordering only when the null order matches
+  // too, so a DESC NULLS LAST (or ASC NULLS FIRST) index makes every list sort
+  // the organisation's rows (slice 21b, AUD-334, AUD-348). PostgreSQL prints
+  // plain DESC for DESC NULLS FIRST, so any "NULLS FIRST" shown is ascending.
+  it('builds index columns in the null order the queries use', async () => {
+    const result = await ctx.database.db.execute<{ indexname: string }>(
+      sql`select indexname from pg_indexes
+           where schemaname = 'public' and indexdef ~* '(desc nulls last|nulls first)'`,
+    );
+    expect(result.rows.map((r) => r.indexname)).toEqual([]);
+  });
+});

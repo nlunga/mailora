@@ -58,7 +58,13 @@ services:
       - ./postgres/10-mailora-roles.sh:/docker-entrypoint-initdb.d/10-mailora-roles.sh:ro
     shm_size: 128m
     mem_limit: 512m
-    cpus: 1.0
+    # No CPU cap: every request waits on the database, so it may use both
+    # cores (slice 21b load tests: capped at one core, it saturated at 68
+    # requests a second while the api used a fifth of a core). Caps are
+    # ceilings, not reservations, so it also gets double weight: when the api
+    # and worker are both busy at their one-core caps, it still gets one of
+    # the two cores rather than a third of the machine.
+    cpu_shares: 2048
     pids_limit: 256
     networks: [backend]
     security_opt: [no-new-privileges:true]

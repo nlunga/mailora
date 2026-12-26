@@ -34,7 +34,7 @@ dependencies are built and tested against glibc.
 
 | Service                               | Role                                                                                                                                            | Limits                                            |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `postgres` (`postgres:18-alpine`)     | Data in the `pgdata` volume; roles created on first start by `deploy/postgres/10-mailora-roles.sh`; tuning in `deploy/postgres/postgresql.conf` | 512 MB, 1 CPU                                     |
+| `postgres` (`postgres:18-alpine`)     | Data in the `pgdata` volume; roles created on first start by `deploy/postgres/10-mailora-roles.sh`; tuning in `deploy/postgres/postgresql.conf` | 512 MB, no CPU cap, double CPU weight (slice 21b) |
 | `migrate`                             | One-shot; `api` and `worker` start only after it exits 0                                                                                        | 256 MB                                            |
 | `api`                                 | Fastify behind Nginx, `TRUST_PROXY=1`; 15 s stop grace for its 10 s drain                                                                       | 448 MB, 1 CPU, heap 192 MB + render thread 128 MB |
 | `worker`                              | All background jobs; 40 s stop grace for its 30 s job drain; healthy while the API sees its heartbeat                                           | 512 MB, 1 CPU, heap 224 MB + render thread 160 MB |

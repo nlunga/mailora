@@ -9,13 +9,13 @@ largest step (brief §2.7–2.8; ADR-0002, ADR-0018).
 Set in `deploy/compose.yaml`. A container that reaches its memory limit is killed and restarted by
 Docker (`restart: unless-stopped`), so the limits protect the others, above all PostgreSQL.
 
-| Service    | Memory | CPU | Node heap | Render thread heap | Idle (measured) | Notes                                                                               |
-| ---------- | ------ | --- | --------- | ------------------ | --------------- | ----------------------------------------------------------------------------------- |
-| `postgres` | 512 MB | 1.0 | —         | —                  | 59 MB           | `shared_buffers` 128 MB, `max_connections` 40, `work_mem` 4 MB                      |
-| `api`      | 448 MB | 1.0 | 192 MB    | 128 MB             | 70 MB           | 10 database connections; builder previews and test emails render in a worker thread |
-| `worker`   | 512 MB | 1.0 | 224 MB    | 160 MB             | 56 MB           | 3 + 2 database connections; rendering, imports, delivery                            |
-| `nginx`    | 64 MB  | 0.5 | —         | —                  | 4 MB            | One worker process                                                                  |
-| `migrate`  | 256 MB | —   | —         | —                  | —               | Runs only during start-up and updates                                               |
+| Service    | Memory | CPU           | Node heap | Render thread heap | Idle (measured) | Notes                                                                               |
+| ---------- | ------ | ------------- | --------- | ------------------ | --------------- | ----------------------------------------------------------------------------------- |
+| `postgres` | 512 MB | — (weight 2×) | —         | —                  | 59 MB           | `shared_buffers` 128 MB, `max_connections` 40, `work_mem` 4 MB, no parallel query   |
+| `api`      | 448 MB | 1.0           | 192 MB    | 128 MB             | 70 MB           | 10 database connections; builder previews and test emails render in a worker thread |
+| `worker`   | 512 MB | 1.0           | 224 MB    | 160 MB             | 56 MB           | 3 + 2 database connections; rendering, imports, delivery                            |
+| `nginx`    | 64 MB  | 0.5           | —         | —                  | 4 MB            | One worker process                                                                  |
+| `migrate`  | 256 MB | —             | —         | —                  | —               | Runs only during start-up and updates                                               |
 
 The email render thread has its own heap ceiling (`EMAIL_RENDER_MAX_HEAP_MB`), on top of the
 process's (`NODE_OPTIONS`); both, plus Node's own overhead (about 60–80 MB), must stay under the
@@ -23,7 +23,14 @@ container's limit, or a heavy email gets the whole process killed instead of onl
 
 Total limits: about 1.5 GB, leaving about 500 MB for the OS, Docker and the page cache, plus 2 GB
 of swap as a safety margin. CPU values are caps, not reservations: on 2 vCPU the services share.
-Idle figures were measured on 2026-12-26; figures under load come with the load tests (slice 21b).
+PostgreSQL has no cap, because every request waits on it. Caps are ceilings, not reservations, so it
+also has double CPU weight (`cpu_shares: 2048`): when the api and worker are both busy at their
+one-core caps, it still gets one of the two cores. Idle figures were measured on 2026-12-26.
+
+Under load (slice 21b, [Load and resource tests](../performance/LOAD_TESTS.md)) no container came
+near its memory limit: peaks of 462 MB for PostgreSQL (mostly page cache), 116 MB for the api and
+173 MB for the worker while it sent to 120,000 contacts. CPU ran out first, and it was
+PostgreSQL's: about 105–110 API requests a second on the test machine with both cores busy.
 
 ## When to grow
 
@@ -61,6 +68,12 @@ services:
       - effective_cache_size=768MB
       - -c
       - work_mem=8MB
+      # Only with 4 or more vCPUs: parallel query (off on 2 vCPU, AUD-336).
+      # It needs more /dev/shm: uncomment shm_size below with it, or
+      # concurrent queries fail with "could not resize shared memory segment".
+      # - -c
+      # - max_parallel_workers_per_gather=2
+    # shm_size: 512m
   api:
     mem_limit: 640m
     environment:

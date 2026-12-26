@@ -1,0 +1,28 @@
+# Load and resource tests (slice 21b): the production stack with its 2 GB
+# memory limits, pinned to two CPUs to stand in for a 2 vCPU VPS. Used on top
+# of the local check files (see loadtest/README.md); never on a server.
+services:
+  postgres:
+    cpuset: '0,1'
+  migrate:
+    cpuset: '0,1'
+  api:
+    cpuset: '0,1'
+  worker:
+    cpuset: '0,1'
+    environment:
+      # The provider's rate is the usual ceiling (SES starts at 14 a second); a
+      # high value here measures what the worker itself can do on two CPUs.
+      DELIVERY_RATE_PER_SECOND: '${LOADTEST_RATE_PER_SECOND:-200}'
+  nginx:
+    cpuset: '0,1'
+  mailpit:
+    # The SMTP sink is not part of the budget: own CPUs, more memory, and only
+    # the newest 500 messages kept.
+    cpuset: '2,3'
+    mem_limit: 512m
+    command:
+      - --smtp-tls-cert=/certs/mailpit.pem
+      - --smtp-tls-key=/certs/mailpit-key.pem
+      - --smtp-require-starttls
+      - --max=500
