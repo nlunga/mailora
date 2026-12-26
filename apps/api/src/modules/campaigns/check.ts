@@ -232,7 +232,7 @@ async function planIssues(
         severity: 'error',
         field: 'plan',
         code: 'PLAN_CONTACTS_OVER',
-        message: `Your organisation has more contacts than the ${plan.name} plan allows (${contactLimit.toLocaleString('en-ZA')}). Upgrade under Settings → Billing, or delete contacts, to send.`,
+        message: `Your organisation has more contacts than the ${plan.name} plan allows (${contactLimit.toLocaleString('en-ZA')}). Upgrade under Billing, or delete contacts, to send.`,
       });
     }
   }
@@ -244,7 +244,7 @@ async function planIssues(
         severity: 'error',
         field: 'plan',
         code: 'PLAN_EMAILS_OVER',
-        message: `This campaign would send ${recipients.toLocaleString('en-ZA')} emails, but ${left.toLocaleString('en-ZA')} are left this month on the ${plan.name} plan. Upgrade under Settings → Billing, or wait for next month.`,
+        message: `This campaign would send ${recipients.toLocaleString('en-ZA')} emails, but ${left.toLocaleString('en-ZA')} are left this month on the ${plan.name} plan. Upgrade under Billing, or wait for next month.`,
       });
     }
   }

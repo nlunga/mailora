@@ -66,7 +66,14 @@ declare module 'fastify' {
     renderer: RenderPool;
     /** Maintenance mode, announcement and sign-ups (ADR-0017), cached briefly. */
     platformSettings: SettingsCache;
+    /** Every route as registered, for the generated API reference (slice 21c). */
+    routeList: RegisteredRoute[];
   }
+}
+
+export interface RegisteredRoute {
+  method: string;
+  url: string;
 }
 
 export interface AppDependencies {
@@ -99,6 +106,14 @@ export async function buildApp({
     bodyLimit: 256 * 1024,
   });
 
+  // Recorded before any plugin registers, so the list is complete.
+  const routeList: RegisteredRoute[] = [];
+  app.decorate('routeList', routeList);
+  app.addHook('onRoute', (route) => {
+    for (const method of [route.method].flat()) {
+      if (method !== 'HEAD') routeList.push({ method, url: route.url });
+    }
+  });
   app.decorate('config', config);
   app.decorate('db', db);
   app.decorate('pg', pool);

@@ -43,6 +43,24 @@ npm run e2e            # Playwright, desktop + mobile (first run: npx playwright
 npm run e2e:screenshots
 ```
 
+## Documentation
+
+The documentation is Markdown in [`docs/`](docs/index.md), also built into a site with search and
+diagrams:
+
+- [User manual](docs/user-manual/index.md): every screen, with screenshots.
+- [Campaign setup guide](docs/campaign-guide/index.md): from email provider and DNS to monitoring.
+- [Technical documentation](docs/technical/index.md): architecture, database, API, security and more.
+- [Deployment](docs/deployment/README.md) and [architecture decisions](docs/adr/index.md).
+
+```bash
+npm run docs:dev       # live preview at http://localhost:5173 (or the next free port)
+npm run docs:build     # static site in docs/.vitepress/dist
+```
+
+Screenshots in `docs/screenshots/` come from the running app: `npm run e2e:screenshots` captures
+them again.
+
 ## Deployment
 
 Production runs with Docker Compose on one server: [`docs/deployment/`](docs/deployment/README.md)

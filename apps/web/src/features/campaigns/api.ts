@@ -48,12 +48,13 @@ export function useCampaign(id: string | undefined) {
 }
 
 /** Checks and the recipient count, as the data stands now (never cached for long). */
-export function useCampaignCheck(id: string | undefined) {
+/** Pre-send checks; `enabled` is false once the campaign can no longer be sent. */
+export function useCampaignCheck(id: string | undefined, enabled = true) {
   const orgId = useOrgKey();
   return useQuery({
     queryKey: ['organisation', orgId, 'campaigns', 'check', id],
     queryFn: () => api<CampaignCheck>(`/api/campaigns/${id}/check`),
-    enabled: Boolean(orgId && id),
+    enabled: enabled && Boolean(orgId && id),
     staleTime: 0,
   });
 }

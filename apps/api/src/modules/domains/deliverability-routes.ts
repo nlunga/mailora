@@ -175,21 +175,28 @@ export async function deliverabilityRoutes(app: FastifyInstance): Promise<void> 
           const warnings: DomainIssue[] = [];
           const warn = (severity: DomainIssue['severity'], code: string, message: string) =>
             warnings.push({ severity, code, message });
+          // Under the development-only `warn` policy unverified domains send
+          // unsigned mail, so the warnings say that instead of "cannot send".
+          const required = app.config.SENDING_DOMAIN_POLICY === 'require';
           if (!domains.some((d) => d.ready)) {
             warn(
-              'error',
+              required ? 'error' : 'warning',
               'NO_VERIFIED_DOMAIN',
-              domains.length === 0
-                ? 'Add and verify a sending domain: campaigns can only be sent from a verified domain.'
-                : 'None of your sending domains is verified yet: campaigns cannot be sent until one is.',
+              !required
+                ? 'No sending domain is verified. This server sends unsigned mail from unverified domains (development only): verify one before sending for real.'
+                : domains.length === 0
+                  ? 'Add and verify a sending domain: campaigns can only be sent from a verified domain.'
+                  : 'None of your sending domains is verified yet: campaigns cannot be sent until one is.',
             );
           }
           for (const d of domains) {
             if (!d.ready && d.verifiedAt) {
               warn(
-                'error',
+                required ? 'error' : 'warning',
                 'DOMAIN_VERIFICATION_LOST',
-                `${d.domain} is no longer verified. Campaigns from it pause until it is: open the domain to see why.`,
+                required
+                  ? `${d.domain} is no longer verified. Campaigns from it pause until it is: open the domain to see why.`
+                  : `${d.domain} is no longer verified, so its mail goes out unsigned (development only): open the domain to see why.`,
               );
             }
             if (d.ready && d.dmarc.status === 'missing') {

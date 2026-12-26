@@ -4,3 +4,5 @@ coverage
 apps/api/drizzle/meta
 package-lock.json
 Mailora_Master_Development_Prompt.md
+docs/.vitepress/cache
+docs/technical/api-reference.md

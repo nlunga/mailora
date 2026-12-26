@@ -301,7 +301,11 @@ function Overview({ data }: { data: DeliverabilityOverview }) {
         <h2 className="text-base font-semibold text-ink-900">Sending</h2>
         <dl className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Stat label="Last 24 hours" value={numberFormat.format(data.sending.sentLast24Hours)} />
-          <Stat label="Daily average" value={numberFormat.format(data.sending.dailyAverage)} />
+          <Stat
+            label="Daily average"
+            value={numberFormat.format(data.sending.dailyAverage)}
+            hint="Over the 29 days before that"
+          />
           <Stat
             label="Sending speed"
             value={`${numberFormat.format(data.sending.ratePerSecond)}/s`}

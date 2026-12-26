@@ -229,8 +229,8 @@ export function planLimitError(key: LimitKey, allowed: number, plan: PlanRecord)
     402,
     'PLAN_LIMIT',
     allowed === 0
-      ? `The ${plan.name} plan does not include ${NOUNS[key]}. Upgrade under Settings → Billing.`
-      : `The ${plan.name} plan allows ${allowed.toLocaleString('en-ZA')} ${NOUNS[key]}. Upgrade under Settings → Billing to add more.`,
+      ? `The ${plan.name} plan does not include ${NOUNS[key]}. Upgrade under Billing.`
+      : `The ${plan.name} plan allows ${allowed.toLocaleString('en-ZA')} ${NOUNS[key]}. Upgrade under Billing to add more.`,
     undefined,
     { ...details },
   );

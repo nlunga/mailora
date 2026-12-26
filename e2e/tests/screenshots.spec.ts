@@ -1,7 +1,14 @@
 import { expect, test } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PASSWORD, linkPath, registerViaUi, uniqueEmail, waitForEmail } from './helpers';
+import {
+  PASSWORD,
+  capturePage,
+  linkPath,
+  registerViaUi,
+  uniqueEmail,
+  waitForEmail,
+} from './helpers';
 
 /**
  * Captures real application screenshots for the documentation.
@@ -67,7 +74,7 @@ test('capture documentation screenshots', async ({ page, browser }) => {
   await page.getByRole('heading', { name: 'Pending invitations' }).waitFor();
   await page.reload();
   await page.getByLabel('Role for Charles Babbage').waitFor();
-  await page.screenshot({ path: `${OUT}/organisations/team-desktop.png`, fullPage: true });
+  await capturePage(page, `${OUT}/organisations/team-desktop.png`);
   await page.goto('/app/organisations/new');
   await page.getByRole('heading', { name: 'New organisation' }).waitFor();
   await page.screenshot({ path: `${OUT}/organisations/new-organisation.png` });
@@ -126,7 +133,7 @@ test('capture documentation screenshots', async ({ page, browser }) => {
 
   await page.goto('/app/contacts');
   await page.getByRole('link', { name: 'Ada Lovelace' }).waitFor();
-  await page.screenshot({ path: `${OUT}/contacts/contacts-desktop.png`, fullPage: true });
+  await capturePage(page, `${OUT}/contacts/contacts-desktop.png`);
   await page.getByLabel('Select ada@analytical.example').check();
   await page.getByLabel('Select grace@navy.example').check();
   await page.getByRole('region', { name: 'Bulk actions' }).waitFor();
@@ -141,13 +148,13 @@ test('capture documentation screenshots', async ({ page, browser }) => {
   await page.goto('/app/contacts/new');
   await page.getByRole('heading', { name: 'Add contact' }).waitFor();
   await page.getByLabel('Newsletter').waitFor();
-  await page.screenshot({ path: `${OUT}/contacts/new-contact.png`, fullPage: true });
+  await capturePage(page, `${OUT}/contacts/new-contact.png`);
   await page.goto('/app/audiences');
   await page.getByRole('link', { name: 'Product updates' }).waitFor();
-  await page.screenshot({ path: `${OUT}/contacts/audiences-desktop.png`, fullPage: true });
+  await capturePage(page, `${OUT}/contacts/audiences-desktop.png`);
   await page.goto('/app/contacts/settings');
-  await page.getByText('{{seats}}').waitFor();
-  await page.screenshot({ path: `${OUT}/contacts/fields-and-tags.png`, fullPage: true });
+  await page.getByText('{{contact.seats}}').waitFor();
+  await capturePage(page, `${OUT}/contacts/fields-and-tags.png`);
 
   // Import: mapping step, a finished import, and the history.
   const csv = [
@@ -167,13 +174,13 @@ test('capture documentation screenshots', async ({ page, browser }) => {
   await page.goto(`/app/contacts/imports/${importId}`);
   await page.getByLabel('Import “Seats” as').waitFor();
   await page.getByLabel('Add to audience').selectOption({ label: 'Newsletter' });
-  await page.screenshot({ path: `${OUT}/contacts/import-mapping-desktop.png`, fullPage: true });
+  await capturePage(page, `${OUT}/contacts/import-mapping-desktop.png`);
   await page.getByRole('button', { name: 'Import 5 rows' }).click();
   await page.getByRole('heading', { name: 'Import finished' }).waitFor({ timeout: 30_000 });
-  await page.screenshot({ path: `${OUT}/contacts/import-result.png`, fullPage: true });
+  await capturePage(page, `${OUT}/contacts/import-result.png`);
   await page.goto('/app/contacts/imports');
   await page.getByRole('link', { name: /conference-leads\.csv/ }).waitFor();
-  await page.screenshot({ path: `${OUT}/contacts/imports-desktop.png`, fullPage: true });
+  await capturePage(page, `${OUT}/contacts/imports-desktop.png`);
 
   const segment = await post('/api/segments', {
     name: 'Engaged VIPs',
@@ -206,11 +213,11 @@ test('capture documentation screenshots', async ({ page, browser }) => {
   });
   await page.goto(`/app/segments/${segment}`);
   await page.getByText('contacts match').waitFor();
-  await page.screenshot({ path: `${OUT}/segments/segment-editor-desktop.png`, fullPage: true });
+  await capturePage(page, `${OUT}/segments/segment-editor-desktop.png`);
   await page.goto('/app/segments');
   await page.getByRole('button', { name: 'Count contacts in Engaged VIPs' }).click();
   await page.getByText(/just now/).waitFor();
-  await page.screenshot({ path: `${OUT}/segments/segments-desktop.png`, fullPage: true });
+  await capturePage(page, `${OUT}/segments/segments-desktop.png`);
 
   await page.setViewportSize({ width: 390, height: 844 });
   const mobileUpload = await page.request.post('/api/imports?fileName=more-leads.csv', {
@@ -220,16 +227,16 @@ test('capture documentation screenshots', async ({ page, browser }) => {
   expect(mobileUpload.status()).toBe(201);
   await page.goto(`/app/contacts/imports/${((await mobileUpload.json()) as { id: string }).id}`);
   await page.getByLabel('Import “Seats” as').waitFor();
-  await page.screenshot({ path: `${OUT}/contacts/import-mapping-mobile.png`, fullPage: true });
+  await capturePage(page, `${OUT}/contacts/import-mapping-mobile.png`);
   await page.goto('/app/contacts');
   await page.getByRole('link', { name: 'Ada Lovelace' }).waitFor();
-  await page.screenshot({ path: `${OUT}/contacts/contacts-mobile.png`, fullPage: true });
+  await capturePage(page, `${OUT}/contacts/contacts-mobile.png`);
   await page.goto(`/app/contacts/${featured}`);
   await page.getByRole('heading', { name: 'Ada Lovelace' }).waitFor();
-  await page.screenshot({ path: `${OUT}/contacts/contact-detail-mobile.png`, fullPage: true });
+  await capturePage(page, `${OUT}/contacts/contact-detail-mobile.png`);
   await page.goto(`/app/segments/${segment}`);
   await page.getByText('contacts match').waitFor();
-  await page.screenshot({ path: `${OUT}/segments/segment-editor-mobile.png`, fullPage: true });
+  await capturePage(page, `${OUT}/segments/segment-editor-mobile.png`);
 
   await page.goto('/app');
   await page.getByRole('heading', { name: 'Welcome, Ada' }).waitFor();
@@ -239,5 +246,5 @@ test('capture documentation screenshots', async ({ page, browser }) => {
   await page.getByRole('button', { name: 'Close navigation' }).click();
   await page.goto('/app/settings/team');
   await page.getByRole('table', { name: 'Team members' }).waitFor();
-  await page.screenshot({ path: `${OUT}/organisations/team-mobile.png`, fullPage: true });
+  await capturePage(page, `${OUT}/organisations/team-mobile.png`);
 });

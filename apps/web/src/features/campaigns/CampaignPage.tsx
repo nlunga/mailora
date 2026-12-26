@@ -65,13 +65,24 @@ export default function CampaignPage() {
   return <CampaignView campaign={campaign.data} fetchedAt={campaign.dataUpdatedAt} />;
 }
 
+/** Statuses in which the campaign can still be sent (or resumed), so its checks still matter. */
+const CHECKED_STATUSES: ReadonlySet<CampaignDetail['status']> = new Set([
+  'draft',
+  'scheduled',
+  'paused',
+]);
+
 function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetchedAt: number }) {
   const canWrite = useCan('campaigns:write');
   const canSend = useCan('campaigns:send');
   const canSeeContacts = useCan('contacts:read');
   const canReadReports = useCan('analytics:read');
   const editable = canWrite && isCampaignEditable(campaign.status) && !campaign.archivedAt;
-  const check = useCampaignCheck(campaign.id);
+  // Checks matter only while the campaign can still be sent (or resumed); once it
+  // is under way or finished they are not run, so no stale issue shows on its fields.
+  const checked = CHECKED_STATUSES.has(campaign.status);
+  const check = useCampaignCheck(campaign.id, checked);
+  const issues = checked ? (check.data?.issues ?? []) : [];
 
   return (
     <div className="flex flex-col gap-6">
@@ -115,12 +126,13 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
             key={campaign.updatedAt}
             campaign={campaign}
             editable={editable}
-            issues={check.data?.issues ?? []}
+            issues={issues}
           />
-          <ContentCard campaign={campaign} editable={editable} issues={check.data?.issues ?? []} />
+          <ContentCard campaign={campaign} editable={editable} issues={issues} />
         </div>
         <div className="flex flex-col gap-6">
-          <ChecksCard check={check} />
+          {/* Pre-send checks: moot once the campaign is under way or finished. */}
+          {checked && <ChecksCard check={check} />}
           {canWrite && <TestCard campaignId={campaign.id} />}
           {canSend && isCampaignEditable(campaign.status) && !campaign.archivedAt && (
             <SendCard campaign={campaign} check={check.data} />
@@ -536,8 +548,9 @@ function ContentCard({
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <h2 className="text-base font-semibold text-ink-900">Email</h2>
         <p className="text-sm text-ink-600">
-          This campaign's own copy of the email. Edit it in the builder; changes save automatically
-          {editable ? '' : ' while the campaign is a draft'}.
+          {editable
+            ? "This campaign's own copy of the email. Edit it in the builder; changes save automatically."
+            : "This campaign's own copy of the email. It can be edited only while the campaign is a draft."}
         </p>
         {contentErrors.length > 0 && (
           <p className="text-sm text-danger-700">

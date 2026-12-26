@@ -903,7 +903,7 @@ export const SUSPENDED_REASON =
 
 /** Why delivery stopped at the plan's monthly emails; it resumes by itself. */
 export function planLimitReason(planName: string): string {
-  return `Paused: the ${planName} plan's emails for this month are used up. It carries on by itself next month, or straight away after an upgrade under Settings → Billing.`;
+  return `Paused: the ${planName} plan's emails for this month are used up. It carries on by itself next month, or straight away after an upgrade under Billing.`;
 }
 
 async function pauseCampaign(

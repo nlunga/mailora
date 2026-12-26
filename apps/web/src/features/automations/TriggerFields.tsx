@@ -104,7 +104,7 @@ export function TriggerFields({
             ]}
             error={
               dateFields.length === 0
-                ? 'Add a custom field of type date under Contacts settings first.'
+                ? 'Add a custom field of type date under Contacts → Fields & tags first.'
                 : undefined
             }
           />
@@ -191,8 +191,7 @@ export function TriggerFields({
         <p className="text-xs text-ink-500">
           Starts when your shop sends{' '}
           {trigger.type === 'order_placed' ? 'an order' : 'an abandoned cart'} for a contact through
-          the API (Settings → Integrations). Only contacts subscribed to the automation’s audience
-          enter.
+          the API (Integrations). Only contacts subscribed to the automation’s audience enter.
         </p>
       )}
     </div>

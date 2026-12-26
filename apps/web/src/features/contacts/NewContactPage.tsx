@@ -74,7 +74,7 @@ export default function NewContactPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Add contact"
-        description="Add one person by hand. CSV import arrives in a later release."
+        description="Add one person by hand. To add many at once, import a CSV file from Contacts."
       />
       <Card className="p-5 sm:p-6">
         <form noValidate onSubmit={onSubmit} className="flex flex-col gap-6">

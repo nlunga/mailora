@@ -15,7 +15,10 @@ test('add a sending domain, see its DNS records and check result, then remove it
   await openNav(page);
   await page.getByRole('link', { name: 'Deliverability' }).click();
   await page.getByRole('heading', { name: 'Deliverability', exact: true }).waitFor();
-  await expect(page.getByText(/Add and verify a sending domain/)).toBeVisible();
+  // E2E runs under the development-only `warn` policy: sending still works,
+  // so the warning says so rather than "cannot be sent".
+  await expect(page.getByText(/No sending domain is verified/)).toBeVisible();
+  await expect(page.getByText(/cannot be sent/)).toHaveCount(0);
 
   await page.getByLabel('Domain').fill('https://not-a-domain');
   await page.getByRole('button', { name: 'Add domain' }).click();

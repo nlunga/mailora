@@ -60,7 +60,7 @@ export function openApiDocument(serverUrl: string) {
       title: 'Mailora API',
       version: '1',
       description: [
-        'Authenticate with `Authorization: Bearer <API key>`. Create keys under Settings → Integrations.',
+        'Authenticate with `Authorization: Bearer <API key>`. Create keys under Integrations.',
         `Each key may make ${INTEGRATION_LIMITS.requestsPerMinute} requests a minute (headers \`RateLimit-Limit\`, \`RateLimit-Remaining\`, \`RateLimit-Reset\`).`,
         'Errors have the shape `{ "error": { "code", "message", "fieldErrors"? } }`.',
         'Webhooks are signed: `Mailora-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>">` with the endpoint secret. Compare in constant time and refuse timestamps older than 5 minutes. `Mailora-Webhook-Id` repeats on retries: use it to ignore duplicates.',

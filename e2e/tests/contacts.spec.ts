@@ -26,7 +26,7 @@ test('manage audiences, fields, tags and a contact’s consent', async ({ page }
   await page.getByLabel('Field name').fill('Company');
   await expect(page.getByLabel('Key')).toHaveValue('company');
   await page.getByRole('button', { name: 'Add field' }).click();
-  await expect(page.getByText('{{company}}')).toBeVisible();
+  await expect(page.getByText('{{contact.company}}')).toBeVisible();
   await page.getByLabel('New tag').fill('VIP');
   await page.getByRole('button', { name: 'Add tag' }).click();
   await expect(page.getByRole('link', { name: 'VIP' })).toBeVisible();

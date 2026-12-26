@@ -205,19 +205,29 @@ export function ColourInput({
   return (
     <Field label={label} htmlFor={id} error={valid ? null : 'Use a hex colour such as #1a2b3c'}>
       <div className="flex items-center gap-1.5">
-        <input
-          type="color"
-          aria-label={`${label} picker`}
-          className="h-8 w-9 shrink-0 cursor-pointer rounded border border-ink-200 bg-white p-0.5"
-          value={HEX.test(draft) ? draft : (placeholder ?? '#000000')}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            onChange(e.target.value.toLowerCase());
-          }}
-        />
+        <span className="relative h-8 w-9 shrink-0">
+          <input
+            type="color"
+            aria-label={`${label} picker`}
+            className="h-8 w-9 cursor-pointer rounded border border-ink-200 bg-white p-0.5"
+            value={HEX.test(draft) ? draft : '#ffffff'}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              onChange(e.target.value.toLowerCase());
+            }}
+          />
+          {/* No colour chosen: a struck-through swatch, not the picker's black. */}
+          {!HEX.test(draft) && (
+            <span
+              aria-hidden="true"
+              data-testid="colour-unset"
+              className="pointer-events-none absolute inset-1 rounded-sm bg-white bg-[linear-gradient(to_top_right,transparent_calc(50%-1px),var(--color-ink-400)_calc(50%-1px),var(--color-ink-400)_calc(50%+1px),transparent_calc(50%+1px))]"
+            />
+          )}
+        </span>
         <input
           id={id}
-          className={cn(inputClass, 'font-mono')}
+          className={cn(inputClass, 'font-mono placeholder:font-sans')}
           value={draft}
           maxLength={7}
           placeholder={optional ? (placeholder ?? 'Default') : undefined}

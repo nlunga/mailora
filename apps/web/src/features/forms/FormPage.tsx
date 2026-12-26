@@ -494,7 +494,15 @@ function TagPicker({
         error={error}
         onChange={(e) => e.target.value && onChange([...value, e.target.value])}
         options={[
-          { value: '', label: available.length === 0 ? 'No more tags' : 'Add a tag' },
+          {
+            value: '',
+            label:
+              tags.length === 0
+                ? 'No tags yet (add them in Contacts → Fields & tags)'
+                : available.length === 0
+                  ? 'No more tags'
+                  : 'Add a tag',
+          },
           ...available.map((t) => ({ value: t.id, label: t.name })),
         ]}
       />

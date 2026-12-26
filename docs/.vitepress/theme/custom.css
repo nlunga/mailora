@@ -1,0 +1,43 @@
+/* Mailora brand colour (the app's indigo) for links and buttons. */
+:root {
+  --vp-c-brand-1: #4f46e5;
+  --vp-c-brand-2: #4338ca;
+  --vp-c-brand-3: #3730a3;
+  --vp-c-brand-soft: rgba(79, 70, 229, 0.14);
+}
+.dark {
+  --vp-c-brand-1: #a5b4fc;
+  --vp-c-brand-2: #818cf8;
+  --vp-c-brand-3: #6366f1;
+}
+
+/* Screenshots: framed, never wider than the column, and readable on phones. */
+.vp-doc img {
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 8px;
+  max-width: 100%;
+  height: auto;
+}
+
+/* Mermaid: the source shows until the diagram is drawn (or if it fails). */
+.mermaid-diagram {
+  margin: 16px 0;
+  overflow-x: auto;
+  text-align: center;
+}
+.mermaid-diagram svg {
+  max-width: 100%;
+  height: auto;
+}
+.mermaid-diagram:not([data-theme]) .mermaid-source,
+.mermaid-diagram[data-theme='error'] .mermaid-source {
+  text-align: left;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+/* Wide reference tables scroll instead of squashing. */
+.vp-doc table {
+  display: block;
+  overflow-x: auto;
+}

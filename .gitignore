@@ -35,3 +35,7 @@ deploy/certbot/
 deploy/backups/
 deploy/local/
 loadtest/results/
+
+# Documentation site build output (slice 21c)
+docs/.vitepress/dist/
+docs/.vitepress/cache/

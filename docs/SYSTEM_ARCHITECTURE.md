@@ -12,14 +12,16 @@ flowchart LR
   V[Visitor on a customer's website] -->|embed script, form posts<br/>CORS, no cookies| N
   A --> P[(PostgreSQL)]
   W[Worker process<br/>pg-boss, ADR-0002] --> P
-  W -.->|send| E[Email provider<br/>planned]
+  W -.->|send| E[Email provider<br/>SMTP relay or SES]
   E -.->|webhooks| N
 ```
 
 Implemented today: browser → API → PostgreSQL, and the worker (`apps/api/src/worker.ts`) consuming
 pg-boss queues in PostgreSQL and sending campaign email through one delivery provider (SMTP relay
 or Amazon SES, ADR-0010). SES reports bounces, complaints and deliveries to the API through SNS
-(`POST /api/webhooks/ses`). Production Nginx/Docker configuration is planned (see roadmap).
+(`POST /api/webhooks/ses`). Production runs under Docker Compose behind Nginx (`deploy/`,
+[deployment guide](deployment/README.md)); the full picture is in
+[Technical: Architecture](technical/architecture.md).
 
 ### Background jobs
 
@@ -95,7 +97,8 @@ Campaigns (`modules/campaigns`, ADR-0009) own a design of kind `campaign`, edite
 builder while the campaign is a draft. `check.ts` runs the pre-send checks, `recipients.ts` builds
 the recipient query (segment SQL plus suppression and exclusions) used for counts and for the
 one-time freeze, and scheduling enqueues the dispatch job inside its transaction
-(`jobs/tx-executor.ts`). Delivery of queued campaigns is slice 13.
+(`jobs/tx-executor.ts`). The worker then delivers the queued campaign (`jobs/delivery.ts`, see
+[Delivery infrastructure](technical/delivery.md)).
 
 Forms (`modules/forms`, ADR-0014) have two route plugins. `routes.ts` is the team's API under
 `/api/forms`. `public-routes.ts` serves visitors with no session: the definition and submit

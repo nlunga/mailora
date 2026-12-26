@@ -17,7 +17,7 @@
     "dev:api": "npm run dev -w @mailora/api",
     "dev:web": "npm run dev -w @mailora/web",
     "build": "npm run build -w @mailora/shared && npm run build -w @mailora/email && npm run build -w @mailora/api && npm run build -w @mailora/web",
-    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p e2e/tsconfig.json",
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p e2e/tsconfig.json && tsc -p docs/.vitepress/tsconfig.json",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -27,7 +27,10 @@
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
     "e2e": "playwright test -c e2e/playwright.config.ts --project=desktop --project=mobile",
     "e2e:screenshots": "playwright test -c e2e/playwright.config.ts --project=screenshots",
-    "dev:worker": "npm run dev:worker -w @mailora/api"
+    "dev:worker": "npm run dev:worker -w @mailora/api",
+    "docs:dev": "vitepress dev docs",
+    "docs:build": "vitepress build docs",
+    "docs:preview": "vitepress preview docs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
@@ -41,11 +44,13 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
     "mailparser": "^3.15.5",
+    "mermaid": "13.0.0",
     "pg": "^8.23.1",
     "prettier": "^3.10.3",
     "smtp-server": "^3.22.0",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.76.0",
+    "vitepress": "2.0.0-alpha.21",
     "vitest": "^5.1.2"
   },
   "overrides": {

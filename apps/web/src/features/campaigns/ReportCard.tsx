@@ -305,6 +305,20 @@ function Timeline({ points }: { points: CampaignTimelinePoint[] }) {
           vectorEffect="non-scaling-stroke"
           points={line('clicks')}
         />
+        {/* A line needs two hours; in the first hour after sending, show the point. */}
+        {points.length === 1 && (
+          <g data-testid="timeline-single-hour">
+            <circle cx={x(0)} cy={y(points[0]!.opens)} r={4} fill={SERIES_COLOURS[0]} />
+            <circle
+              cx={x(0)}
+              cy={y(points[0]!.clicks)}
+              r={4}
+              fill="white"
+              stroke={SERIES_COLOURS[1]}
+              strokeWidth={2}
+            />
+          </g>
+        )}
       </svg>
       <details className="mt-2 text-sm">
         <summary className="cursor-pointer text-brand-700 hover:underline">Show as a table</summary>

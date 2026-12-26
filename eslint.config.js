@@ -5,7 +5,13 @@ import globals from 'globals';
 
 export default tseslint.config(
   {
-    ignores: ['**/dist/**', '**/coverage/**', '**/node_modules/**', 'apps/api/drizzle/**'],
+    ignores: [
+      '**/dist/**',
+      '**/coverage/**',
+      '**/node_modules/**',
+      'apps/api/drizzle/**',
+      'docs/.vitepress/cache/**',
+    ],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
@@ -35,6 +41,15 @@ export default tseslint.config(
     languageOptions: { globals: globals.browser },
     plugins: { 'react-hooks': reactHooks },
     rules: reactHooks.configs.recommended.rules,
+  },
+  {
+    // Documentation site (slice 21c): config runs in Node, the theme in the browser.
+    files: ['docs/.vitepress/config.ts'],
+    languageOptions: { globals: globals.node },
+  },
+  {
+    files: ['docs/.vitepress/theme/**/*.ts'],
+    languageOptions: { globals: globals.browser },
   },
   {
     // The form embed script runs on visitors' browsers (ADR-0014): plain script, browser globals.

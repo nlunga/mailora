@@ -47,6 +47,8 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Build the documentation site
+        run: npm run docs:build
       - name: Dependency audit (production dependencies)
         run: npm audit --omit=dev --audit-level=high
       - name: Install Playwright browser

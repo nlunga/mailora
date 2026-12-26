@@ -86,7 +86,7 @@ export default function RegisterPage() {
           name="organisationName"
           autoComplete="organization"
           required
-          hint="You can rename it or add more organisations later."
+          hint="You can add more organisations later."
           error={fields.organisationName}
         />
         <Button type="submit" size="lg" loading={register.isPending} className="mt-2 w-full">

@@ -415,7 +415,19 @@ describe('CampaignPage delivery', () => {
         completedAt: '2026-12-19T09:10:00Z',
         delivery: progress({ pending: 0, sent: 4, completedAt: '2026-12-19T09:10:00Z' }),
       }),
-      ready,
+      {
+        ready: false,
+        issues: [
+          {
+            severity: 'error',
+            field: 'subject',
+            code: 'SUBJECT_MISSING',
+            message: 'Enter a subject line.',
+          },
+        ],
+        recipients: 2,
+        leftOut: 0,
+      },
       {
         [`GET /api/campaigns/${ID}/recipients`]: () => ({
           status: 200,
@@ -424,6 +436,12 @@ describe('CampaignPage delivery', () => {
       },
     );
     expect(await screen.findByText(/Sent to 4 of 5 recipients/)).toBeInTheDocument();
+    // Pre-send checks no longer apply once it has been sent.
+    expect(screen.queryByText('Ready to send.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/It can be edited only while the campaign is a draft/),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Cancel campaign/ })).not.toBeInTheDocument();
     expect(await screen.findByText('person1@example.org')).toBeInTheDocument();
@@ -443,5 +461,8 @@ describe('CampaignPage delivery', () => {
     expect(
       within(card).queryByRole('link', { name: /recipient activity/ }),
     ).not.toBeInTheDocument();
+    // The checks are not run once it has been sent, so no stale issue shows beside a field
+    // (by now a check requested on mount would have answered).
+    expect(screen.queryByText('Enter a subject line.')).not.toBeInTheDocument();
   });
 });

@@ -894,3 +894,75 @@ Findings, all fixed (AUD-340–348):
 | `npm run e2e`            | 47 passed, 5 skipped by design (5.0 min)                                                                                                                                        |
 
 **Final status: Independently reviewed; all findings fixed and verified; not re-reviewed.**
+
+## 2026-12-26: Slice 21c: documentation site, technical docs, user manual, campaign guide
+
+- **Scope:**
+  - Site: VitePress 2.0.0-alpha.21 and Mermaid 13.0.0 (pinned), `docs/.vitepress/` (config, theme,
+    browser-side Mermaid with a dark-mode redraw, links outside `docs/` sent to GitHub, a folder's
+    `README.md` served as its index), `docs:dev`, `docs:build`, `docs:preview`; CI builds the site.
+  - Generated API reference: `apps/api/src/docs/api-reference.ts` (routes via an `onRoute` hook,
+    the OpenAPI document and the permissions model), `docs/technical/api-reference.md`, with a drift
+    test (`UPDATE_API_REFERENCE=1` rewrites it).
+  - Docs: `docs/technical/` (21 pages), `docs/user-manual/` (18 pages), `docs/campaign-guide/`
+    (8 pages), site home and ADR index; stale lines in `SYSTEM_ARCHITECTURE.md`.
+  - Screenshots (§23): `e2e/tests/module-screenshots.spec.ts` (deliverability, sending, reports,
+    automations, forms, integrations, billing); shared `capturePage` (no cut sidebar) and `signUp`
+    (verified, no banner) helpers used by every screenshot spec; all captures regenerated.
+  - Defects fixed from the visual pass and from writing the manual: AUD-350–AUD-361 (web wording,
+    campaign report chart, colour swatch, sent-campaign checks, policy-aware deliverability
+    warnings, custom-field merge tags, navigation labels in messages, diagrams).
+- **Intended behaviour:** brief §22 (technical docs, user manual, deployment docs, campaign setup
+  guide, HTML site with search, diagrams, screenshots, cross-links and version information) and §23
+  (run each module, capture real screenshots, inspect and fix). Markdown stays the source of truth.
+- **Reviewer type:** (1) author self-review: pages checked against the code (labels, limits,
+  permissions, figures) and every screenshot inspected; the independent review still found wrong
+  claims (below), so the self-review was not complete; (2) **independent review** on 2026-12-26 by a
+  separate agent that had not written the change, read-only. Verdict: approve with follow-ups (no
+  P0–P2).
+
+### Checks executed
+
+| Check                     | Result                                                                                                                                            |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`           | Pass (email 33, shared 121, api 657 + 2 opt-in skipped, web 214); build ok                                                                        |
+| `npm run e2e`             | 45 passed, 5 skipped by design; 2 failed (`domains.spec.ts`, desktop and mobile) on the old warning text, updated for AUD-354: 2 passed           |
+| `npm run e2e:screenshots` | 11 passed; captures inspected                                                                                                                     |
+| `npm run docs:build`      | Pass, no dead links, no missing images                                                                                                            |
+| Browser check             | Built site in headless Chromium: 32 diagrams on 19 pages render (light and dark), no page errors, no broken images, search works, phone layout ok |
+| `npm audit`               | 35 moderate, dev-only (AUD-001 set)                                                                                                               |
+
+### Findings
+
+- P3, fixed: deliverability warnings wrong under the `warn` policy (AUD-354); custom-field merge tags
+  shown without `contact.` (AUD-355).
+- P4, fixed: AUD-350–353, AUD-356–361.
+- Accepted: VitePress pre-release (AUD-349).
+- P3, open: feature gaps found while writing the manual (AUD-362: no organisation rename, no profile
+  or password change while signed in, no two-factor sign-in for ordinary accounts).
+
+### Not verified
+
+- The site served from a real host (only `vitepress preview` locally).
+- A real DNS check: E2E has no DNS, so after capturing a domain waiting for its record, the
+  screenshot spec records the check as passed (AUD-366); the manual says screenshots use test data.
+- Search quality beyond spot checks.
+
+### Independent review
+
+Verified as correct: about 200 UI labels and 50 numbers and behaviours against the code, the
+security of the site plugins and the route list, that `SENDING_DOMAIN_POLICY=warn` cannot reach
+production, no secrets or personal data in the docs, every referenced screenshot present. Findings,
+all fixed (AUD-363–370):
+
+- P3: deliverability rates said to cover 24 hours, not 30 days (AUD-363); `contacts:write` said not
+  to include deletion (AUD-364); exports said open to "Analysts and above" (AUD-365); screenshots
+  showing development-only sending from an unverified domain (AUD-366).
+- P4: smaller documentation errors (AUD-367); diagram placeholders not `v-pre` (AUD-368); a database
+  client not closed on failure (AUD-369); checks still run, and their errors shown on fields, once a
+  campaign was under way (AUD-370, mutation-checked).
+
+After the fixes: `npm run check` passed (1,025 tests, 2 opt-in skips); `npm run e2e` 47 passed, 5
+skipped by design; `npm run e2e:screenshots` 11 passed (a first run found two organisations
+verifying the same domain, which Mailora refuses; the automation test now has its own domain);
+`npm run docs:build` passed. Fixes verified by tests, not re-reviewed.

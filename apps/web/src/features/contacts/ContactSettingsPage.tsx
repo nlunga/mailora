@@ -118,7 +118,7 @@ function FieldsCard({ canWrite }: { canWrite: boolean }) {
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-ink-900">{f.label}</p>
                 <p className="text-xs text-ink-500">
-                  <code>{`{{${f.key}}}`}</code> · {TYPE_LABELS[f.type]}
+                  <code>{`{{contact.${f.key}}}`}</code> · {TYPE_LABELS[f.type]}
                 </p>
               </div>
               {canWrite && (

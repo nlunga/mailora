@@ -1074,6 +1074,27 @@ describe('sending domains (slice 14)', () => {
     const theirs = (await other.api('GET', '/api/deliverability')).json<DeliverabilityOverview>();
     expect(theirs.totals.sent).toBe(0);
     expect(theirs.warnings.map((w) => w.code)).toContain('NO_VERIFIED_DOMAIN');
+    expect(theirs.warnings.find((w) => w.code === 'NO_VERIFIED_DOMAIN')).toMatchObject({
+      severity: 'error',
+      message: expect.stringContaining('can only be sent from a verified domain'),
+    });
+
+    // Under the development-only `warn` policy sending still works, so the
+    // warning must not claim otherwise.
+    const config = ctx.app.config as { SENDING_DOMAIN_POLICY: 'require' | 'warn' };
+    const before = config.SENDING_DOMAIN_POLICY;
+    config.SENDING_DOMAIN_POLICY = 'warn';
+    try {
+      const dev = (await other.api('GET', '/api/deliverability')).json<DeliverabilityOverview>();
+      const w = dev.warnings.find((x) => x.code === 'NO_VERIFIED_DOMAIN');
+      expect(w).toMatchObject({
+        severity: 'warning',
+        message: expect.stringContaining('unsigned'),
+      });
+      expect(w?.message).not.toContain('cannot be sent');
+    } finally {
+      config.SENDING_DOMAIN_POLICY = before;
+    }
   });
 
   it('warns about high bounce rates and automatic pauses', async () => {

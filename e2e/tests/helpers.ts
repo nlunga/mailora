@@ -67,3 +67,28 @@ export function linkPath(email: { text: string }, path: string): string {
   if (!match?.[1]) throw new Error(`No ${path} link in email`);
   return match[1];
 }
+
+/**
+ * A full page with the app's sticky sidebar intact: the window is made as
+ * tall as the page (Playwright's fullPage capture would cut the sidebar at
+ * the window's height), then put back.
+ */
+export async function capturePage(page: Page, file: string): Promise<void> {
+  const size = page.viewportSize()!;
+  const height = await page.evaluate<number>('document.documentElement.scrollHeight');
+  await page.setViewportSize({ width: size.width, height: Math.max(size.height, height) });
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: file });
+  await page.setViewportSize(size);
+}
+
+/** Sign up and confirm the address, so no reminder banner sits on the screens. */
+export async function signUp(page: Page, prefix: string, organisationName = 'Analytical Engines') {
+  const email = uniqueEmail(prefix);
+  await registerViaUi(page, { name: 'Ada Lovelace', email, organisationName });
+  await page.goto(linkPath(await waitForEmail(email, /Verify your email/), '/verify-email'));
+  await page.getByText('Your email address is verified.').waitFor();
+  await page.goto('/app');
+  await page.getByRole('heading', { name: 'Welcome, Ada' }).waitFor();
+  return email;
+}

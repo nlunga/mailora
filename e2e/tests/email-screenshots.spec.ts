@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fillMergeFields, type EmailPreview } from '@mailora/shared';
-import { registerViaUi, uniqueEmail } from './helpers';
+import { capturePage, signUp, uniqueEmail } from './helpers';
 
 /**
  * Renders a sample newsletter through the real preview API and captures it
@@ -284,12 +284,7 @@ async function serveImages(page: Page) {
 
 test('capture rendered email screenshots', async ({ page, browser }) => {
   test.setTimeout(90_000);
-  await registerViaUi(page, {
-    name: 'Ada Lovelace',
-    email: uniqueEmail('email-shots'),
-    organisationName: 'Analytical Engines',
-  });
-  await page.getByRole('heading', { name: 'Welcome, Ada' }).waitFor();
+  await signUp(page, 'email-shots');
   const res = await page.request.post('/api/email/preview', {
     data: { document: newsletter, subject: 'Spring at Analytical Engines' },
     headers: { origin: new URL(page.url()).origin },
@@ -335,12 +330,7 @@ test('capture email builder screenshots', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
   await serveImages(page);
-  await registerViaUi(page, {
-    name: 'Ada Lovelace',
-    email: uniqueEmail('builder-shots'),
-    organisationName: 'Analytical Engines',
-  });
-  await page.getByRole('heading', { name: 'Welcome, Ada' }).waitFor();
+  await signUp(page, 'builder-shots');
   const res = await page.request.post('/api/designs', {
     data: { name: 'Spring newsletter', document: newsletter },
     headers: { origin: new URL(page.url()).origin },
@@ -383,12 +373,7 @@ test('capture template, brand kit and history screenshots', async ({ browser }) 
   test.setTimeout(120_000);
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
-  await registerViaUi(page, {
-    name: 'Ada Lovelace',
-    email: uniqueEmail('template-shots'),
-    organisationName: 'Analytical Engines',
-  });
-  await page.getByRole('heading', { name: 'Welcome, Ada' }).waitFor();
+  await signUp(page, 'template-shots');
   const origin = new URL(page.url()).origin;
   const kit = await page.request.post('/api/brand-kits', {
     headers: { origin },
@@ -460,12 +445,7 @@ test('capture campaign screenshots', async ({ browser }) => {
   test.setTimeout(120_000);
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
-  await registerViaUi(page, {
-    name: 'Ada Lovelace',
-    email: uniqueEmail('campaign-shots'),
-    organisationName: 'Analytical Engines',
-  });
-  await page.getByRole('heading', { name: 'Welcome, Ada' }).waitFor();
+  await signUp(page, 'campaign-shots');
   const origin = new URL(page.url()).origin;
   const post = async (url: string, data: unknown) => {
     const res = await page.request.post(url, { data, headers: { origin } });
@@ -503,6 +483,6 @@ test('capture campaign screenshots', async ({ browser }) => {
   await page.goto(`/app/campaigns/${id}`);
   await page.getByText(/3\s+recipients/).waitFor();
   await page.waitForTimeout(500); // thumbnail
-  await page.screenshot({ path: `${CAMPAIGNS_OUT}/campaign-editor.png`, fullPage: true });
+  await capturePage(page, `${CAMPAIGNS_OUT}/campaign-editor.png`);
   await context.close();
 });

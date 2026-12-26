@@ -2,12 +2,12 @@
 
 _Last updated: 2026-12-26_
 
-|                               |                                                                                                                                                                                                            |
-| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                                                                                                                    |
-| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                                                                                                                    |
-| Branch / last verified commit | `main` / `e04ad8d` (slices 1–21a, pushed)                                                                                                                                                                  |
-| Current phase                 | Slices 1–21a delivered; slice 21b (load and resource tests) run on a workstation, four defects found and fixed (migrations 0028, 0029; PostgreSQL settings), independently reviewed and fixed; uncommitted |
+|                               |                                                                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                                                                                              |
+| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                                                                                              |
+| Branch / last verified commit | `main` / `bd38199` (slices 1–21b, pushed)                                                                                                                                            |
+| Current phase                 | Slices 1–21b delivered; slice 21c (documentation site, technical docs, user manual, campaign guide, screenshots and visual pass) done, independently reviewed and fixed; uncommitted |
 
 ## Implemented and verified
 
@@ -43,18 +43,19 @@ _Last updated: 2026-12-26_
 - Super-admin portal and resource monitoring (slice 20, ADR-0017; independent review: changes required, all fixed or accepted): administrators made only by `npm run admin` with owner credentials; `/admin` entered with a TOTP code checked inside the database (the app role can only submit a code) on top of the ordinary session (30 minutes without the person acting, tied to that session); suspension stops a live Paystack renewal and does not replay what fell due; every admin action through checked `SECURITY DEFINER` functions, audited with a reason; metadata-only organisation views (each audited); suspend and reactivate (sending, forms, keys, automations and webhooks stop, data kept), assign plans, release stale domains (AUD-173), lock users and end sessions, edit plans and limits, maintenance mode, announcement, sign-ups; the audit log across organisations; monitoring of memory, disk, load, database connections, queues, workers, sending health and server errors, with warnings emailed to administrators at most every 6 hours; `/api/health/worker` for uptime monitors; platform audit rows no longer forgeable (AUD-023).
 - Production packaging (slice 21a, ADR-0018; verified on a workstation, not yet on a VPS): one `Dockerfile` (app and web images), `deploy/compose.yaml` (PostgreSQL 18, one-shot migrations, API, worker, Nginx, certbot) with memory and CPU limits, read-only app containers without capabilities, least-privilege database passwords; Nginx with HTTPS (Let's Encrypt webroot), CSP and security headers, a request limit and streamed imports; `backup.sh`, `restore.sh` (worker held back until sending campaigns are checked), `update.sh`, `rollback.sh`; the admin and plan-sync CLIs compiled into the image (`dist/cli/`); guides in `docs/deployment/`; a CI job that lints the scripts and Dockerfile and builds the images.
 - Load and resource tests (slice 21b; workstation, not yet a VPS): `loadtest/` (a driver over the public HTTP API, a Compose override pinning the stack to two cores, a resource sampler). Measured a 100,000-contact import, queries over 120,000 contacts, a campaign to 120,000 through SMTP and up to 300 concurrent users ([results](performance/LOAD_TESTS.md)). Found and fixed: a trigger plan that made large first imports slow down (AUD-333, migration 0028), descending indexes no list could use (AUD-334, migration 0029, schema test), PostgreSQL's one-core cap (AUD-335) and parallel query filling `/dev/shm` (AUD-336). No container reached its memory limit.
+- Documentation (slice 21c): a VitePress site (`npm run docs:dev`, `docs:build`, built in CI) over the Markdown in `docs/`, with search, Mermaid diagrams (light and dark), version details and links into the repository; technical docs (21 pages, with a generated API reference checked for drift by a test), a user manual (18 pages) and a campaign setup guide (8 pages), checked against the code and by an independent review; real screenshots for every module, regenerated by `npm run e2e:screenshots`. The visual pass fixed AUD-350–361.
 - Tooling: npm workspaces, ESLint, Prettier, Vitest, Playwright (desktop + mobile), CI workflow.
 
 ## Partially implemented
 
-- Audit logging: written for auth and organisation events; no viewer UI.
+- Audit logging: written for auth, organisation and administrator events; platform administrators read it in the portal; no viewer inside an organisation.
 - CI: workflow written; **not yet executed on GitHub**.
 
 ## Outstanding (see roadmap)
 
 Slices still to build:
 
-- 21c: technical docs, user manual, campaign guide, VitePress site. 21d: security test pass, coverage report, release-readiness review. Load tests again on the first server (21b ran on a workstation).
+- 21d: security test pass, coverage report, release-readiness review. Load tests again on the first server (21b ran on a workstation).
 - 21 (also): hardening, load tests, documentation site, deployment guides and production verification; also automation history retention (AUD-202), a per-host webhook rate limit (AUD-203), custom tracking domains and a per-IP limit for invalid tracking tokens (AUD-193), data retention.
 - 11b: image uploads, image library and optimisation (AUD-120, AUD-126).
 
@@ -62,10 +63,12 @@ Brief features not yet assigned to a slice: MFA; platform email through provider
 
 ## Known defects / open findings
 
-Open: AUD-002, AUD-058, AUD-126, AUD-161, AUD-250, AUD-337, AUD-338 (P3); AUD-012, AUD-055, AUD-131, AUD-134, AUD-177, AUD-178, AUD-183, AUD-202, AUD-203, AUD-228, AUD-229, AUD-234, AUD-235, AUD-311, AUD-332, AUD-339 (P4). Partly fixed: AUD-272 (P2: the setup script's re-grants), AUD-037 (P4). Mitigated: AUD-010, AUD-032, AUD-166 (slice 13), AUD-193 (slice 15), AUD-303 (slice 20).
-Mitigated (slice 9): AUD-092, AUD-095. Mitigated (slice 10): AUD-120. Mitigated (slice 11): AUD-125. Accepted: AUD-001, AUD-004 (kept for now by the owner, 2026-12-25), AUD-251, AUD-267, AUD-269, AUD-270, AUD-277, AUD-278, AUD-279, AUD-301, AUD-302, AUD-024, AUD-039, AUD-040, AUD-054, AUD-067, AUD-068, AUD-070, AUD-072, AUD-076, AUD-091, AUD-104, AUD-107, AUD-114, AUD-118, AUD-119, AUD-129, AUD-132, AUD-135, AUD-180, AUD-227, AUD-236. No open P0–P1; one P2 partly fixed (AUD-272). Details: [`audits/CODEBASE_AUDIT.md`](audits/CODEBASE_AUDIT.md).
+Open: AUD-002, AUD-058, AUD-126, AUD-161, AUD-250, AUD-337, AUD-338, AUD-362 (P3); AUD-012, AUD-055, AUD-131, AUD-134, AUD-177, AUD-178, AUD-183, AUD-202, AUD-203, AUD-228, AUD-229, AUD-234, AUD-235, AUD-311, AUD-332, AUD-339 (P4). Partly fixed: AUD-272 (P2: the setup script's re-grants), AUD-037 (P4). Mitigated: AUD-010, AUD-032, AUD-166 (slice 13), AUD-193 (slice 15), AUD-303 (slice 20).
+Mitigated (slice 9): AUD-092, AUD-095. Mitigated (slice 10): AUD-120. Mitigated (slice 11): AUD-125. Accepted: AUD-349 (VitePress pre-release), AUD-001, AUD-004 (kept for now by the owner, 2026-12-25), AUD-251, AUD-267, AUD-269, AUD-270, AUD-277, AUD-278, AUD-279, AUD-301, AUD-302, AUD-024, AUD-039, AUD-040, AUD-054, AUD-067, AUD-068, AUD-070, AUD-072, AUD-076, AUD-091, AUD-104, AUD-107, AUD-114, AUD-118, AUD-119, AUD-129, AUD-132, AUD-135, AUD-180, AUD-227, AUD-236. No open P0–P1; one P2 partly fixed (AUD-272). Details: [`audits/CODEBASE_AUDIT.md`](audits/CODEBASE_AUDIT.md).
 
 ## Quality gates (last run 2026-12-26)
+
+Slice 21c (after the independent review): `npm run check` passed (1,025 tests, 2 opt-in skips); `npm run e2e` 47 passed, 5 skipped by design; `npm run e2e:screenshots` 11 passed; `npm run docs:build` passed with no dead links; all 32 diagrams render in a browser (checked before the review; the only later diagram change is `v-pre`, checked with a throwaway page).
 
 Slice 21b: `npm run check` passed (1,020 tests, 2 opt-in skips); `npm run e2e` 47 passed, 5 skipped by design (4.9 min). Mutation checks: the AUD-239 test fails with the new trigger's update disabled; the schema guard fails with a planted `DESC NULLS LAST` index.
 
@@ -132,6 +135,7 @@ isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time ·
 
 2026-12-26 slice 21a: self-review (AUD-304–315: nine fixed or mitigated, AUD-311 open, three accepted); stack, backup and restore, update and rollback verified on a workstation; ShellCheck and hadolint clean. Independent review: two P2s, six P3s and eight P4s (AUD-316–331), all fixed and verified on a workstation, not re-reviewed.
 2026-12-26 slice 21b: self-review of the load-test findings and fixes (AUD-333–336 fixed, AUD-337–339 open). Independent review: approve with follow-ups; six P3s and three P4s (AUD-340–348), all fixed and verified, not re-reviewed.
+2026-12-26 slice 21c: self-review (AUD-350–361 fixed, AUD-349 accepted, AUD-362 open). Independent review: approve with follow-ups; four P3s and four P4s (AUD-363–370), all fixed and verified by tests, not re-reviewed.
 
 ## Local environment notes
 
@@ -147,4 +151,4 @@ isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time ·
 3. Before real sending, also: set `DATA_ENCRYPTION_KEY` (backed up) and grant the worker's AWS identity the SES identity permissions; verify a real domain end to end (DNS, SES BYODKIM, a signed message checked by a receiver).
 4. Before launch, grant the first administrator with the CLI and point an uptime monitor at `/api/health/worker` (slice 20); fix AUD-272 (setup script re-grants). Before launch (slice 19), confirm Paystack's webhook signature and fields with test keys (AUD-250), run `billing:sync-plans`, and give any existing customer a `manual` subscription (AUD-251). Soft-bounce thresholds. Automation activity on the dashboard. Slice 11b: image uploads and library (AUD-120), saved sections listed without rows (AUD-126).
 5. Measure email rendering and the builder (production build) on the target VPS / modest hardware.
-6. Slice 21b: independently reviewed and fixed; commit with approval. Then 21c, 21d. Performance: AUD-337 (audience counts) and AUD-338 (contact search) before more hardware. AUD-332 (a slow E2E test). On the first VPS: follow `docs/deployment/single-vps.md`, verify Let's Encrypt issuance and renewal, pin image digests (AUD-311), restore a backup there, re-run the load tests on a copy with no customers.
+6. Slice 21c: independently reviewed and fixed; commit with approval. Then 21d. AUD-362 (organisation rename, profile and password change, two-factor sign-in) for the roadmap. Performance: AUD-337 (audience counts) and AUD-338 (contact search) before more hardware. AUD-332 (a slow E2E test). On the first VPS: follow `docs/deployment/single-vps.md`, verify Let's Encrypt issuance and renewal, pin image digests (AUD-311), restore a backup there, re-run the load tests on a copy with no customers.

@@ -80,7 +80,7 @@ export function AttributeInputs({
             maxLength={f.type === 'text' ? 500 : undefined}
             value={value}
             error={error}
-            hint={`{{${f.key}}}`}
+            hint={`{{contact.${f.key}}}`}
             onChange={(e) => set(e.target.value)}
           />
         );
