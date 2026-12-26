@@ -26,6 +26,11 @@ export default defineConfig({
       DATABASE_MIGRATION_URL: testMigrationDb,
       APP_ORIGIN: 'http://localhost:5173',
     },
-    coverage: { provider: 'v8', include: ['src/**'], reporter: ['text-summary', 'html'] },
+    coverage: {
+      provider: 'v8',
+      include: ['src/**'],
+      exclude: ['src/**/*.test.{ts,tsx}', 'src/test-setup.ts'],
+      reporter: ['text-summary', 'json-summary', 'html'],
+    },
   },
 });

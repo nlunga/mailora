@@ -156,6 +156,9 @@ function Editor({ automation }: { automation: AutomationDetail }) {
 
   const nameCheck = automationNameSchema.safeParse(current.name);
   const persist = (next: Edits, then?: () => void) => {
+    // One save at a time: a save stays pending until the refetch brings the new revision,
+    // and a second one sent meanwhile would carry the old one and be refused.
+    if (save.isPending) return;
     setError(null);
     save.mutate(
       {
@@ -291,7 +294,8 @@ function Editor({ automation }: { automation: AutomationDetail }) {
                   <Button
                     onClick={publish}
                     loading={action.isPending && action.variables === 'publish'}
-                    disabled={errors.length > 0 || !nameCheck.success}
+                    // Publishing waits for a save in progress (it would save again).
+                    disabled={errors.length > 0 || !nameCheck.success || save.isPending}
                     title={errors.length > 0 ? 'Fix the problems shown first' : undefined}
                   >
                     {automation.status === 'draft' ? 'Publish' : 'Publish changes'}

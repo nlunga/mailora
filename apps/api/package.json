@@ -9,6 +9,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
+    "coverage": "vitest run --coverage",
     "db:generate": "npm run build -w @mailora/shared && drizzle-kit generate",
     "db:migrate": "tsx --conditions=source --env-file-if-exists=../../.env src/db/migrate.ts",
     "dev:worker": "tsx watch --conditions=source --env-file-if-exists=../../.env src/worker.ts",

@@ -116,6 +116,64 @@ describe('AutomationPage', () => {
     await waitFor(() => expect(actions).toEqual(['publish']));
   });
 
+  it('waits for a save in progress before publishing, so it never saves twice', async () => {
+    let current = detail();
+    const saves: number[] = [];
+    const actions: string[] = [];
+    const answer = routeFetch({
+      'GET /api/audiences': () => ({ status: 200, body: audiencesBody }),
+      'GET /api/tags': () => ({ status: 200, body: tagsBody }),
+      'GET /api/custom-fields': () => ({ status: 200, body: { fields: [] } }),
+      'GET /api/campaigns?archived=false': () => ({ status: 200, body: { campaigns: [] } }),
+      [`GET /api/automations/${AUTOMATION_ID}`]: () => ({ status: 200, body: current }),
+      [`PATCH /api/automations/${AUTOMATION_ID}`]: (body) => {
+        const sent = body as { revision: number; graph: AutomationGraph };
+        saves.push(sent.revision);
+        if (sent.revision !== current.revision)
+          return { status: 409, body: { error: { code: 'CONFLICT' } } };
+        current = { ...current, graph: sent.graph, revision: current.revision + 1 };
+        return { status: 200, body: { revision: current.revision } };
+      },
+      [`POST /api/automations/${AUTOMATION_ID}/publish`]: () => {
+        actions.push('publish');
+        current = { ...current, status: 'active' };
+        return { status: 200, body: current };
+      },
+    });
+    // The refetch after the save is held until released: the save is still in progress.
+    let release: (() => void) | undefined;
+    let loaded = false;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const detailGet =
+        String(input) === `/api/automations/${AUTOMATION_ID}` && (init?.method ?? 'GET') === 'GET';
+      if (detailGet && loaded && !release)
+        return new Promise<Response>((resolve) => {
+          release = () => resolve(answer(input, init));
+        });
+      if (detailGet) loaded = true;
+      return answer(input, init);
+    });
+    renderRoutes(
+      [{ path: '/app/automations/:id', element: <AutomationPage /> }],
+      `/app/automations/${AUTOMATION_ID}`,
+      (c) => c.setQueryData(['me'], meAs('owner')),
+    );
+    await screen.findByText('Wait 2 days');
+    fireEvent.click(screen.getByRole('button', { name: 'Add a step at the start' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Wait' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(release).toBeDefined());
+    // Saved, the new revision not yet here: Publish waits rather than saving again.
+    expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+    release!();
+    await waitFor(() => expect(screen.queryByText('Not saved')).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Publish' }));
+    await waitFor(() => expect(actions).toEqual(['publish']));
+    expect(saves).toEqual([3]);
+  });
+
   it('creates the email first when adding a “Send email” step, and saves straight away', async () => {
     const { saves } = open('owner');
     await screen.findByText('Wait 2 days');

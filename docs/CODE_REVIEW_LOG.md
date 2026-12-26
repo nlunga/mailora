@@ -966,3 +966,78 @@ After the fixes: `npm run check` passed (1,025 tests, 2 opt-in skips); `npm run 
 skipped by design; `npm run e2e:screenshots` 11 passed (a first run found two organisations
 verifying the same domain, which Mailora refuses; the automation test now has its own domain);
 `npm run docs:build` passed. Fixes verified by tests, not re-reviewed.
+
+## 2026-12-26: Slice 21d: security test pass, coverage report and release-readiness review
+
+- **Scope:**
+  - `apps/api/test/security-matrix.test.ts` (new): every registered route (218) checked for
+    authentication (also with an empty body), CSRF, the super-admin portal, read-only permissions
+    (valid bodies per route), cross-tenant access by path and by body (compared with ids that exist
+    nowhere, victim's reads identical before and after) and hostile input. `memberWithRole` now
+    returns the member's cookie.
+  - `apps/api/src/modules/webhooks/routes.ts`: endpoint bodies validated after the permission check
+    (AUD-371).
+  - `scripts/setup-local-db.sh`: no blanket re-grant (AUD-272); `tenancy.test.ts` pins the app
+    role's privileges; CI re-runs the script after the suite and checks again.
+  - E2E: suppression (a suppressed contact is left out of a campaign and receives nothing); the
+    campaign test's timeout raised to 90 s (AUD-332).
+  - Coverage: the same V8 settings in every workspace, `npm run coverage`.
+  - Reports: `docs/quality/SECURITY_TESTS.md`, `COVERAGE.md`, `RELEASE_READINESS.md`, in the docs
+    site; testing and security strategies, README and roadmap updated.
+- **Intended behaviour:** brief §21 (security testing: tenant isolation, unauthorised access,
+  privilege escalation, input validation, authentication, uploads, webhooks; a coverage report that
+  is diagnostic, not gamed) and §26 (production readiness judged on evidence).
+- **Reviewer type:** (1) author self-review with mutation checks for every new check; (2)
+  independent review (separate agent, 2026-12-26): **approve with follow-ups**, all fixed before
+  commit (below).
+
+### Checks executed
+
+| Check                | Result                                                                                                                                                                                                                                                                                     |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `npm run check`      | After the review fixes: pass (email 33, shared 121, api 665 + 2 opt-in skipped, web 216); build ok                                                                                                                                                                                         |
+| `npm run e2e`        | 49 passed, 5 skipped by design. A first run failed the desktop campaign test at 29 s of 30 (AUD-332); fixed and re-run. After the review fixes a run failed the automation test (AUD-384, AUD-385): fixed, 12 of 12 repeats, then the full suite passed                                    |
+| Mutation checks      | Caught: webhook validation before the session (401 check), audience deletion needing only `contacts:read` (read-only check), the old setup script's grants (privilege test, on a scratch database)                                                                                         |
+| Privilege snapshots  | Scratch database: old script's re-run added write access on six tables and the invoice-number sequence (`plans`, `billing_invoices`, `billing_events`, `form_confirmation_limits`, two counters); new script's re-run changes nothing; local dev, test and E2E databases match a clean one |
+| `npm run coverage`   | Lines: shared 92.1%, email 96.6%, api 89.8%, web 62.7% (gaps explained in the report)                                                                                                                                                                                                      |
+| `npm audit`          | No high or critical; 31 moderate in production dependencies, all through MJML (AUD-091)                                                                                                                                                                                                    |
+| Secrets scan         | Tracked files and full history: test fixtures only                                                                                                                                                                                                                                         |
+| `npm run docs:build` | Pass                                                                                                                                                                                                                                                                                       |
+
+### Findings
+
+- P2, fixed: AUD-272 (the setup script widened the app role on re-run).
+- P4, fixed: AUD-371 (webhook bodies validated before the session), AUD-332 (slow E2E test).
+- P4, accepted: AUD-372 (many write routes validate before the role check; nothing is written).
+- P4, open: AUD-373 (no web test for the admin Users page).
+- Closed as stale: AUD-012 (done in slice 21a); AUD-058 superseded by AUD-338.
+- No route let one organisation read or change another's data, or a member act beyond their role.
+
+### Independent review
+
+Verdict: approve with follow-ups. It confirmed the isolation and permission results, and found the
+matrix weaker than reported in places:
+
+- P3: the cross-tenant check passed two routes without testing them, and accepted any two equal
+  answers (AUD-374); victim ids in bodies were tried only on routes without a path id (AUD-375); the
+  read-only check left out the exports (AUD-376); the CSRF and read-only checks accepted any 403
+  (AUD-377); the CI step filtered by test name (AUD-378); hostile bodies mostly stopped at a 404 and
+  the docs said "every route" (AUD-380).
+- P4: the webhook deliveries list answered an empty page for another organisation's endpoint
+  (AUD-379); stale or wrong figures in the reports and status (AUD-381); the invoice-number sequence
+  not pinned (AUD-382); the E2E suppression test's loose fixtures (AUD-383).
+
+All fixed. The cross-tenant check now requires 404 (94 of 95 path routes; checkout completion's
+`unknown` answer by design) and tries the victim's ids in 13 routes' bodies, which the test lists so
+the check cannot shrink. The CSRF and read-only checks require `ORIGIN_REJECTED` and `FORBIDDEN`.
+Hostile bodies use real ids and an API key, and the report states what they reach: 62 of 121 write
+routes answer validation errors. Re-running E2E for the fixes exposed an intermittent automation
+failure with two real causes, both fixed with component tests that fail without the fix: publishing
+during a save sent a second save that was refused (AUD-384), and the new-automation dialog missed an
+audience list that arrived late (AUD-385).
+
+### Release readiness
+
+Not ready for production yet; ready for a staging deployment. Not met: real-provider sending.
+Partly met: backups, monitoring and deployment verified on a workstation only. The owner has to
+accept or schedule the residual risks (`docs/quality/RELEASE_READINESS.md`).

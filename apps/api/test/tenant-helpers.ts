@@ -39,5 +39,6 @@ export async function memberWithRole(ctx: TestContext, role: OrganisationRole) {
     payload: { token: mailer.token(email, '/invite'), name: 'Member', password: STRONG_PASSWORD },
   });
   expect(res.statusCode, res.body).toBe(201);
-  return { owner, api: as(ctx.app, sessionCookie(res)) };
+  const cookie = sessionCookie(res);
+  return { owner, cookie, api: as(ctx.app, cookie) };
 }

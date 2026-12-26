@@ -142,7 +142,10 @@ export default function AutomationsPage() {
 
 function NewAutomationDialog({ lookups, onClose }: { lookups: Lookups; onClose: () => void }) {
   const [name, setName] = useState('');
-  const [audienceId, setAudienceId] = useState(lookups.audiences[0]?.id ?? '');
+  // The first audience until one is chosen, also when the list arrives after the
+  // dialog opened (a cached list may refresh with an audience made meanwhile).
+  const [chosenAudience, setAudienceId] = useState('');
+  const audienceId = chosenAudience || lookups.audiences[0]?.id || '';
   const [trigger, setTrigger] = useState<AutomationTrigger>({
     type: 'subscribed',
     includeImports: false,

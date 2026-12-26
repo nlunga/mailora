@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OrganisationRole } from '@mailora/shared';
@@ -71,6 +72,33 @@ describe('AutomationsPage', () => {
         trigger: { type: 'tag_added', tagId: tagsBody.tags[0]!.id },
       },
     ]);
+  });
+
+  it('chooses the first audience even when the list arrives after the dialog opened', async () => {
+    let calls = 0;
+    routeFetch({
+      ...lookups,
+      // Empty at first (a list cached before the audience was made), then refreshed.
+      'GET /api/audiences': () => {
+        calls += 1;
+        return { status: 200, body: calls === 1 ? { audiences: [] } : audiencesBody };
+      },
+      'GET /api/automations': () => ({ status: 200, body: [] }),
+    });
+    let client: QueryClient | undefined;
+    renderRoutes(
+      [{ path: '/app/automations', element: <AutomationsPage /> }],
+      '/app/automations',
+      (c) => {
+        client = c;
+        c.setQueryData(['me'], meAs('owner'));
+      },
+    );
+    expect(await screen.findByText('No automations yet')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'New automation' }));
+    expect(await screen.findByText('Create an audience under Contacts first.')).toBeInTheDocument();
+    await client!.invalidateQueries();
+    await waitFor(() => expect(screen.getByLabelText('Audience')).toHaveValue(AUDIENCE_ID));
   });
 
   it('hides creation from roles that cannot edit automations', async () => {

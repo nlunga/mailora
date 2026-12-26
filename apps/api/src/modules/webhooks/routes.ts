@@ -179,9 +179,10 @@ export async function webhookEndpointRoutes(app: FastifyInstance): Promise<void>
     '/api/integrations/webhooks',
     { config: { rateLimit: writeLimit } },
     async (request, reply): Promise<WebhookEndpointSecret> => {
-      const input = parseInput(webhookEndpointInputSchema, request.body);
-      checkUrl(input.url);
+      // The body is checked after the session and role (AUD-371).
       const result = await manage(request, async (s) => {
+        const input = parseInput(webhookEndpointInputSchema, request.body);
+        checkUrl(input.url);
         const { tx, organisationId } = s;
         await lockForLimit(tx, organisationId, 'webhook_endpoints');
         const [{ n } = { n: 0 }] = (
@@ -221,9 +222,9 @@ export async function webhookEndpointRoutes(app: FastifyInstance): Promise<void>
     { config: { rateLimit: writeLimit } },
     async (request): Promise<WebhookEndpointSummary> => {
       const { id } = parseInput(idParams, request.params);
-      const input = parseInput(webhookEndpointInputSchema, request.body);
-      checkUrl(input.url);
       return manage(request, async (s) => {
+        const input = parseInput(webhookEndpointInputSchema, request.body);
+        checkUrl(input.url);
         const updated = await s.tx.execute(sql`
           update webhook_endpoints
           set url = ${input.url}, description = ${input.description},
@@ -343,6 +344,9 @@ export async function webhookEndpointRoutes(app: FastifyInstance): Promise<void>
         auth,
         'integrations:read',
         async ({ tx, organisationId }) => {
+          // Not found, like every other route, for another organisation's endpoint.
+          const [endpoint] = await loadEndpoints(tx, organisationId, id);
+          if (!endpoint) throw notFound('Webhook endpoint not found.');
           const after = q.cursor ? decodeIdCursor(q.cursor) : null;
           const rows = (
             await tx.execute<DeliveryRow>(sql`

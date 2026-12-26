@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Creates the local development and test databases and their roles.
-# Idempotent: safe to re-run. Never drops anything.
+# Idempotent: safe to re-run, before or after migrations; it never widens
+# the application role's privileges on existing tables. Never drops anything.
 #
 # Roles (ADR-0003):
 #   mailora_owner - owns the schema; runs migrations, backups and maintenance.
@@ -44,33 +45,10 @@ ALTER DEFAULT PRIVILEGES FOR ROLE mailora_owner IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO mailora_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE mailora_owner IN SCHEMA public
   GRANT EXECUTE ON FUNCTIONS TO mailora_app;
--- Cover objects created before default privileges were set (re-runs).
-GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO mailora_app;
-GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO mailora_app;
--- AUD-022: the blanket grant above includes users.password_hash; take it back.
--- Hashes are read only through app_credentials_for_email() (migration 0005).
--- Keep this column list in step with the users table (docs/DATABASE_DESIGN.md).
-DO $$
-BEGIN
-  IF to_regclass('public.users') IS NOT NULL THEN
-    REVOKE SELECT ON users FROM mailora_app;
-    GRANT SELECT (id, email, name, email_verified_at, created_at, updated_at) ON users TO mailora_app;
-  END IF;
-  -- Migration 0027 (ADR-0017): take back what the blanket grant gave again.
-  -- Admin tables are reached only through functions; the app may read
-  -- users.locked_at but never set it; platform_errors is write-only.
-  IF to_regclass('public.platform_admins') IS NOT NULL THEN
-    REVOKE ALL ON platform_admins, admin_sessions FROM mailora_app;
-    REVOKE INSERT, UPDATE, DELETE ON platform_settings FROM mailora_app;
-    REVOKE SELECT, UPDATE, DELETE ON platform_errors FROM mailora_app;
-    GRANT SELECT (locked_at) ON users TO mailora_app;
-    REVOKE UPDATE ON users FROM mailora_app;
-    GRANT UPDATE (email, name, password_hash, email_verified_at, updated_at) ON users TO mailora_app;
-    REVOKE UPDATE ON organisations FROM mailora_app;
-    GRANT UPDATE (name, slug, updated_at) ON organisations TO mailora_app;
-  END IF;
-END
-$$;
+-- No blanket GRANT ON ALL TABLES (AUD-272): migrations run as mailora_owner,
+-- so the default privileges above cover every table they create, and the
+-- migrations then narrow those grants (read-only, append-only, column lists,
+-- function-only tables). Re-granting here undid that on every re-run.
 SQL
   echo "Configured database $db"
 done

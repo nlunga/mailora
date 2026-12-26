@@ -41,7 +41,10 @@ const BROWSER =
 
 test('compose, check, test, schedule, send a campaign, and unsubscribe from it', async ({
   page,
-}) => {
+}, testInfo) => {
+  // Sending, then waiting for the report to refresh (up to 40 s below), takes
+  // about 30 s alone: more than Playwright's default limit (AUD-332).
+  testInfo.setTimeout(90_000);
   const email = uniqueEmail('campaigns');
   await registerViaUi(page, { name: 'Casey Campaigner', email, organisationName: 'Acme Ltd' });
   await page.getByRole('heading', { name: 'Welcome, Casey' }).waitFor();
@@ -152,4 +155,70 @@ test('compose, check, test, schedule, send a campaign, and unsubscribe from it',
   await page.getByRole('link', { name: 'March news' }).click();
   await expect(page.getByText(/Sent to 1 of 1 recipients/)).toBeVisible();
   await expect(page.getByText('Unsubscribed from this email')).toBeVisible();
+});
+
+test('a suppressed contact is left out of a campaign and receives nothing', async ({ page }) => {
+  test.setTimeout(60_000);
+  const email = uniqueEmail('suppress');
+  await registerViaUi(page, { name: 'Sam Sender', email, organisationName: 'Acme Ltd' });
+  await page.getByRole('heading', { name: 'Welcome, Sam' }).waitFor();
+  const reader = await seed(page);
+
+  // A second subscriber, then suppressed from their contact page.
+  const origin = new URL(page.url()).origin;
+  const { audiences } = (await (await page.request.get('/api/audiences')).json()) as {
+    audiences: { id: string; name: string }[];
+  };
+  const newsletter = audiences.find((a) => a.name === 'Newsletter')!.id;
+  const blocked = uniqueEmail('blocked');
+  const created = await page.request.post('/api/contacts', {
+    data: {
+      email: blocked,
+      firstName: 'Blair',
+      subscriptions: [{ audienceId: newsletter, status: 'subscribed' }],
+      consentAttested: true,
+    },
+    headers: { origin },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const contactId = ((await created.json()) as { id: string }).id;
+  await page.goto(`/app/contacts/${contactId}`);
+  await page.getByRole('button', { name: 'Suppress address' }).click();
+  await page.getByRole('button', { name: 'Confirm suppress' }).click();
+  await expect(page.getByText('No email is sent to this address from any audience.')).toBeVisible();
+
+  // The campaign counts one recipient and says one was left out.
+  const { designs } = (await (await page.request.get('/api/designs')).json()) as {
+    designs: { id: string; name: string }[];
+  };
+  const campaign = await page.request.post('/api/campaigns', {
+    data: {
+      name: 'April news',
+      source: { type: 'design', id: designs.find((d) => d.name === 'Ready email')!.id },
+    },
+    headers: { origin },
+  });
+  expect(campaign.status(), await campaign.text()).toBe(201);
+  const campaignId = ((await campaign.json()) as { id: string }).id;
+  const patched = await page.request.patch(`/api/campaigns/${campaignId}`, {
+    data: {
+      fromName: 'Acme',
+      fromEmail: 'news@acme.example',
+      subject: 'April news',
+      audienceId: newsletter,
+    },
+    headers: { origin },
+  });
+  expect(patched.status(), await patched.text()).toBeLessThan(300);
+  await page.goto(`/app/campaigns/${campaignId}`);
+  await expect(page.getByText(/^1\s+recipient\s+\(1 left out\)/)).toBeVisible();
+
+  // Sent: the subscriber gets it, the suppressed address does not.
+  await page.getByRole('button', { name: 'Send campaign…' }).click();
+  const sendNow = page.getByRole('dialog', { name: 'Send this campaign?' });
+  await sendNow.getByRole('checkbox', { name: 'Yes, send to 1 person' }).check();
+  await sendNow.getByRole('button', { name: 'Send now' }).click();
+  await expect(page.getByText(/Sent to 1 of 1 recipients/)).toBeVisible({ timeout: 30_000 });
+  await waitForEmail(reader, /^April news$/);
+  await expect(waitForEmail(blocked, /^April news$/, 3_000)).rejects.toThrow(/No email/);
 });

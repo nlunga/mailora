@@ -41,7 +41,10 @@ set `MAIL_TRANSPORT=log` in `.env` and the worker prints each message instead.
 npm run check          # format, lint, typecheck, unit + integration + component tests, build
 npm run e2e            # Playwright, desktop + mobile (first run: npx playwright install chromium)
 npm run e2e:screenshots
+npm run coverage       # V8 coverage per workspace (diagnostic only)
 ```
+
+Security tests, coverage and the release-readiness review are in [`docs/quality/`](docs/quality/RELEASE_READINESS.md).
 
 ## Documentation
 

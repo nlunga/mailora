@@ -238,6 +238,9 @@ export default defineConfig({
       '/campaign-guide/': [section('campaign-guide', 'Campaign setup guide', campaignGuideOrder)],
       '/deployment/': [section('deployment', 'Deployment', deploymentOrder)],
       '/performance/': [section('performance', 'Performance')],
+      '/quality/': [
+        section('quality', 'Quality', ['RELEASE_READINESS', 'SECURITY_TESTS', 'COVERAGE']),
+      ],
       '/technical/': [
         section('technical', 'Technical', technicalOrder),
         section('adr', 'Architecture decisions', [], { collapsed: true }),
@@ -263,8 +266,11 @@ export default defineConfig({
           'CODE_REVIEW_STANDARDS',
         ]),
         pages('Quality records', [
+          'quality/RELEASE_READINESS',
           'audits/CODEBASE_AUDIT',
           'CODE_REVIEW_LOG',
+          'quality/SECURITY_TESTS',
+          'quality/COVERAGE',
           'performance/LOAD_TESTS',
         ]),
       ],

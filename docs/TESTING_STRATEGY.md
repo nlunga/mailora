@@ -30,8 +30,9 @@ npm run check            # format, lint, typecheck, tests, build
 
 ## Coverage
 
-`npx vitest run --coverage` in a workspace produces a v8 report. Coverage is diagnostic only; no
-percentage gate is enforced, to avoid assertion-free tests.
+`npm run coverage` runs every workspace with V8 coverage (HTML in each workspace's `coverage/`).
+Coverage is diagnostic only; no percentage gate is enforced, to avoid assertion-free tests. The
+latest figures and what the gaps mean: [coverage report](quality/COVERAGE.md).
 
 ## Planned
 
@@ -318,6 +319,20 @@ Visual regression baselines once the design stabilises; load tests for imports a
 - Web `AdminLayout.test.tsx` (7): non-admins see "Page not found", code entry and a wrong code, a lapsed admin session asks again, saving a plan and a setting (each needs a reason), the suspend answer's billing message. `AppShell.test.tsx`: the banner and the admin link.
 - E2E `admin.spec.ts` (desktop and mobile): an administrator granted as the CLI does enters a computed code, opens monitoring, suspends an organisation (its member sees the notice), finds it in the audit log, reactivates and leaves; customers find no portal. `admin-screenshots.spec.ts` writes `docs/screenshots/admin/`.
 - Mutation checks (14): session tie, replay step, AUD-023 policy, delivery, form and both tick filters, maintenance gate and exemption, alert repeat window, the lock filter; all caught (AUD-274).
+
+## Security test pass (slice 21d)
+
+`apps/api/test/security-matrix.test.ts` checks every registered route (218): 401 without
+credentials (also with an empty body, so the session comes before the input), 403 without an Origin
+on browser writes (`ORIGIN_REJECTED`), the super-admin portal closed to organisation owners, the
+permission check's 403 for a read-only member on every write (valid bodies) and on exports,
+billing, audit and integrations, on the signed-in routes another organisation's ids in paths
+answered 404 and in the bodies of the attacker's own resources refused exactly as ids that do not
+exist, with the victim's data unchanged, and no server error or prototype pollution from hostile
+input sent with real ids. A new public route must be named in the test with
+its reason. `tenancy.test.ts` pins the application role's database privileges, and CI re-runs the
+setup script before running that file again (AUD-272). E2E adds suppression: a suppressed contact is
+left out of a campaign and receives nothing. Results: [security tests](quality/SECURITY_TESTS.md).
 
 ## Production packaging (slice 21a)
 

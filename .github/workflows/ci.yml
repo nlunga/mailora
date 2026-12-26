@@ -46,6 +46,13 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # AUD-272: re-running the setup script on a migrated database must not
+      # widen the application role's privileges (the whole file, so a renamed
+      # test cannot pass by matching nothing).
+      - name: Re-run the database setup after migrations
+        run: |
+          scripts/setup-local-db.sh mailora_test
+          cd apps/api && npx vitest run test/tenancy.test.ts
       - run: npm run build
       - name: Build the documentation site
         run: npm run docs:build

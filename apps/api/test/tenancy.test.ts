@@ -210,4 +210,54 @@ describe('schema guards', () => {
     );
     expect(result.rows.map((r) => r.indexname)).toEqual([]);
   });
+
+  // What the migrations narrowed for the application role. CI re-runs
+  // scripts/setup-local-db.sh after the suite and runs this again, so a setup
+  // script that widens them (AUD-272) fails the build.
+  it('keeps the application role to the privileges the migrations grant', async () => {
+    const expected: Record<string, string[]> = {
+      admin_sessions: [],
+      platform_admins: [],
+      billing_events: [],
+      form_confirmation_limits: [],
+      automation_node_counts: ['SELECT'],
+      automation_run_counts: ['SELECT'],
+      plans: ['SELECT'],
+      platform_settings: ['SELECT'],
+      platform_errors: ['INSERT'],
+      billing_invoices: ['INSERT', 'SELECT'],
+      organisations: ['DELETE', 'INSERT', 'SELECT'],
+      users: ['DELETE', 'INSERT'],
+    };
+    const privileges = ['SELECT', 'INSERT', 'UPDATE', 'DELETE'];
+    const actual: Record<string, string[]> = {};
+    for (const table of Object.keys(expected)) {
+      const res = await ctx.owner.query<{ p: string }>(
+        `select p from unnest($2::text[]) p where has_table_privilege('mailora_app', $1, p)`,
+        [`public.${table}`, privileges],
+      );
+      actual[table] = res.rows.map((r) => r.p).sort();
+    }
+    expect(actual).toEqual(expected);
+    // Column grants: hashes are read only through a function, and only the
+    // super-admin functions lock users or change an organisation's status.
+    const column = async (table: string, col: string, p: string) =>
+      (
+        await ctx.owner.query<{ ok: boolean }>(
+          `select has_column_privilege('mailora_app', $1, $2, $3) as ok`,
+          [`public.${table}`, col, p],
+        )
+      ).rows[0]!.ok;
+    expect(await column('users', 'password_hash', 'SELECT')).toBe(false);
+    expect(await column('users', 'locked_at', 'SELECT')).toBe(true);
+    expect(await column('users', 'locked_at', 'UPDATE')).toBe(false);
+    expect(await column('users', 'email', 'UPDATE')).toBe(true);
+    expect(await column('organisations', 'name', 'UPDATE')).toBe(true);
+    expect(await column('organisations', 'id', 'UPDATE')).toBe(false);
+    // Invoice numbers come only from the issuing function (migration 0026).
+    const seq = await ctx.owner.query<{ ok: boolean }>(
+      `select has_sequence_privilege('mailora_app', 'public.billing_invoice_number_seq', 'USAGE') as ok`,
+    );
+    expect(seq.rows[0]!.ok).toBe(false);
+  });
 });
