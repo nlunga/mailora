@@ -160,3 +160,48 @@ export function formConfirmationTemplate(input: {
     }),
   };
 }
+
+/** Billing (ADR-0016): a payment was received. Amounts are already formatted. */
+export function billingReceiptTemplate(input: {
+  organisationName: string;
+  planName: string;
+  invoiceNumber: string;
+  total: string;
+  url: string;
+}): RenderedEmail {
+  const subject = `Payment received: ${input.invoiceNumber}`;
+  return {
+    subject,
+    text: `Thank you. We received ${input.total} for the ${input.planName} plan for ${input.organisationName}.\n\nInvoice ${input.invoiceNumber}:\n\n${input.url}\n`,
+    html: layout({
+      preheader: `${input.total} for the ${input.planName} plan.`,
+      heading: 'Payment received',
+      paragraphs: [
+        `Thank you. We received <strong>${escapeHtml(input.total)}</strong> for the ${escapeHtml(input.planName)} plan for ${escapeHtml(input.organisationName)}.`,
+      ],
+      action: { label: `View invoice ${input.invoiceNumber}`, url: input.url },
+      footnote: 'You get this email because you manage billing for this organisation in Mailora.',
+    }),
+  };
+}
+
+/** Billing (ADR-0016): something about the plan changed, or a limit is near. */
+export function billingNoticeTemplate(input: {
+  organisationName: string;
+  heading: string;
+  body: string;
+  url: string;
+  action: string;
+}): RenderedEmail {
+  return {
+    subject: `${input.heading} · ${input.organisationName}`,
+    text: `${input.body}\n\n${input.action}:\n\n${input.url}\n`,
+    html: layout({
+      preheader: input.body.slice(0, 120),
+      heading: input.heading,
+      paragraphs: [escapeHtml(input.body)],
+      action: { label: input.action, url: input.url },
+      footnote: 'You get this email because you manage billing for this organisation in Mailora.',
+    }),
+  };
+}

@@ -88,6 +88,61 @@ export const spfIncludeSchema = z.preprocess(
     .optional(),
 );
 
+const optionalText = (max: number) =>
+  z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().max(max).optional());
+
+/** Billing (ADR-0016); the API and the worker read the same variables. */
+export const billingEnvShape = {
+  /** `paystack` charges cards; `fake` approves on a page in the app (refused in production). */
+  BILLING_PROVIDER: z.enum(['paystack', 'fake']).default('fake'),
+  /** Paystack secret key (sk_live_… or sk_test_…); also verifies webhook signatures. */
+  PAYSTACK_SECRET_KEY: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .string()
+      .regex(
+        /^sk_(live|test)_[A-Za-z0-9]{16,}$/,
+        'Use a Paystack secret key (sk_live_… or sk_test_…)',
+      )
+      .optional(),
+  ),
+  /**
+   * Allow an sk_test_ key in production, for a staging deployment that runs
+   * with NODE_ENV=production. Never on the live site: test cards would buy plans.
+   */
+  PAYSTACK_ALLOW_TEST_KEY: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  /** VAT included in prices, e.g. 0.15; 0 when the seller is not VAT registered. */
+  BILLING_VAT_RATE: z.coerce.number().min(0).max(0.5).default(0),
+  /** Who issues invoices: shown on every invoice. */
+  BILLING_SELLER_NAME: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().trim().min(1).max(200).default('Mailora'),
+  ),
+  BILLING_SELLER_ADDRESS: optionalText(500),
+  BILLING_SELLER_VAT_NUMBER: optionalText(40),
+  BILLING_SELLER_EMAIL: optionalText(254),
+};
+
+/** Billing settings refused in production. */
+export function billingProblems(config: {
+  BILLING_PROVIDER: 'paystack' | 'fake';
+  PAYSTACK_SECRET_KEY?: string | undefined;
+  PAYSTACK_ALLOW_TEST_KEY?: boolean;
+}): string[] {
+  const problems: string[] = [];
+  if (config.BILLING_PROVIDER !== 'paystack') problems.push('BILLING_PROVIDER must be paystack');
+  if (!config.PAYSTACK_SECRET_KEY) problems.push('PAYSTACK_SECRET_KEY must be set');
+  else if (config.PAYSTACK_SECRET_KEY.startsWith('sk_test_') && !config.PAYSTACK_ALLOW_TEST_KEY) {
+    problems.push(
+      'PAYSTACK_SECRET_KEY must be a live key (sk_live_…), or set PAYSTACK_ALLOW_TEST_KEY=true for staging',
+    );
+  }
+  return problems;
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().default('127.0.0.1'),
@@ -141,6 +196,7 @@ const envSchema = z.object({
   DELIVERY_RATE_PER_SECOND: z.coerce.number().min(0.1).max(500).default(10),
   /** Read by reports: only SES reports deliveries (ADR-0012). */
   DELIVERY_PROVIDER: z.enum(['smtp', 'ses']).default('smtp'),
+  ...billingEnvShape,
 });
 
 export type AppConfig = z.infer<typeof envSchema> & { appOrigin: string };
@@ -158,7 +214,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     );
   }
   if (parsed.data.NODE_ENV === 'production') {
-    const problems = productionSecretProblems(parsed.data);
+    const problems = [...productionSecretProblems(parsed.data), ...billingProblems(parsed.data)];
     if (problems.length > 0) {
       throw new Error(`Invalid environment configuration:\n  ${problems.join('\n  ')}`);
     }

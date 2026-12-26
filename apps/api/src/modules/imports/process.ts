@@ -1,4 +1,5 @@
 import { and, asc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { reserveContacts } from '../billing/entitlements.js';
 import {
   IMPORT_LIMITS,
   hasPermission,
@@ -387,7 +388,17 @@ async function upsertContacts(
   const existing = new Map<string, ExistingContact>(
     (await lockExisting(valid.map((v) => v.row.email))).map((c) => [c.email, c]),
   );
-  const fresh = valid.filter((v) => !existing.has(v.row.email));
+  const unseen = valid.filter((v) => !existing.has(v.row.email));
+  // The plan's contact limit (ADR-0016): create what fits, refuse the rest.
+  const room = await reserveContacts(tx, orgId, unseen.length);
+  const fresh = unseen.slice(0, room.allowed);
+  const overLimit = new Set(unseen.slice(room.allowed).map((v) => v.rowNumber));
+  for (const rowNumber of overLimit) {
+    results.set(rowNumber, {
+      outcome: 'failed',
+      error: `Over the ${room.plan.name} plan's limit of ${(room.limit ?? 0).toLocaleString('en-ZA')} contacts`,
+    });
+  }
   const events: EventInput[] = [];
 
   if (fresh.length > 0) {
@@ -448,7 +459,7 @@ async function upsertContacts(
   }
 
   for (const { rowNumber, row } of valid) {
-    if (contactIdByRow.has(rowNumber)) continue;
+    if (contactIdByRow.has(rowNumber) || overLimit.has(rowNumber)) continue;
     const current = existing.get(row.email);
     if (!current) {
       // Deleted between the insert and the re-read: report rather than guess.

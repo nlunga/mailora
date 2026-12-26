@@ -19,6 +19,7 @@ import {
   type EmailDocument,
 } from '@mailora/shared';
 import { readyDomainForSender } from '../domains/service.js';
+import { countUsage, entitlements } from '../billing/entitlements.js';
 import type { Transaction } from '../../db/client.js';
 import { customFields, organisations } from '../../db/schema/index.js';
 import { segmentTimeoutError, setSegmentTimeout } from '../segments/service.js';
@@ -201,6 +202,8 @@ export async function checkCampaign(
     }
   }
 
+  issues.push(...(await planIssues(tx, organisationId, recipients)));
+
   issues.sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
   return {
     ready: !issues.some((i) => i.severity === 'error'),
@@ -208,4 +211,42 @@ export async function checkCampaign(
     recipients,
     leftOut,
   };
+}
+
+/**
+ * Plan limits that stop a send (ADR-0016): more contacts than the plan
+ * allows, or fewer emails left this month than the campaign would send.
+ */
+async function planIssues(
+  tx: Transaction,
+  organisationId: string,
+  recipients: number | null,
+): Promise<CampaignIssue[]> {
+  const issues: CampaignIssue[] = [];
+  const { plan } = await entitlements(tx, organisationId);
+  const contactLimit = plan.limits.contacts;
+  if (contactLimit !== null) {
+    const contacts = await countUsage(tx, organisationId, 'contacts', contactLimit + 1);
+    if (contacts > contactLimit) {
+      issues.push({
+        severity: 'error',
+        field: 'plan',
+        code: 'PLAN_CONTACTS_OVER',
+        message: `Your organisation has more contacts than the ${plan.name} plan allows (${contactLimit.toLocaleString('en-ZA')}). Upgrade under Settings → Billing, or delete contacts, to send.`,
+      });
+    }
+  }
+  const emailLimit = plan.limits.monthlyEmails;
+  if (emailLimit !== null && recipients !== null && recipients > 0) {
+    const left = Math.max(0, emailLimit - (await countUsage(tx, organisationId, 'monthlyEmails')));
+    if (recipients > left) {
+      issues.push({
+        severity: 'error',
+        field: 'plan',
+        code: 'PLAN_EMAILS_OVER',
+        message: `This campaign would send ${recipients.toLocaleString('en-ZA')} emails, but ${left.toLocaleString('en-ZA')} are left this month on the ${plan.name} plan. Upgrade under Settings → Billing, or wait for next month.`,
+      });
+    }
+  }
+  return issues;
 }

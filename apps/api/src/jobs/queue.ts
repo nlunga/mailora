@@ -148,7 +148,40 @@ export const QUEUES = {
       deleteAfterSeconds: 7 * 24 * 3600,
     },
   },
+  billingEvent: {
+    name: 'billing.event',
+    options: {
+      // One stored payment-provider webhook (ADR-0016). Processing re-reads
+      // the provider's API and is idempotent, so retries are safe; a
+      // provider outage is ridden out with backoff for about a day.
+      retryLimit: 10,
+      retryDelay: 60,
+      retryBackoff: true,
+      retryDelayMax: 4 * 3600,
+      expireInSeconds: 5 * 60,
+      deleteAfterSeconds: 7 * 24 * 3600,
+    },
+  },
+  billingTick: {
+    name: 'billing.tick',
+    options: {
+      // Time-based billing work (ADR-0016): cancellations and downgrades that
+      // are due, ended grace periods, missed renewals, campaigns paused at
+      // the monthly email limit, usage warnings and event cleanup.
+      policy: 'stately',
+      retryLimit: 0,
+      expireInSeconds: 10 * 60,
+      deleteAfterSeconds: 3600,
+    },
+  },
 } as const satisfies Record<string, { name: string; options: Omit<Queue, 'name'> }>;
+
+/** Billing (ADR-0016): every 5 minutes. */
+export const BILLING_TICK_CRON = '*/5 * * * *';
+
+export interface BillingEventJob {
+  eventId: number;
+}
 
 /** Outbound webhooks (ADR-0015): a floor under the workers' nudges. */
 export const WEBHOOK_TICK_CRON = '* * * * *';
@@ -222,7 +255,35 @@ export type PlatformEmailJob =
   | { kind: 'password-reset'; userId: string }
   | { kind: 'password-changed'; userId: string }
   | { kind: 'invitation'; organisationId: string; invitationId: string }
-  | { kind: 'form-confirmation'; organisationId: string; confirmationId: string };
+  | { kind: 'form-confirmation'; organisationId: string; confirmationId: string }
+  /**
+   * Billing (ADR-0016): to the owners and the billing address. Without a
+   * recipient the job fans out into one job per recipient, so a retry never
+   * sends to someone twice.
+   */
+  | {
+      kind: 'billing-receipt';
+      organisationId: string;
+      invoiceId: string;
+      recipient?: BillingRecipient;
+    }
+  | {
+      kind: 'billing-notice';
+      organisationId: string;
+      notice: BillingNotice;
+      recipient?: BillingRecipient;
+    };
+
+/** An owner by id, or the organisation's billing address: never the address itself. */
+export type BillingRecipient = { userId: string } | { billingAddress: true };
+
+export type BillingNotice =
+  | 'payment_failed'
+  | 'cancelled'
+  | 'ended'
+  | 'plan_changed'
+  | 'downgrade_scheduled'
+  | `usage:${'contacts' | 'monthlyEmails'}:${80 | 100}`;
 
 /** Runs a query on the caller's connection: lets a job be enqueued inside a transaction. */
 export interface QueueExecutor {

@@ -3,6 +3,7 @@
  * once; only the SHA-256 hash of the full key is stored.
  */
 import { createHash, randomInt } from 'node:crypto';
+import { assertRoomFor } from '../billing/entitlements.js';
 import type { FastifyInstance } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -129,6 +130,7 @@ export async function apiKeyRoutes(app: FastifyInstance): Promise<void> {
               `An organisation can have at most ${INTEGRATION_LIMITS.apiKeys} active API keys. Revoke one first.`,
             );
           }
+          await assertRoomFor(tx, organisationId, 'integrations');
           const { key, prefix } = newApiKey();
           const [row] = (
             await tx.execute<{ id: string }>(sql`

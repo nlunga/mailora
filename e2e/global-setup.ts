@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { runMigrations } from '../apps/api/src/db/migrate';
+import { UNLIMITED_PLAN_SQL } from '../apps/api/test/unlimited-plan';
 
 /** Bring the e2e database to the latest schema, then start every run from empty tables. */
 export default async function globalSetup(): Promise<void> {
@@ -13,6 +14,7 @@ export default async function globalSetup(): Promise<void> {
   const client = new pg.Client({ connectionString: url });
   await client.connect();
   try {
+    await client.query(UNLIMITED_PLAN_SQL);
     await client.query(
       'TRUNCATE audit_logs, sessions, memberships, organisations, users RESTART IDENTITY CASCADE',
     );

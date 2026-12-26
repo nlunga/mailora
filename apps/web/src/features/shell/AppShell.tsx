@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { Link, NavLink, Outlet, useNavigate } from 'react-router';
-import { ROLE_LABELS } from '@mailora/shared';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { ROLE_LABELS, type Permission } from '@mailora/shared';
 import { Button } from '../../components/ui/Button';
 import { Logo } from '../../components/ui/Logo';
 import { cn } from '../../lib/cn';
-import { useLogout, useSession, useSwitchOrganisation } from '../auth/session';
+import { useCan, useLogout, useSession, useSwitchOrganisation } from '../auth/session';
+import { useBilling } from '../billing/api';
 import { VerificationBanner } from './VerificationBanner';
 
 interface NavItem {
@@ -12,6 +13,8 @@ interface NavItem {
   label: string;
   icon: ReactNode;
   end?: boolean;
+  /** Shown only to people with this permission. */
+  permission?: Permission;
 }
 
 const iconClass = 'size-4.5 shrink-0';
@@ -240,6 +243,25 @@ const NAV: NavItem[] = [
       </svg>
     ),
   },
+  {
+    to: '/app/settings/billing',
+    label: 'Billing',
+    permission: 'billing:read',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <rect
+          x="2.5"
+          y="4.5"
+          width="15"
+          height="11"
+          rx="2"
+          stroke="currentColor"
+          strokeWidth="1.6"
+        />
+        <path d="M2.5 8h15M6 12h3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    ),
+  },
 ];
 
 function OrganisationSwitcher({ onNavigate }: { onNavigate?: () => void }) {
@@ -293,6 +315,7 @@ function OrganisationSwitcher({ onNavigate }: { onNavigate?: () => void }) {
 function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
   const me = useSession();
   const logout = useLogout();
+  const permissions = me.activeOrganisation?.permissions ?? [];
 
   return (
     <div className="flex h-full flex-col gap-6 px-4 py-5">
@@ -301,25 +324,27 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </Link>
       <OrganisationSwitcher onNavigate={onNavigate} />
       <nav aria-label="Main" className="flex flex-col gap-0.5">
-        {NAV.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            onClick={onNavigate}
-            className={({ isActive }) =>
-              cn(
-                'flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors',
-                isActive
-                  ? 'bg-brand-50 text-brand-700'
-                  : 'text-ink-600 hover:bg-ink-100 hover:text-ink-900',
-              )
-            }
-          >
-            {item.icon}
-            {item.label}
-          </NavLink>
-        ))}
+        {NAV.filter((item) => !item.permission || permissions.includes(item.permission)).map(
+          (item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors',
+                  isActive
+                    ? 'bg-brand-50 text-brand-700'
+                    : 'text-ink-600 hover:bg-ink-100 hover:text-ink-900',
+                )
+              }
+            >
+              {item.icon}
+              {item.label}
+            </NavLink>
+          ),
+        )}
       </nav>
       <div className="mt-auto border-t border-ink-200 pt-4">
         <div className="px-1">
@@ -338,6 +363,37 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
         >
           Sign out
         </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A plan problem worth knowing about anywhere in the app (ADR-0016): a failed
+ * payment or a limit reached. Only for people who can see billing.
+ */
+function BillingBanner() {
+  const canRead = useCan('billing:read');
+  const billing = useBilling(canRead);
+  const { pathname } = useLocation();
+  if (!billing.data || pathname.startsWith('/app/settings/billing')) return null;
+  const pastDue = billing.data.status === 'past_due';
+  const full = billing.data.meters.some(
+    (m) =>
+      (m.key === 'contacts' || m.key === 'monthlyEmails') && m.limit !== null && m.used >= m.limit,
+  );
+  if (!pastDue && !full) return null;
+  return (
+    <div className="border-b border-warning-600/20 bg-warning-50 px-4 py-2 text-sm text-warning-700 print:hidden">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-1">
+        <span>
+          {pastDue
+            ? 'The last payment for your plan failed. Update your card to keep it.'
+            : 'Your organisation has reached a plan limit: new contacts or sending are paused.'}
+        </span>
+        <Link to="/app/settings/billing" className="font-medium underline">
+          Go to billing
+        </Link>
       </div>
     </div>
   );
@@ -362,7 +418,7 @@ export function AppShell() {
   }, [mobileOpen]);
 
   return (
-    <div className="min-h-screen lg:pl-64">
+    <div className="min-h-screen lg:pl-64 print:pl-0">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2 focus:shadow-md"
@@ -370,11 +426,11 @@ export function AppShell() {
         Skip to content
       </a>
 
-      <aside className="fixed inset-y-0 left-0 hidden w-64 overflow-y-auto border-r border-ink-200 bg-white lg:block">
+      <aside className="fixed inset-y-0 left-0 hidden w-64 print:hidden overflow-y-auto border-r border-ink-200 bg-white lg:block">
         <Sidebar />
       </aside>
 
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-ink-200 bg-white/95 px-4 backdrop-blur lg:hidden">
+      <header className="sticky top-0 z-30 flex h-14 print:hidden items-center gap-3 border-b border-ink-200 bg-white/95 px-4 backdrop-blur lg:hidden">
         <Button
           ref={toggleRef}
           variant="ghost"
@@ -436,6 +492,7 @@ export function AppShell() {
       )}
 
       <VerificationBanner />
+      <BillingBanner />
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
         <Outlet />
       </main>

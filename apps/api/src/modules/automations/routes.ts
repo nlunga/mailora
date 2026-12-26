@@ -7,6 +7,7 @@
  * frozen when published, and replaced by a revised copy on the next publish.
  */
 import { randomBytes } from 'node:crypto';
+import { assertRoomFor } from '../billing/entitlements.js';
 import type { FastifyInstance } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -240,6 +241,7 @@ export async function automationRoutes(app: FastifyInstance): Promise<void> {
             `An organisation can have at most ${AUTOMATION_LIMITS.automations} automations.`,
           );
         }
+        await assertRoomFor(tx, organisationId, 'automations');
         const [audience] = (
           await tx.execute<{ id: string }>(sql`
             select id from audiences where organisation_id = ${organisationId} and id = ${input.audienceId}`)
@@ -465,7 +467,8 @@ export async function automationRoutes(app: FastifyInstance): Promise<void> {
           } else if (used.has(e.id) && e.status === 'paused') {
             // Paused by delivery (a sending domain problem): publishing resumes it.
             await tx.execute(sql`
-              update campaigns set status = 'sending', paused_at = null, pause_reason = null, updated_at = now()
+              update campaigns set status = 'sending', paused_at = null, pause_reason = null, pause_cause = null,
+                  updated_at = now()
               where organisation_id = ${organisationId} and id = ${e.id}`);
             await enqueueDelivery(tx, organisationId, e.id);
           } else if (!used.has(e.id) && e.status !== 'draft') {

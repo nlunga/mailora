@@ -15,3 +15,4 @@ export * from './analytics.js';
 export * from './automations.js';
 export * from './forms.js';
 export * from './integrations.js';
+export * from './billing.js';

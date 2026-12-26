@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import {
   dataEncryptionKeySchema,
+  billingEnvShape,
+  billingProblems,
   productionSecretProblems,
   sendingDomainPolicySchema,
   socialIconBaseUrlSchema,
@@ -81,6 +83,7 @@ const workerEnvSchema = z.object({
   DATA_ENCRYPTION_KEY: dataEncryptionKeySchema,
   SENDING_DOMAIN_POLICY: sendingDomainPolicySchema,
   SENDING_SPF_INCLUDE: spfIncludeSchema,
+  ...billingEnvShape,
 });
 
 export type WorkerConfig = z.infer<typeof workerEnvSchema>;
@@ -98,6 +101,7 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
       problems.push('SMTP_HOST must be set');
     }
     problems.push(...productionSecretProblems(parsed.data));
+    problems.push(...billingProblems(parsed.data));
     if (parsed.data.DELIVERY_PROVIDER === 'smtp' && !parsed.data.DELIVERY_SMTP_HOST) {
       problems.push('DELIVERY_SMTP_HOST must be set (or use DELIVERY_PROVIDER=ses)');
     }

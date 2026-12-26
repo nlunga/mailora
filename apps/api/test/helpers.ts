@@ -1,4 +1,7 @@
 import pg from 'pg';
+import { createBillingDeps } from '../src/modules/billing/deps.js';
+import { FakeBillingProvider, type BillingProvider } from '../src/modules/billing/provider.js';
+import type { BillingDeps } from '../src/modules/billing/service.js';
 import type { FastifyInstance, LightMyRequestResponse } from 'fastify';
 import type { MeResponse } from '@mailora/shared';
 import { buildApp, type AppDependencies } from '../src/app.js';
@@ -9,6 +12,7 @@ import {
   QUEUES,
   createQueueClient,
   ensureQueues,
+  type JobSender,
   type PlatformEmailJob,
 } from '../src/jobs/queue.js';
 import type { Mailer, OutgoingEmail } from '../src/mail/mailer.js';
@@ -24,12 +28,14 @@ export interface TestContext {
   owner: pg.Pool;
   /** Real pg-boss client the app enqueues through (send-only; no worker). */
   jobs: PgBoss;
+  /** The billing provider and settings the app uses (ADR-0016). */
+  billing: BillingDeps;
   close: () => Promise<void>;
 }
 
 export async function createTestContext(
   env: Record<string, string> = {},
-  deps: Pick<AppDependencies, 'webhooks'> = {},
+  deps: Pick<AppDependencies, 'webhooks'> & { billingProvider?: BillingProvider } = {},
 ): Promise<TestContext> {
   // High default so suites are not throttled; the rate-limit test lowers it explicitly.
   const config = loadConfig({ AUTH_RATE_LIMIT_PER_MINUTE: '10000', ...process.env, ...env });
@@ -47,13 +53,27 @@ export async function createTestContext(
   });
   await jobs.start();
   await ensureQueues(jobs);
-  const app = await buildApp({ config, db: database.db, pool: database.pool, jobs, ...deps });
+  const silent = { warn: () => {}, error: () => {} };
+  const billing = createBillingDeps(config, {
+    jobs: jobs as unknown as JobSender,
+    log: silent,
+    provider: deps.billingProvider ?? new FakeBillingProvider(config.appOrigin),
+  });
+  const app = await buildApp({
+    config,
+    db: database.db,
+    pool: database.pool,
+    jobs,
+    webhooks: deps.webhooks,
+    billing,
+  });
   const owner = new pg.Pool({ connectionString: process.env.DATABASE_MIGRATION_URL, max: 2 });
   return {
     app,
     database,
     owner,
     jobs,
+    billing,
     close: async () => {
       await app.close();
       await jobs.stop({ graceful: false, close: true });
@@ -65,7 +85,7 @@ export async function createTestContext(
 
 export async function resetDatabase(owner: pg.Pool): Promise<void> {
   await owner.query(
-    'TRUNCATE audit_logs, sessions, memberships, organisations, users, form_confirmation_limits RESTART IDENTITY CASCADE',
+    'TRUNCATE audit_logs, sessions, memberships, organisations, users, form_confirmation_limits, billing_events RESTART IDENTITY CASCADE',
   );
   // Queued jobs from earlier tests (pgboss.job is partitioned per queue; TRUNCATE covers all).
   await owner.query('TRUNCATE pgboss.job');
@@ -161,7 +181,15 @@ export async function deliverQueuedEmails(ctx: TestContext, mailer: Mailer): Pro
     });
     if (jobs.length === 0) return processed;
     for (const job of jobs) {
-      await handlePlatformEmail({ db: ctx.database.db, mailer, appOrigin: ORIGIN }, job.data);
+      await handlePlatformEmail(
+        {
+          db: ctx.database.db,
+          mailer,
+          appOrigin: ORIGIN,
+          jobs: ctx.jobs as unknown as JobSender,
+        },
+        job.data,
+      );
       await ctx.jobs.complete(QUEUES.platformEmail.name, job.id);
       processed += 1;
     }

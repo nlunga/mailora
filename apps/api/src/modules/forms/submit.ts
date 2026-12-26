@@ -12,6 +12,7 @@
  * - The visitor sees the same answer whatever the address's state.
  */
 import { sql } from 'drizzle-orm';
+import { reserveContacts } from '../billing/entitlements.js';
 import {
   CONFIRMATION_REQUIRED_MESSAGE,
   FORM_LIMITS,
@@ -122,6 +123,14 @@ export async function submitForm(
       // An address that unsubscribed, bounced or was suppressed before it was
       // deleted comes back suppressed (AUD-046).
       const listed = await isOnSuppressionList(tx, organisationId, valid.email);
+      // The plan's contact limit (ADR-0016). The visitor gets the same answer
+      // as for an address that is already a contact, so the form never tells
+      // anyone whether an address is on the list; the sign-up is dropped and
+      // the owners have had the 100% usage email.
+      const room = await reserveContacts(tx, organisationId, 1);
+      if (room.allowed < 1) {
+        return submitAnswer(form.content, audience.double_opt_in);
+      }
       try {
         contact = await tx.transaction(
           async (sp) =>

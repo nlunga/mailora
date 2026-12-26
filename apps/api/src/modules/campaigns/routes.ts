@@ -1021,6 +1021,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           status: 'paused',
           pausedAt: new Date(),
           pauseReason: null,
+          pauseCause: null,
           updatedByUserId: auth.user.id,
           updatedAt: new Date(),
         })
@@ -1053,6 +1054,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           status: campaign.startedAt ? 'sending' : 'queued',
           pausedAt: null,
           pauseReason: null,
+          pauseCause: null,
           updatedByUserId: auth.user.id,
           updatedAt: new Date(),
         })

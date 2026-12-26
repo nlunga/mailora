@@ -45,8 +45,29 @@ describe('loadConfig', () => {
     const secrets = {
       UNSUBSCRIBE_SECRET: 'x'.repeat(40),
       DATA_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString('base64'),
+      BILLING_PROVIDER: 'paystack',
+      PAYSTACK_SECRET_KEY: 'sk_live_0123456789abcdef0123',
     };
     expect(() => loadConfig({ ...base, NODE_ENV: 'production', ...secrets })).not.toThrow();
+    // Billing (ADR-0016): never the fake provider, never without a key.
+    expect(() =>
+      loadConfig({ ...base, NODE_ENV: 'production', ...secrets, BILLING_PROVIDER: 'fake' }),
+    ).toThrow(/BILLING_PROVIDER must be paystack/);
+    expect(() =>
+      loadConfig({ ...base, NODE_ENV: 'production', ...secrets, PAYSTACK_SECRET_KEY: '' }),
+    ).toThrow(/PAYSTACK_SECRET_KEY must be set/);
+    // A test key would let test cards buy plans on the live site.
+    const testKey = { ...secrets, PAYSTACK_SECRET_KEY: 'sk_test_0123456789abcdef0123' };
+    expect(() => loadConfig({ ...base, NODE_ENV: 'production', ...testKey })).toThrow(
+      /must be a live key/,
+    );
+    expect(
+      loadConfig({ ...base, NODE_ENV: 'production', ...testKey, PAYSTACK_ALLOW_TEST_KEY: 'true' })
+        .PAYSTACK_ALLOW_TEST_KEY,
+    ).toBe(true);
+    expect(() => loadConfig({ ...base, PAYSTACK_SECRET_KEY: 'pk_live_0123456789abcdef' })).toThrow(
+      /PAYSTACK_SECRET_KEY/,
+    );
     expect(() =>
       loadConfig({ ...base, NODE_ENV: 'production', UNSUBSCRIBE_SECRET: 'x'.repeat(40) }),
     ).toThrow(/DATA_ENCRYPTION_KEY must be set/);

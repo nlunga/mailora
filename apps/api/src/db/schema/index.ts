@@ -786,6 +786,10 @@ export const campaigns = pgTable(
     pausedAt: timestamp('paused_at', { withTimezone: true }),
     /** Set when delivery paused itself; null when a person paused it. */
     pauseReason: text('pause_reason'),
+    /** Why delivery paused itself: `plan_limit` resumes by itself once there is room (ADR-0016). */
+    pauseCause: text('pause_cause'),
+    /** Last time the billing tick checked a plan-paused campaign for room. */
+    planCheckedAt: timestamp('plan_checked_at', { withTimezone: true }),
     cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
     archivedAt: timestamp('archived_at', { withTimezone: true }),
     /** Frozen with the recipients when the campaign is queued. */
@@ -1736,5 +1740,227 @@ export const commerceEvents = pgTable(
     check('commerce_events_currency', sql`${t.currency} ~ '^[A-Z]{3}$'`),
     check('commerce_events_total', sql`${t.totalMinor} >= 0`),
     check('commerce_events_external_length', sql`char_length(${t.externalId}) between 1 and 100`),
+  ],
+);
+
+// ---- Billing, plans and plan limits (migration 0026, ADR-0016) ------------------
+
+/**
+ * Plans and their limits: platform data, not tenant data. The app reads them;
+ * only migrations and scripts (and the super-admin later) change them.
+ */
+export const plans = pgTable(
+  'plans',
+  {
+    key: text('key').primaryKey(),
+    name: text('name').notNull(),
+    priceMinor: integer('price_minor').notNull(),
+    currency: text('currency').notNull().default('ZAR'),
+    selfServe: boolean('self_serve').notNull().default(true),
+    paystackPlanCode: text('paystack_plan_code'),
+    /** `PlanLimits`: every limit key, a number or null for none. */
+    limits: jsonb('limits').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [
+    check('plans_key', sql`${t.key} ~ '^[a-z][a-z0-9_]{1,30}$'`),
+    check('plans_price', sql`${t.priceMinor} >= 0`),
+    check('plans_currency', sql`${t.currency} ~ '^[A-Z]{3}$'`),
+  ],
+);
+
+/** At most one per organisation; none means Free (ADR-0016). */
+export const organisationSubscriptions = pgTable(
+  'organisation_subscriptions',
+  {
+    organisationId: uuid('organisation_id')
+      .primaryKey()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    planKey: text('plan_key')
+      .notNull()
+      .references(() => plans.key),
+    status: text('status').notNull(),
+    provider: text('provider').notNull(),
+    providerCustomerCode: text('provider_customer_code'),
+    providerSubscriptionCode: text('provider_subscription_code'),
+    providerEmailToken: text('provider_email_token'),
+    /** The saved card authorization, sealed (downgrades start without the customer). */
+    providerAuthorizationEnc: text('provider_authorization_enc'),
+    currentPeriodEnd: timestamp('current_period_end', { withTimezone: true }),
+    pendingPlanKey: text('pending_plan_key').references(() => plans.key),
+    pendingSubscriptionCode: text('pending_subscription_code'),
+    pendingEmailToken: text('pending_email_token'),
+    graceUntil: timestamp('grace_until', { withTimezone: true }),
+    /** When the payment behind the current subscription was made (adoption looks after it). */
+    checkoutPaidAt: timestamp('checkout_paid_at', { withTimezone: true }),
+    /** A plan change talking to the provider; others wait (cleared after, stale after 2 min). */
+    changeStartedAt: timestamp('change_started_at', { withTimezone: true }),
+    /** Last time the billing tick looked at this row (oldest first, so none starve). */
+    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+    ...timestamps,
+  },
+  (t) => [
+    check(
+      'organisation_subscriptions_status',
+      sql`${t.status} in ('active', 'non_renewing', 'past_due', 'cancelled')`,
+    ),
+    check(
+      'organisation_subscriptions_provider',
+      sql`${t.provider} in ('paystack', 'fake', 'manual')`,
+    ),
+    index('organisation_subscriptions_customer_idx').on(t.providerCustomerCode),
+    // No provider subscription can belong to two organisations.
+    uniqueIndex('organisation_subscriptions_code_key')
+      .on(t.provider, t.providerSubscriptionCode)
+      .where(sql`provider_subscription_code is not null`),
+    uniqueIndex('organisation_subscriptions_pending_code_key')
+      .on(t.provider, t.pendingSubscriptionCode)
+      .where(sql`pending_subscription_code is not null`),
+  ],
+);
+
+/** Counts per calendar month (UTC); the month's first day is the period. */
+export const organisationUsage = pgTable(
+  'organisation_usage',
+  {
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    period: date('period', { mode: 'string' }).notNull(),
+    emailsSent: integer('emails_sent').notNull().default(0),
+    /** Usage warnings already sent this month, e.g. `contacts:80`. */
+    warned: text('warned')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    /** Warnings decided but not yet queued; the billing tick sends them. */
+    notify: text('notify')
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+  },
+  (t) => [primaryKey({ columns: [t.organisationId, t.period] })],
+);
+
+/**
+ * Public API requests per calendar month, apart from `organisation_usage` so
+ * API calls never wait for a delivery transaction holding that row.
+ */
+export const organisationApiUsage = pgTable(
+  'organisation_api_usage',
+  {
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    period: date('period', { mode: 'string' }).notNull(),
+    requests: integer('requests').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.organisationId, t.period] })],
+);
+
+/** Billing name and address for invoices (owners edit them). */
+export const organisationBillingProfiles = pgTable('organisation_billing_profiles', {
+  organisationId: uuid('organisation_id')
+    .primaryKey()
+    .references(() => organisations.id, { onDelete: 'cascade' }),
+  legalName: text('legal_name'),
+  address: text('address'),
+  vatNumber: text('vat_number'),
+  billingEmail: text('billing_email'),
+  ...timestamps,
+});
+
+/** One per attempt to pay for a plan; the reference goes to Paystack. */
+export const billingCheckouts = pgTable(
+  'billing_checkouts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    reference: text('reference').notNull(),
+    planKey: text('plan_key')
+      .notNull()
+      .references(() => plans.key),
+    amountMinor: integer('amount_minor').notNull(),
+    provider: text('provider').notNull(),
+    status: text('status').notNull().default('pending'),
+    /** Why a checkout failed: `mismatch:<field>`, `expired`, `superseded`. */
+    failureReason: text('failure_reason'),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('billing_checkouts_reference_key').on(t.reference),
+    index('billing_checkouts_org_idx').on(t.organisationId, t.createdAt.desc()),
+    check('billing_checkouts_status', sql`${t.status} in ('pending', 'completed', 'failed')`),
+  ],
+);
+
+/** Mailora's own invoices; the number comes from one platform sequence. */
+export const billingInvoices = pgTable(
+  'billing_invoices',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    number: text('number').notNull(),
+    planKey: text('plan_key')
+      .notNull()
+      .references(() => plans.key),
+    planName: text('plan_name').notNull(),
+    periodStart: timestamp('period_start', { withTimezone: true }),
+    periodEnd: timestamp('period_end', { withTimezone: true }),
+    totalMinor: integer('total_minor').notNull(),
+    vatMinor: integer('vat_minor').notNull().default(0),
+    vatRate: text('vat_rate').notNull().default('0'),
+    currency: text('currency').notNull().default('ZAR'),
+    status: text('status').notNull(),
+    providerReference: text('provider_reference'),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    /** Seller and buyer as they were when it was issued. */
+    seller: jsonb('seller').notNull(),
+    buyer: jsonb('buyer').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('billing_invoices_number_key').on(t.number),
+    uniqueIndex('billing_invoices_reference_key').on(t.organisationId, t.providerReference),
+    index('billing_invoices_org_idx').on(t.organisationId, t.createdAt.desc()),
+    check('billing_invoices_status', sql`${t.status} in ('paid', 'failed')`),
+    check('billing_invoices_total', sql`${t.totalMinor} >= 0 and ${t.vatMinor} >= 0`),
+  ],
+);
+
+/**
+ * Webhook events as received, once each (ADR-0016). Not tenant data: the
+ * organisation is unknown until processed. Reached only through SECURITY
+ * DEFINER functions.
+ */
+export const billingEvents = pgTable(
+  'billing_events',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    provider: text('provider').notNull(),
+    eventKey: text('event_key').notNull(),
+    eventType: text('event_type').notNull(),
+    payload: jsonb('payload').notNull(),
+    organisationId: uuid('organisation_id'),
+    processedAt: timestamp('processed_at', { withTimezone: true }),
+    error: text('error'),
+    /** Events that matched no organisation yet are tried again until a day old. */
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('billing_events_key').on(t.provider, t.eventKey),
+    index('billing_events_received_idx').on(t.receivedAt),
+    index('billing_events_retry_idx')
+      .on(t.nextAttemptAt)
+      .where(sql`processed_at is null and next_attempt_at is not null`),
   ],
 );

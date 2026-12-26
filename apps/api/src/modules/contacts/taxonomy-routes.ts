@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { assertRoomFor } from '../billing/entitlements.js';
 import { and, asc, count, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -118,6 +119,7 @@ export async function taxonomyRoutes(app: FastifyInstance): Promise<void> {
       'contacts:write',
       async ({ tx, organisationId }) => {
         await enforceLimit(tx, audiences, organisationId, CONTACT_LIMITS.audiences, 'audiences');
+        await assertRoomFor(tx, organisationId, 'audiences');
         const [row] = await savepoint(tx, (sp) =>
           sp
             .insert(audiences)

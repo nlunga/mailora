@@ -5,6 +5,7 @@
  * delivery for the worker, which applies the SSRF rules on every send.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
+import { assertRoomFor } from '../billing/entitlements.js';
 import type { FastifyInstance } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -194,6 +195,7 @@ export async function webhookEndpointRoutes(app: FastifyInstance): Promise<void>
             `An organisation can have at most ${INTEGRATION_LIMITS.webhookEndpoints} webhook endpoints.`,
           );
         }
+        await assertRoomFor(tx, organisationId, 'integrations');
         const id = randomUUID();
         const secret = newSecret();
         await tx.execute(sql`

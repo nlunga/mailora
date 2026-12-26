@@ -46,6 +46,9 @@ import {
 } from './modules/delivery/webhook-routes.js';
 import { createCertificateFetcher } from './delivery/sns.js';
 import { createRenderPool, type RenderPool } from '@mailora/email';
+import { createBillingDeps } from './modules/billing/deps.js';
+import { billingRoutes, billingWebhookRoutes } from './modules/billing/routes.js';
+import type { BillingDeps } from './modules/billing/service.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -68,6 +71,8 @@ export interface AppDependencies {
   jobs: JobSender;
   /** Outbound calls the SES webhook makes (replaced in tests). */
   webhooks?: WebhookDependencies;
+  /** Billing provider and settings (ADR-0016); built from the config when absent. */
+  billing?: BillingDeps;
 }
 
 export async function buildApp({
@@ -76,6 +81,7 @@ export async function buildApp({
   pool,
   jobs,
   webhooks,
+  billing,
 }: AppDependencies): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -121,7 +127,12 @@ export async function buildApp({
   app.setErrorHandler((error: FastifyError | AppError, request, reply) => {
     if (error instanceof AppError) {
       const body: ApiErrorBody = {
-        error: { code: error.code, message: error.message, fieldErrors: error.fieldErrors },
+        error: {
+          code: error.code,
+          message: error.message,
+          fieldErrors: error.fieldErrors,
+          ...(error.details ? { details: error.details } : {}),
+        },
       };
       return reply.code(error.statusCode).send(body);
     }
@@ -176,6 +187,9 @@ export async function buildApp({
   await app.register(apiV1Routes);
   await app.register(apiKeyRoutes);
   await app.register(webhookEndpointRoutes);
+  const billingDeps = billing ?? createBillingDeps(config, { jobs, log: app.log });
+  await app.register(billingRoutes(billingDeps));
+  await app.register(billingWebhookRoutes(billingDeps));
   await app.register(
     webhookRoutes(
       webhooks ?? {

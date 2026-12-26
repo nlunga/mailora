@@ -10,8 +10,15 @@
  *   duration and IP address. No bodies and no query values.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { planLimitError } from '../billing/entitlements.js';
+import { takeApiRequest } from '../billing/usage.js';
 import { sql } from 'drizzle-orm';
-import { API_KEY_PATTERN, INTEGRATION_LIMITS, type ApiKeyScope } from '@mailora/shared';
+import {
+  API_KEY_PATTERN,
+  INTEGRATION_LIMITS,
+  nextUsagePeriodStart,
+  type ApiKeyScope,
+} from '@mailora/shared';
 import type { Transaction } from '../../db/client.js';
 import { withTenant } from '../../db/tenant.js';
 import { clientKey } from '../../lib/client-key.js';
@@ -94,6 +101,7 @@ export function registerApiV1Hooks(app: FastifyInstance, options: ApiV1Options =
   const touched = new Map<string, number>();
   // Until when each throttled key's refusals go unlogged.
   const throttleLogged = new Map<string, number>();
+  const quotaLogged = new Map<string, number>();
 
   app.addHook('onRequest', async (request: FastifyRequest, reply: FastifyReply) => {
     request.apiStartedAt = performance.now();
@@ -153,6 +161,26 @@ export function registerApiV1Hooks(app: FastifyInstance, options: ApiV1Options =
         'RATE_LIMITED',
         `This API key made too many requests. Try again in ${resetSeconds} seconds.`,
       );
+    }
+
+    // The plan's monthly API requests (ADR-0016), counted in one upsert.
+    const quota = await withTenant(
+      app.db,
+      { organisationId: found.organisationId, userId: null },
+      (tx) => takeApiRequest(tx, found.organisationId),
+    );
+    if (!quota.allowed) {
+      const until = nextUsagePeriodStart();
+      reply.header('retry-after', Math.max(1, Math.ceil((until.getTime() - Date.now()) / 1000)));
+      // As for the per-minute limit: one logged refusal per key an hour.
+      const at = Date.now();
+      if ((quotaLogged.get(found.keyId) ?? 0) > at) request.apiSkipLog = true;
+      else {
+        quotaLogged.set(found.keyId, at + 3_600_000);
+        if (quotaLogged.size > 10_000) quotaLogged.clear();
+      }
+      const error = planLimitError('monthlyApiRequests', quota.limit ?? 0, quota.plan);
+      throw new AppError(429, error.code, error.message, undefined, error.details);
     }
 
     const now = Date.now();

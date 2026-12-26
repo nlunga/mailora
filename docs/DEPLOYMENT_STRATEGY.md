@@ -133,3 +133,12 @@ See `.env.example`. Production additionally requires:
 - `TRUST_PROXY` must be right: bad-key limits key on the client address.
 - API key limits are kept in memory: correct for one API process (AUD-235).
 - Request logs and finished deliveries are purged after 30 days by the hourly cleanup.
+
+### Billing (slice 19, ADR-0016)
+
+- Set `BILLING_PROVIDER=paystack` and `PAYSTACK_SECRET_KEY` (production refuses the fake provider, a missing key and an `sk_test_` key; a staging site running with `NODE_ENV=production` sets `PAYSTACK_ALLOW_TEST_KEY=true`), `BILLING_VAT_RATE` (0.15 once VAT-registered, 0 before) and the `BILLING_SELLER_*` details shown on invoices.
+- In the Paystack dashboard, set the webhook URL to `https://<app>/api/webhooks/paystack` and the callback to the app origin. Nginx must pass the raw body unchanged.
+- Run `npm run billing:sync-plans -w @mailora/api` with `DATABASE_MIGRATION_URL` set, check its list, then run it with `-- --apply` to create the paid plans in Paystack and store their codes. Do this for the test account first, then the live one. To change a price later, create a new Paystack plan: existing subscribers stay on the old amount.
+- The API and the worker both call Paystack, so both need outbound HTTPS to `api.paystack.co`.
+- Before launch, confirm the items marked † in ADR-0016 with test keys: the webhook signature, event names and response fields (AUD-250).
+- Organisations created before billing have no subscription and are on Free; give existing customers a `manual` subscription before going live if they should keep their limits.

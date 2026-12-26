@@ -23,6 +23,7 @@ import { transactionExecutor } from './tx-executor.js';
 import {
   QUEUES,
   ANALYTICS_ROLLUP_CRON,
+  BILLING_TICK_CRON,
   AUTOMATION_SWEEP_CRON,
   AUTOMATION_TICK_CRON,
   AUTOMATION_TICK_KEY,
@@ -38,7 +39,11 @@ import {
   type CampaignTestEmailJob,
   type ContactImportJob,
   type PlatformEmailJob,
+  type BillingEventJob,
+  type JobSender,
 } from './queue.js';
+import { handleBillingTick } from './billing.js';
+import { processBillingEvent, type BillingDeps } from '../modules/billing/service.js';
 import { handleCampaignDispatch, handleCampaignTestEmail } from './campaigns.js';
 import { processContactImport } from '../modules/imports/process.js';
 import {
@@ -86,6 +91,8 @@ export interface WorkerOptions {
     pollSeconds: number;
     sendWebhook: (request: WebhookRequest) => Promise<WebhookResult>;
   };
+  /** Billing (ADR-0016). Tests that drive it directly leave it out. */
+  billing?: BillingDeps;
   /** Campaign delivery (ADR-0010). Tests that do not deliver leave it out. */
   delivery?: {
     provider: DeliveryProvider;
@@ -129,6 +136,8 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
       ...(startAfter ? { startAfter } : {}),
     });
   };
+
+  if (options.billing) await registerBilling(boss, options, options.billing, schedule);
 
   await boss.work(
     QUEUES.sessionCleanup.name,
@@ -189,7 +198,12 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     async ([job]) => {
       if (!job) return;
       const outcome = await handlePlatformEmail(
-        { db: options.db, mailer: options.mailer, appOrigin: options.appOrigin },
+        {
+          db: options.db,
+          mailer: options.mailer,
+          appOrigin: options.appOrigin,
+          jobs: boss as unknown as JobSender,
+        },
         job.data,
       );
       // Log the kind and outcome only: never addresses or links.
@@ -497,4 +511,53 @@ async function startWebhooks(
       .send(QUEUES.webhookTick.name, {}, { singletonKey: WEBHOOK_TICK_KEY })
       .catch((err: unknown) => logger.warn({ err }, 'webhook tick not queued'));
   return setInterval(nudge, settings.pollSeconds * 1000);
+}
+
+async function registerBilling(
+  boss: PgBoss,
+  options: WorkerOptions,
+  billing: BillingDeps,
+  schedule: boolean,
+): Promise<void> {
+  const { logger } = options;
+  const deps = { ...billing, jobs: boss as unknown as JobSender };
+  await boss.work<BillingEventJob>(
+    QUEUES.billingEvent.name,
+    {
+      localConcurrency: 2,
+      batchSize: 1,
+      pollingIntervalSeconds: options.pollingIntervalSeconds,
+    },
+    async ([job]) => {
+      if (!job) return;
+      let outcome: Awaited<ReturnType<typeof processBillingEvent>>;
+      try {
+        outcome = await processBillingEvent(deps, options.db, job.data.eventId);
+      } catch (err) {
+        // The last try: nothing retries it after this, so someone must look.
+        if (job.retryCount >= QUEUES.billingEvent.options.retryLimit) {
+          logger.error({ err, eventId: job.data.eventId }, 'billing event failed for good');
+        }
+        throw err;
+      }
+      logger.info(
+        { jobId: job.id, eventId: job.data.eventId, ...outcome },
+        'billing event processed',
+      );
+      return outcome;
+    },
+  );
+  await boss.work(
+    QUEUES.billingTick.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      const outcome = await handleBillingTick(deps, options.db);
+      if (Object.values(outcome).some((n) => n > 0)) {
+        logger.info({ jobId: job.id, ...outcome }, 'billing tick');
+      }
+      return outcome;
+    },
+  );
+  if (schedule) await boss.schedule(QUEUES.billingTick.name, BILLING_TICK_CRON);
 }

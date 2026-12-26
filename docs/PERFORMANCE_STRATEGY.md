@@ -253,3 +253,10 @@ This Mac, local PostgreSQL, through the API routes in-process (one after another
 - Keyset pagination for contacts and events.
 - Pre-aggregated analytics tables updated by scheduled jobs; dashboards never scan raw events.
 - Batch sending via `SKIP LOCKED` claims (ADR-0002).
+
+### Billing and plan limits (slice 19, 2026-12-26)
+
+- The contact limit check is a count bounded at the limit plus one (`select count(*) from (… limit n+1)`), an index-only scan: 5.5 ms at 50,000 contacts (the Business limit) on the test database, paid once per contact create, form submission or import batch. Enterprise (unlimited) skips it.
+- Monthly emails and API requests are counter rows per organisation and month (in separate tables, so API requests never wait for a delivery batch's transaction, AUD-261), updated in the same transaction as the sends or the request; delivery claims at most what is left, so there is no per-message count.
+- The billing tick reads only subscriptions past their period end or grace and at most 100 paused campaigns per run.
+- Web: the Billing page loads on demand; entry chunk 118.2 KB gzip (budget 130).

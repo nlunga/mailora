@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { assertRoomFor } from '../billing/entitlements.js';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
@@ -142,6 +143,8 @@ export async function teamRoutes(app: FastifyInstance): Promise<void> {
               email: ['This person is already a member.'],
             });
           }
+          // Members and pending invitations count towards the plan (ADR-0016).
+          await assertRoomFor(tx, organisationId, 'users');
           try {
             // Savepoint so a duplicate does not abort the surrounding transaction.
             const [invitation] = await tx.transaction((sp) =>
@@ -205,7 +208,11 @@ export async function teamRoutes(app: FastifyInstance): Promise<void> {
         async ({ tx, organisationId }) => {
           // Cooldown per invitation, so resend cannot be used to spam one inbox.
           const [current] = await tx
-            .select({ updatedAt: invitations.updatedAt, lastSentAt: invitations.lastSentAt })
+            .select({
+              updatedAt: invitations.updatedAt,
+              lastSentAt: invitations.lastSentAt,
+              expiresAt: invitations.expiresAt,
+            })
             .from(invitations)
             .where(and(eq(invitations.id, id), eq(invitations.organisationId, organisationId)))
             .limit(1)
@@ -221,6 +228,11 @@ export async function teamRoutes(app: FastifyInstance): Promise<void> {
               'RESEND_TOO_SOON',
               'This invitation was sent moments ago. Wait a couple of minutes before resending.',
             );
+          }
+          // An expired invitation no longer counts towards the plan's users:
+          // renewing it needs room again (ADR-0016).
+          if (current.expiresAt.getTime() <= Date.now()) {
+            await assertRoomFor(tx, organisationId, 'users');
           }
           const [updated] = await tx
             .update(invitations)

@@ -149,6 +149,18 @@ export const router = createBrowserRouter([
             element: page(() => import('./features/integrations/WebhookPage')),
           },
           {
+            path: 'settings/billing',
+            element: page(() => import('./features/billing/BillingPage')),
+          },
+          {
+            path: 'settings/billing/invoices/:id',
+            element: page(() => import('./features/billing/InvoicePage')),
+          },
+          {
+            path: 'settings/billing/fake-checkout',
+            element: page(() => import('./features/billing/FakeCheckoutPage')),
+          },
+          {
             path: 'organisations/new',
             element: page(() => import('./features/organisations/NewOrganisationPage')),
           },

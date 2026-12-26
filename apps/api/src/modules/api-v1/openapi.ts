@@ -18,7 +18,11 @@ const errors = {
   '400': { description: 'Invalid input', content: json(ref('Error')) },
   '401': { description: 'Missing, wrong, expired or revoked key', content: json(ref('Error')) },
   '403': { description: 'The key lacks the scope', content: json(ref('Error')) },
-  '429': { description: 'Rate limited; see Retry-After', content: json(ref('Error')) },
+  '429': {
+    description:
+      'RATE_LIMITED (per minute), or PLAN_LIMIT when the plan’s monthly API requests are used up (until the next month); see Retry-After',
+    content: json(ref('Error')),
+  },
 };
 const page = (item: string) => ({
   type: 'object',
@@ -85,6 +89,11 @@ export function openApiDocument(serverUrl: string) {
                 fieldErrors: {
                   type: 'object',
                   additionalProperties: { type: 'array', items: { type: 'string' } },
+                },
+                details: {
+                  type: 'object',
+                  description:
+                    'With PLAN_LIMIT: `limit` (which limit), `allowed` (the plan’s number) and `planKey`.',
                 },
               },
             },
@@ -265,6 +274,10 @@ export function openApiDocument(serverUrl: string) {
             '200': { description: 'Updated (upsert)', content: json(ref('Contact')) },
             '409': {
               description: 'CONTACT_EXISTS or RESUBSCRIBE_REFUSED',
+              content: json(ref('Error')),
+            },
+            '402': {
+              description: 'PLAN_LIMIT: the plan’s contact limit is reached',
               content: json(ref('Error')),
             },
             ...errors,

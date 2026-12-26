@@ -5,6 +5,7 @@
  * (AUD-046), and history events with their source.
  */
 import { and, eq, inArray } from 'drizzle-orm';
+import { planLimitError, reserveContacts } from '../billing/entitlements.js';
 import type { SubscriptionStatus } from '@mailora/shared';
 import type { Transaction } from '../../db/client.js';
 import { audienceMemberships, contacts, contactTags, tags } from '../../db/schema/index.js';
@@ -178,6 +179,10 @@ export async function createContact(
   // An address that unsubscribed, bounced or was suppressed before it was
   // deleted comes back suppressed (AUD-046).
   const listed = await isOnSuppressionList(tx, organisationId, input.email);
+  // The plan's contact limit (ADR-0016), checked last so a bad request still
+  // gets its own error.
+  const room = await reserveContacts(tx, organisationId, 1);
+  if (room.allowed < 1) throw planLimitError('contacts', room.limit ?? 0, room.plan);
   const [row] = await tx
     .transaction((sp) =>
       sp

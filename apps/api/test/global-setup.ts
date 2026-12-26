@@ -1,4 +1,6 @@
+import pg from 'pg';
 import { runMigrations } from '../src/db/migrate.js';
+import { UNLIMITED_PLAN_SQL } from './unlimited-plan.js';
 
 export default async function setup(): Promise<void> {
   const url = process.env.DATABASE_MIGRATION_URL;
@@ -8,4 +10,11 @@ export default async function setup(): Promise<void> {
     throw new Error('Refusing to run integration tests against a non-test database');
   }
   await runMigrations(url);
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    await client.query(UNLIMITED_PLAN_SQL);
+  } finally {
+    await client.end();
+  }
 }

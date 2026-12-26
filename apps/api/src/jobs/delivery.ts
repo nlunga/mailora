@@ -28,6 +28,7 @@
  * Throttling backs off without counting against anyone.
  */
 import { and, eq, sql } from 'drizzle-orm';
+import { addEmailsSent, emailsLeft } from '../modules/billing/usage.js';
 import { RenderPoolError } from '@mailora/email';
 import {
   DELIVERY_LIMITS,
@@ -232,6 +233,7 @@ export async function handleCampaignDelivery(
           startedAt: campaign.startedAt ?? new Date(),
           pausedAt: null,
           pauseReason: null,
+          pauseCause: null,
           updatedAt: new Date(),
         })
         .where(scope(job));
@@ -374,7 +376,19 @@ export async function handleCampaignDelivery(
   // run, so every run makes progress) or the worker stops.
   for (;;) {
     if (deps.signal?.aborted || (processed > 0 && Date.now() >= deadline)) break;
-    const claim = await t.run((tx) => claimBatch(tx, job, settings.batchSize));
+    const claim = await t.run(async (tx) => {
+      // The plan's monthly emails (ADR-0016): claim no more than are left.
+      // Campaigns sending at once can each overshoot by at most one batch.
+      const quota = await emailsLeft(tx, job.organisationId);
+      if (quota.left <= 0) {
+        await pauseCampaign(tx, job, planLimitReason(quota.plan.name), 'plan_limit');
+        return { planLimit: true } as const;
+      }
+      return claimBatch(tx, job, Math.min(settings.batchSize, quota.left));
+    });
+    if ('planLimit' in claim) {
+      return { status: 'paused', reason: 'plan_limit', sent: totals.sent };
+    }
     if ('stopped' in claim) return { status: 'skipped', reason: claim.stopped };
     if (claim.claimed.length === 0) {
       return finishOrWait(deps, job, totals, settings.staleClaimMs);
@@ -847,7 +861,7 @@ async function recordResults(tx: Transaction, job: CampaignDeliveryJob, results:
         return sql`(${r.id}::bigint, 'pending'::text, null::text, null::text, null::timestamptz, 1)`;
     }
   });
-  await tx.execute(sql`
+  const updated = await tx.execute<{ status: string }>(sql`
     update ${campaignRecipients} r
     set status = v.status,
         failure = v.failure,
@@ -860,18 +874,36 @@ async function recordResults(tx: Transaction, job: CampaignDeliveryJob, results:
     where r.organisation_id = ${job.organisationId}
       and r.campaign_id = ${job.campaignId}
       and r.id = v.id
-      and r.status = 'sending'`);
+      and r.status = 'sending'
+    returning r.status`);
+  // Usage counts what was actually recorded as sent (ADR-0016).
+  await addEmailsSent(
+    tx,
+    job.organisationId,
+    updated.rows.filter((r) => r.status === 'sent').length,
+  );
+}
+
+/** Why delivery stopped at the plan's monthly emails; it resumes by itself. */
+export function planLimitReason(planName: string): string {
+  return `Paused: the ${planName} plan's emails for this month are used up. It carries on by itself next month, or straight away after an upgrade under Settings → Billing.`;
 }
 
 async function pauseCampaign(
   tx: Transaction,
   job: CampaignDeliveryJob,
   reason: string,
-  cause: 'provider' | 'sending_domain' = 'provider',
+  cause: 'provider' | 'sending_domain' | 'plan_limit' = 'provider',
 ) {
   const paused = await tx
     .update(campaigns)
-    .set({ status: 'paused', pausedAt: new Date(), pauseReason: reason, updatedAt: new Date() })
+    .set({
+      status: 'paused',
+      pausedAt: new Date(),
+      pauseReason: reason,
+      pauseCause: cause,
+      updatedAt: new Date(),
+    })
     .where(and(scope(job), eq(campaigns.status, 'sending')))
     .returning({ id: campaigns.id });
   if (paused.length === 0) return;

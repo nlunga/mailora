@@ -626,3 +626,48 @@ The self-review found AUD-059 and AUD-060 (both fixed) and three layout problems
 - AUD-234 and AUD-235; measure on the target host.
 
 **Final status: Approved with follow-ups.**
+
+## 2026-12-26: Slice 19: billing and plan limits (Paystack, ZAR)
+
+- **Scope:**
+  - Shared: `billing.ts` (plan and limit keys, settings, effective plan, meters, VAT, rand formatting, usage periods, schemas and types); `details` on API errors.
+  - API: migration `0026_billing` (seven tables, `campaigns.pause_cause`, ten `SECURITY DEFINER` functions, plan seed); `modules/billing` (entitlements, usage counters, Paystack and fake providers, service, routes, webhook route); limits wired into contacts, imports, forms, team and invitations, audiences, automations, integrations, the v1 plugin, campaign checks, dispatch and delivery; `jobs/billing.ts` and two queues; billing emails; config; `scripts/sync-paystack-plans.ts`; OpenAPI `PLAN_LIMIT`.
+  - Web: Settings → Billing (plan, usage meters, plans, cancel and resume, card update, billing details, invoices), the printable invoice, the test payment page, a Billing nav item and an app-wide banner.
+  - Tests: `test/billing.test.ts`, `provider.test.ts`, shared `billing.test.ts`, web `BillingPage.test.tsx`, `e2e/tests/billing.spec.ts`; a test-only trigger giving existing suites an unlimited plan.
+  - Docs: ADR-0016; database, security, architecture, deployment, performance, testing, roadmap and status updates; `.env.example`.
+- **Intended behaviour:** brief §18 (configurable plans, limits on contacts, monthly emails, users, audiences, automations, integrations and API requests, subscriptions, history, invoices, upgrades, downgrades, cancellation, usage, payment status, notifications, backend enforcement, no hard-coded limits), §4 (billing records per organisation) and §14 (billing calculations tested). Gateway Paystack and prices in ZAR, chosen by the owner.
+- **Reviewer type:** (1) author self-review with mutation checks, E2E and a measurement; (2) **independent review** on 2026-12-26 by a separate read-only review agent (it ran the billing and provider tests, 35 passed). Its findings were fixed the same day and verified by tests and mutation checks, not re-reviewed.
+
+### Checks executed
+
+| Check                             | Result                                                                                                                                                                                                                                    |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run check`                   | Pass: email 33, shared 121, api 593 (+2 opt-in skipped), web 198 (945 tests) before the review; after the fixes api 607, web 200 (961 tests); build ok; entry chunk 118.28 KB gzip (budget 130)                                           |
+| `npm run e2e` (desktop + Pixel 7) | Pass: 43 passed, 5 skipped by design, before and after the review fixes. The billing spec first failed on an ambiguous heading lookup (test fixed) and on a meter showing "0 of not included" (UI fixed)                                  |
+| Measurement                       | Bounded contact count 5.5 ms at 50,000 contacts (index-only scan)                                                                                                                                                                         |
+| Mutation checks                   | 18, all caught once four missing tests were added (AUD-249); 25 more on the review fixes, all caught once four tests were strengthened                                                                                                    |
+| Migrations                        | 0026 applied to the development database; regenerated twice before any commit (customer index made non-unique; the review's columns, indexes, table and functions), rolled back and re-applied on the development, test and E2E databases |
+| Flakiness                         | Two tests assumed the order of emails delivered in one run; made order-independent and run four times in a row                                                                                                                            |
+
+### Findings
+
+- **Self-review:**
+  - P4, fixed: four guards with no failing test (AUD-249, found by mutation checks); a full meter shown in the error colour, and "0 of not included" for limits the plan lacks (UI, found by E2E).
+  - P3, open: Paystack's signature scheme, event names and response fields are from memory (AUD-250); confirm with test keys before launch.
+  - P4, accepted: organisations without a subscription, including all created before this slice, are on Free (AUD-251).
+  - Traced: RLS on every billing table; invoices immutable to the app role; webhook events unreadable to it; every limit through `entitlements.ts` under the advisory lock; provider calls outside transactions; checkout completion re-reads the provider and matches six fields; webhook bodies are only a trigger to re-read; production refuses the fake provider.
+
+- **Independent review:** changes required. One P1, five P2s, four P3s and ten P4s; all fixed except three P4s accepted (AUD-267, AUD-269, AUD-270):
+  - P1: the provider's subscription code could fail to be stored (webhook before checkout dropped; cancel skipping the provider; one customer's two organisations taking each other's subscription) (AUD-252).
+  - P2: a downgrade failing part-way left a subscription renewing (AUD-253); a scheduled downgrade turned into a cancellation and "Keep my plan" billed both (AUD-254); a full form revealed who is a contact (AUD-255); the grace end left the subscription live and later charges were invoiced on Free (AUD-256); a declined or abandoned attempt was final, losing a later payment (AUD-257).
+  - P3: a stale cheaper checkout downgraded at once (AUD-258); tick starvation (AUD-259); test keys accepted in production (AUD-260); one hot usage row (AUD-261).
+  - P4: invitation renewal over the limit (AUD-262), webhook body edge cases (AUD-263), silent exhausted retries (AUD-264), unguarded resume loop (AUD-265), duplicate billing emails (AUD-266), unverified billing address (AUD-267, accepted), old-price renewals (AUD-268), amount mismatch only logged (AUD-269, accepted), plain email token (AUD-270, accepted), nav visible without access (AUD-271).
+  - Test gaps named: eleven, one per finding; each now has a test.
+  - Traced and held: payment matching and idempotency, webhook signature and intake, the fake provider unreachable in production, RLS, grants and definer functions, permissions and no IDOR, limit wiring on every creation path, monthly email accounting, effective plan and UTC periods, secrets and personal data, the web pages, the test-only trigger.
+
+### Follow-ups
+
+- AUD-250: confirm Paystack's signature, events and response fields (and the customer endpoint used to find subscriptions) with test keys before launch.
+- Platform alerting for errors logged by billing (slice 20).
+
+**Final status: Approved with follow-ups.**

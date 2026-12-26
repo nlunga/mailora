@@ -8,6 +8,7 @@
  * Test email: personalise a rendered test for each member it was sent to.
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
+import { emailsLeft } from '../modules/billing/usage.js';
 import { fillMergeFields, personaliseText, type MergeValues } from '@mailora/shared';
 import type { Database, Transaction } from '../db/client.js';
 import {
@@ -104,6 +105,16 @@ export async function handleCampaignDispatch(
     );
     const recipients = await freezeRecipients(tx, job.organisationId, job.campaignId, selection);
     if (recipients === 0) return fail('Not sent: nobody matched when it was time to send.');
+    // The plan's monthly emails (ADR-0016): checked against the frozen count.
+    const quota = await emailsLeft(tx, job.organisationId);
+    if (recipients > quota.left) {
+      await tx.execute(sql`
+        delete from campaign_recipients
+        where organisation_id = ${job.organisationId} and campaign_id = ${job.campaignId}`);
+      return fail(
+        `Not sent: it would send ${recipients.toLocaleString('en-ZA')} emails, but ${quota.left.toLocaleString('en-ZA')} were left this month on the ${quota.plan.name} plan. Upgrade or wait for next month, then schedule it again.`,
+      );
+    }
     await tx
       .update(campaigns)
       .set({

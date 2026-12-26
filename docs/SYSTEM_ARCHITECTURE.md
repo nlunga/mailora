@@ -36,6 +36,8 @@ or Amazon SES, ADR-0010). SES reports bounces, complaints and deliveries to the 
 | `automations.tick` | cron every minute, plus a nudge every `AUTOMATION_POLL_SECONDS` (10 s) | `jobs/automations.ts`: due runs of active automations (`app_due_automation_runs`, 200 at a time, at most 25 per organisation, organisations interleaved), claimed with `SKIP LOCKED`, `AUTOMATION_CONCURRENCY` (2) at once; each step commits on its own; webhooks run outside the transaction under a 60 s lease; stops after 45 s (ADR-0013) | `stately` with one singleton key (never two ticks), concurrency 1 |
 | `automations.sweep` | cron every minute | each automation in its own transaction, a failure logged and skipped; date triggers (once a day per automation, UTC, 5,000 at a time) and campaign-activity triggers (from a watermark up to one minute ago) | `singleton`, concurrency 1 |
 | `webhooks.tick` | cron every minute, plus a nudge every `AUTOMATION_POLL_SECONDS` (10 s) | `jobs/webhooks.ts`: due deliveries (`app_due_webhook_deliveries`), each claimed with a 60 s lease and its attempt counted, signed and sent outside the transaction by the automation webhook sender (SSRF guard, pinned address, no redirects, 5 s), then recorded: success, a retry after 1 m, 5 m, 30 m, 2 h, 6 h or 24 h, or failure (7 attempts, or at once when the address can never work); 50 failures in a row turn the endpoint off; stops after 45 s (ADR-0015) | `stately` with one singleton key, concurrency 1 |
+| `billing.event` | queued in the transaction that stores a Paystack webhook | `jobs/billing.ts`: re-reads the subscription or transaction from Paystack and applies it (renewal and invoice, failed payment with a 7-day grace, cancellation); an event matching no organisation yet is deferred for the tick; the last failed retry is logged as an error (ADR-0016) | retry limit 10 |
+| `billing.tick` | cron every 5 minutes | `jobs/billing.ts`: retries deferred provider events (gives up after a day, loudly), syncs subscriptions past their period end (48 h renewal leeway) or grace or without a provider code yet (oldest-synced first), swaps scheduled downgrades, expires checkouts unpaid for 48 h, resumes campaigns paused for the monthly email limit when there is room, emails usage warnings (`app_take_usage_notices`) and purges webhook events older than 90 days | `stately`, concurrency 1 |
 
 Queues and their policies are declared once in `jobs/queue.ts` and created or updated idempotently at
 worker start.
@@ -102,6 +104,16 @@ thank-you and double opt-in confirmation pages, no JavaScript, a CSP per page). 
 resolved to its organisation by a `SECURITY DEFINER` function, then `submit.ts` runs in that
 tenant's transaction: contact, tags, subscription, consent history, stats, and the confirmation
 email job (`email.platform`, kind `form-confirmation`) enqueued in the same transaction.
+
+Billing (`modules/billing`, ADR-0016) has three layers. `entitlements.ts` is the only place a
+limit is read: it resolves the organisation's effective plan (active until period end plus 48 h,
+non-renewing until period end, past due through a 7-day grace, otherwise Free), counts usage with a
+bounded count, and refuses with 402 `PLAN_LIMIT` under a per-organisation advisory lock; contacts,
+imports, forms, invitations, audiences, automations, integrations, campaign checks, dispatch and
+delivery all call it. `service.ts` holds the payment flows and calls the provider (`provider.ts`:
+Paystack, or a fake in development and tests) outside database transactions. Webhooks are stored
+once and processed by the `billing.event` job, which re-reads the provider rather than trusting
+the body.
 
 The public API (`modules/api-v1`, ADR-0015) is one encapsulated plugin under `/api/v1`. Its
 `onRequest` hook takes a Bearer key (sessions are refused there and the origin check does not

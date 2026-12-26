@@ -1,4 +1,5 @@
 import { pino } from 'pino';
+import { createBillingDeps } from './modules/billing/deps.js';
 import { createDatabase } from './db/client.js';
 import { checkRestrictedRole } from './db/role-check.js';
 import { createRenderPool } from '@mailora/email';
@@ -94,6 +95,10 @@ const worker = await startWorker({
     settings: { batchSize: config.DELIVERY_BATCH_SIZE, concurrency: config.DELIVERY_CONCURRENCY },
     socialIconBaseUrl: config.EMAIL_SOCIAL_ICON_BASE_URL || undefined,
   },
+  billing: createBillingDeps(
+    { ...config, appOrigin: new URL(config.APP_ORIGIN).origin },
+    { log: logger },
+  ),
 });
 
 let shuttingDown = false;

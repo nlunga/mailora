@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { assertRoomForMember } from '../billing/entitlements.js';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import {
   acceptInvitationNewAccountSchema,
@@ -98,6 +99,7 @@ async function acceptInto(
     .limit(1)
     .for('share', { of: memberships });
   if (!inviter || !canAssignRole(inviter.role, invitation.role)) throw invalidInvitation();
+  await assertRoomForMember(tx, invitation.organisation_id);
   const [accepted] = await tx
     .update(invitations)
     .set({

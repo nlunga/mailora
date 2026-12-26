@@ -10,6 +10,8 @@ const delivery = {
   UNSUBSCRIBE_SECRET: 'test-only-secret-'.padEnd(40, 'x'),
   DELIVERY_SMTP_HOST: 'smtp.delivery.example.com',
   DATA_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString('base64'),
+  BILLING_PROVIDER: 'paystack',
+  PAYSTACK_SECRET_KEY: 'sk_live_0123456789abcdef0123',
 };
 
 describe('worker configuration', () => {

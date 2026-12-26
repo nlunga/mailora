@@ -43,6 +43,8 @@ export interface ApiErrorBody {
     code: string;
     message: string;
     fieldErrors?: Record<string, string[]>;
+    /** Machine-readable facts about the error, e.g. a plan limit (PlanLimitDetails). */
+    details?: Record<string, unknown>;
   };
 }
 
@@ -425,7 +427,9 @@ export type CampaignIssueField =
   | 'segmentId'
   | 'excludeAudienceIds'
   | 'excludeSegmentIds'
-  | 'content';
+  | 'content'
+  /** The organisation's plan limits (ADR-0016). */
+  | 'plan';
 
 export interface CampaignIssue extends EmailIssue {
   field: CampaignIssueField;

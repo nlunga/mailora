@@ -1,10 +1,12 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
-import { FORM_LIMITS, ROLE_LABELS } from '@mailora/shared';
+import { FORM_LIMITS, ROLE_LABELS, formatRand } from '@mailora/shared';
 import type { Database } from '../db/client.js';
 import { invitations, organisations, users } from '../db/schema/index.js';
 import { withTenant } from '../db/tenant.js';
 import type { Mailer } from '../mail/mailer.js';
 import {
+  billingNoticeTemplate,
+  billingReceiptTemplate,
   formConfirmationTemplate,
   invitationTemplate,
   passwordChangedTemplate,
@@ -19,12 +21,21 @@ import {
   issueUserToken,
   newRawToken,
 } from '../modules/auth/tokens.js';
-import type { PlatformEmailJob } from './queue.js';
+import {
+  QUEUES,
+  type BillingNotice,
+  type BillingRecipient,
+  type JobSender,
+  type PlatformEmailJob,
+} from './queue.js';
+import { transactionExecutor } from './tx-executor.js';
 
 export interface PlatformEmailDeps {
   db: Database;
   mailer: Mailer;
   appOrigin: string;
+  /** Fans billing emails out per recipient; without it they go in one loop. */
+  jobs?: JobSender;
 }
 
 export type PlatformEmailOutcome =
@@ -75,6 +86,10 @@ export async function handlePlatformEmail(
         validDays: FORM_LIMITS.confirmationDays,
       }),
     );
+  }
+
+  if (job.kind === 'billing-receipt' || job.kind === 'billing-notice') {
+    return sendBilling(deps, job);
   }
 
   if (job.kind === 'invitation') {
@@ -217,5 +232,168 @@ export class EmailDeliveryError extends Error {
     this.name = 'EmailDeliveryError';
     this.code = code;
     this.responseCode = responseCode;
+  }
+}
+
+/**
+ * Billing emails go to every owner (they hold billing:manage) and to the
+ * billing address, if one is set. Each address gets its own message.
+ */
+async function sendBilling(
+  deps: PlatformEmailDeps,
+  job: Extract<PlatformEmailJob, { kind: 'billing-receipt' | 'billing-notice' }>,
+): Promise<PlatformEmailOutcome> {
+  const prepared = await withTenant(
+    deps.db,
+    { organisationId: job.organisationId, userId: null },
+    async (tx) => {
+      const owners = (
+        await tx.execute<{ id: string; email: string }>(sql`
+          select u.id, u.email from memberships m join users u on u.id = m.user_id
+          where m.organisation_id = ${job.organisationId} and m.role = 'owner'
+            and u.email_verified_at is not null
+          order by u.id`)
+      ).rows;
+      const [profile] = (
+        await tx.execute<{ billing_email: string | null }>(sql`
+          select billing_email from organisation_billing_profiles
+          where organisation_id = ${job.organisationId} and billing_email is not null`)
+      ).rows;
+      const all: Array<{ to: BillingRecipient; email: string }> = [
+        ...owners.map((o) => ({ to: { userId: o.id }, email: o.email })),
+        ...(profile?.billing_email &&
+        !owners.some((o) => o.email.toLowerCase() === profile.billing_email!.toLowerCase())
+          ? [{ to: { billingAddress: true as const }, email: profile.billing_email }]
+          : []),
+      ];
+      const wanted = job.recipient;
+      const chosen = wanted
+        ? all.filter((r) =>
+            'userId' in wanted
+              ? 'userId' in r.to && r.to.userId === wanted.userId
+              : 'billingAddress' in r.to,
+          )
+        : all;
+      if (!wanted && deps.jobs && chosen.length > 1) {
+        for (const r of chosen) {
+          await deps.jobs.send(
+            QUEUES.platformEmail.name,
+            { ...job, recipient: r.to },
+            {
+              db: transactionExecutor(tx),
+            },
+          );
+        }
+        return 'fanned-out' as const;
+      }
+      const recipients = chosen.map((r) => r.email);
+      const [org] = (
+        await tx.execute<{ name: string; status: string }>(
+          sql`select name, status from organisations where id = ${job.organisationId}`,
+        )
+      ).rows;
+      if (!org || org.status !== 'active') return null;
+      if (job.kind === 'billing-receipt') {
+        const [invoice] = (
+          await tx.execute<{ number: string; plan_name: string; total_minor: number }>(sql`
+            select number, plan_name, total_minor from billing_invoices
+            where organisation_id = ${job.organisationId} and id = ${job.invoiceId}`)
+        ).rows;
+        if (!invoice) return null;
+        return {
+          recipients,
+          email: billingReceiptTemplate({
+            organisationName: org.name,
+            planName: invoice.plan_name,
+            invoiceNumber: invoice.number,
+            total: formatRand(invoice.total_minor),
+            url: `${deps.appOrigin}/app/settings/billing/invoices/${job.invoiceId}`,
+          }),
+        };
+      }
+      const [sub] = (
+        await tx.execute<{
+          plan_name: string;
+          pending_name: string | null;
+          period_end: Date | null;
+        }>(sql`
+          select p.name as plan_name, pp.name as pending_name, s.current_period_end as period_end
+          from organisation_subscriptions s
+          join plans p on p.key = s.plan_key
+          left join plans pp on pp.key = s.pending_plan_key
+          where s.organisation_id = ${job.organisationId}`)
+      ).rows;
+      return {
+        recipients,
+        email: billingNoticeTemplate({
+          organisationName: org.name,
+          ...noticeText(job.notice, sub ?? null),
+          url: `${deps.appOrigin}/app/settings/billing`,
+        }),
+      };
+    },
+  );
+  if (prepared === 'fanned-out') return { status: 'skipped', reason: 'one job per recipient' };
+  if (!prepared) return { status: 'skipped', reason: 'nothing to send' };
+  if (prepared.recipients.length === 0) return { status: 'skipped', reason: 'no recipients' };
+  let last: PlatformEmailOutcome = { status: 'skipped', reason: 'no recipients' };
+  for (const to of prepared.recipients) last = await send(deps, to, prepared.email);
+  return last;
+}
+
+function noticeText(
+  notice: BillingNotice,
+  sub: { plan_name: string; pending_name: string | null; period_end: Date | null } | null,
+): { heading: string; body: string; action: string } {
+  const plan = sub?.plan_name ?? 'paid';
+  const until = sub?.period_end
+    ? new Date(sub.period_end).toLocaleDateString('en-ZA', { dateStyle: 'long', timeZone: 'UTC' })
+    : 'the end of the period';
+  switch (notice) {
+    case 'payment_failed':
+      return {
+        heading: 'Payment failed',
+        body: `We could not take the payment for the ${plan} plan. The plan stays in place for a few days while you update your card; after that the Free plan's limits apply.`,
+        action: 'Update your card',
+      };
+    case 'cancelled':
+      return {
+        heading: 'Plan cancelled',
+        body: `The ${plan} plan will not renew. It stays in place until ${until}; then the Free plan's limits apply. Nothing is deleted.`,
+        action: 'Keep my plan',
+      };
+    case 'ended':
+      return {
+        heading: 'Now on the Free plan',
+        body: `The ${plan} plan has ended and the Free plan's limits apply. Nothing was deleted, but growth beyond those limits is paused until you choose a plan.`,
+        action: 'Choose a plan',
+      };
+    case 'plan_changed':
+      return {
+        heading: 'Plan changed',
+        body: `Your organisation is now on the ${plan} plan.`,
+        action: 'See billing',
+      };
+    case 'downgrade_scheduled':
+      return {
+        heading: 'Plan change scheduled',
+        body: `The ${plan} plan stays in place until ${until}; then the ${sub?.pending_name ?? 'new'} plan starts and is charged to the saved card.`,
+        action: 'See billing',
+      };
+    default: {
+      const [, limit, level] = notice.split(':');
+      const what = limit === 'contacts' ? 'contacts' : 'emails for this month';
+      return level === '100'
+        ? {
+            heading: `Plan limit reached: ${what}`,
+            body: `Your organisation has used all the ${what} your plan allows. ${limit === 'contacts' ? 'New contacts are refused' : 'Sending is paused'} until you upgrade${limit === 'contacts' ? ' or delete contacts' : ' or the month ends'}.`,
+            action: 'Upgrade',
+          }
+        : {
+            heading: `80% of your ${what} used`,
+            body: `Your organisation has used 80% of the ${what} its plan allows.`,
+            action: 'See usage',
+          };
+    }
   }
 }
