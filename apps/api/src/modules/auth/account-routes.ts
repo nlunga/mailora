@@ -11,6 +11,7 @@ import { recordAudit } from '../../lib/audit.js';
 import { AppError, parseInput } from '../../lib/errors.js';
 import { clearSessionCookie, clientMeta, requireAuth, userRateLimitKey } from '../../lib/http.js';
 import { hashPassword } from './password.js';
+import { cancelPendingEmailChange } from './email-change.js';
 import { consumeUserToken, isUsableUserToken } from './tokens.js';
 
 const invalidLink = () =>
@@ -131,6 +132,8 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
             isNull(userTokens.usedAt),
           ),
         );
+      // A change of address requested meanwhile stops too (AUD-389).
+      await cancelPendingEmailChange(tx, userId);
       await recordAudit(tx, {
         organisationId: null,
         actorUserId: userId,

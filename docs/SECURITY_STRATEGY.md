@@ -59,7 +59,8 @@ hostile input where it reaches the handlers; what each check covers, and what it
 - Public forms have no CAPTCHA: a bot that waits 2 seconds and rotates addresses and IPs can add pending contacts (never sent campaigns) within the rate limits; confirmation emails are bounded per address (ADR-0014).
 - Form rate limits are in memory: correct for one API process only (ADR-0001).
 
-- Two-factor sign-in (TOTP) exists only for platform administrators; ordinary accounts have none yet (AUD-362).
+- Two-factor sign-in (TOTP) exists only for platform administrators; ordinary accounts get it in slice 22b (AUD-362).
+- An email address change is announced to the current address as soon as it is requested; a password reset or an administrator's lock cancels it. Once confirmed there is no link to undo it from the previous address (AUD-387). The notice job keeps the previous address in the job queue for up to 7 days (AUD-386).
 - The builder loads design images from the addresses users enter, so the image host sees team members' IP addresses (no referrer is sent). Brand kit logos are image addresses too. An image proxy or uploads to Mailora storage are planned with the image library (slice 11b).
 - Social icons in emails load from Mailjet's CDN unless `EMAIL_SOCIAL_ICON_BASE_URL` points at self-hosted copies (AUD-092). MJML's dependencies carry moderate advisories that Mailora's inputs do not reach (AUD-091). High advisories published in December 2026 for its HTML parsers (`domutils`, `parse5`, `css-what`) are fixed with npm `overrides` in the root `package.json` (AUD-216); re-check them on each MJML release.
 - Registration reveals whether an email is registered (409). Making it uniform means deferring sign-in until the address is verified, which is an owner decision; on 2026-12-25 the owner kept the current behaviour for now (AUD-004).

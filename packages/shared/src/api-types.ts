@@ -60,6 +60,8 @@ export interface SessionUser {
   name: string;
   email: string;
   emailVerified: boolean;
+  /** A new address waiting for its emailed link to be confirmed (slice 22a). */
+  pendingEmail: string | null;
 }
 
 export interface MeResponse {

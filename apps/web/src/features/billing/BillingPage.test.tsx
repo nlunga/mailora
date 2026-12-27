@@ -13,7 +13,13 @@ import BillingPage from './BillingPage';
 
 function meAs(role: OrganisationRole): MeResponse {
   return {
-    user: { id: 'u1', name: 'Me', email: 'me@example.com', emailVerified: true },
+    user: {
+      id: 'u1',
+      name: 'Me',
+      email: 'me@example.com',
+      emailVerified: true,
+      pendingEmail: null,
+    },
     organisations: [{ id: 'o1', name: 'Acme', slug: 'acme', role }],
     activeOrganisation: {
       id: 'o1',

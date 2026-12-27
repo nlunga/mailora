@@ -14,7 +14,13 @@ import PlansPage from './PlansPage';
 import SettingsPage from './SettingsPage';
 
 const me: MeResponse = {
-  user: { id: 'u1', name: 'Root', email: 'root@example.com', emailVerified: true },
+  user: {
+    id: 'u1',
+    name: 'Root',
+    email: 'root@example.com',
+    emailVerified: true,
+    pendingEmail: null,
+  },
   organisations: [],
   activeOrganisation: null,
 };

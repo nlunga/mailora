@@ -3,15 +3,16 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   createOrganisationSchema,
+  renameOrganisationSchema,
   switchOrganisationSchema,
   type MemberSummary,
 } from '@mailora/shared';
-import { memberships, users } from '../../db/schema/index.js';
+import { memberships, organisations, users } from '../../db/schema/index.js';
 import { setTenantContext, withTenant } from '../../db/tenant.js';
 import { recordAudit } from '../../lib/audit.js';
-import { parseInput } from '../../lib/errors.js';
+import { AppError, parseInput } from '../../lib/errors.js';
 import { decodeCursor, encodeCursor } from '../../lib/pagination.js';
-import { clientMeta, requireAuth } from '../../lib/http.js';
+import { clientMeta, requireAuth, userRateLimitKey } from '../../lib/http.js';
 import { inActiveOrganisation, requireMembership } from '../../lib/organisation-scope.js';
 import { buildMeResponse } from '../auth/routes.js';
 import { setActiveOrganisation, type AuthContext } from '../auth/sessions.js';
@@ -72,6 +73,51 @@ export async function organisationRoutes(app: FastifyInstance): Promise<void> {
         });
       });
       return buildMeResponse(app, { ...auth, activeOrganisationId: organisationId });
+    },
+  );
+
+  // Renaming keeps the slug: links and forms already shared keep working (slice 22a).
+  app.patch(
+    '/api/organisation',
+    { config: { rateLimit: { max: 30, timeWindow: '1 hour', keyGenerator: userRateLimitKey } } },
+    async (request) => {
+      const auth = await requireAuth(request);
+      const result = await inActiveOrganisation(
+        app.db,
+        auth,
+        'organisation:update',
+        async ({ tx, organisationId }) => {
+          const { name, organisationId: meant } = parseInput(
+            renameOrganisationSchema,
+            request.body,
+          );
+          if (meant !== organisationId) {
+            throw new AppError(
+              409,
+              'ORGANISATION_SWITCHED',
+              'You switched organisation in another tab. Reload the page and try again.',
+            );
+          }
+          const [before] = await tx
+            .select({ name: organisations.name })
+            .from(organisations)
+            .where(eq(organisations.id, organisationId))
+            .limit(1);
+          await tx
+            .update(organisations)
+            .set({ name, updatedAt: new Date() })
+            .where(eq(organisations.id, organisationId));
+          await recordAudit(tx, {
+            organisationId,
+            actorUserId: auth.user.id,
+            action: 'organisation.renamed',
+            metadata: { from: before?.name ?? null, to: name },
+            ipAddress: clientMeta(request).ipAddress,
+          });
+          return organisationId;
+        },
+      );
+      return buildMeResponse(app, { ...auth, activeOrganisationId: result });
     },
   );
 

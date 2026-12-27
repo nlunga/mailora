@@ -266,7 +266,17 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
 export type PlatformEmailJob =
   | { kind: 'verify-email'; userId: string }
   | { kind: 'password-reset'; userId: string }
-  | { kind: 'password-changed'; userId: string }
+  /** `others`: changed while signed in, so that session stays (slice 22a). */
+  | { kind: 'password-changed'; userId: string; signedOut?: 'all' | 'others' }
+  /** The link to confirm `users.pending_email`, minted at send time (slice 22a). */
+  | { kind: 'email-change'; userId: string }
+  /** To the current address when a change is requested, while it can be stopped. */
+  | { kind: 'email-change-requested'; userId: string }
+  /**
+   * Notice to the address the account just left. The one job that carries an
+   * address: once the change commits, the database no longer has it.
+   */
+  | { kind: 'email-changed'; userId: string; previousEmail: string }
   | { kind: 'invitation'; organisationId: string; invitationId: string }
   | { kind: 'form-confirmation'; organisationId: string; confirmationId: string }
   /**

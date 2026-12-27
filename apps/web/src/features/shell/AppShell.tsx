@@ -230,6 +230,20 @@ const NAV: NavItem[] = [
     ),
   },
   {
+    to: '/app/settings/organisation',
+    label: 'Organisation',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path
+          d="M3.5 17V4.5a1 1 0 0 1 1-1h7a1 1 0 0 1 1 1V17M12.5 8h3a1 1 0 0 1 1 1v8M2 17h16M6.5 6.5h3M6.5 9.5h3M6.5 12.5h3"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    ),
+  },
+  {
     to: '/app/settings/team',
     label: 'Team',
     icon: (
@@ -355,6 +369,13 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
           {me.activeOrganisation && (
             <p className="mt-0.5 text-xs text-ink-500">{ROLE_LABELS[me.activeOrganisation.role]}</p>
           )}
+          <NavLink
+            to="/app/settings/account"
+            onClick={onNavigate}
+            className="mt-2 inline-block text-sm font-medium text-brand-700 hover:underline"
+          >
+            Your account
+          </NavLink>
         </div>
         <Button
           variant="ghost"

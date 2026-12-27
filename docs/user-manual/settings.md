@@ -4,6 +4,8 @@ Mailora has no single settings page. Each setting lives with the part of Mailora
 
 | To change                                        | Go to                                                                   |
 | ------------------------------------------------ | ----------------------------------------------------------------------- |
+| Your name, email address and password            | **Your account**, under your name at the bottom of the menu (below)     |
+| The organisation's name                          | **Organisation** in the menu (owners and administrators)                |
 | Who is in the organisation, and their roles      | [Team](./organisations-and-team.md)                                     |
 | Plan, card, billing details and invoices         | [Billing](./billing.md)                                                 |
 | Sending domains (DKIM, SPF, DMARC)               | [Deliverability](./deliverability.md#sending-domains)                   |
@@ -15,14 +17,40 @@ Mailora has no single settings page. Each setting lives with the part of Mailora
 
 ## Your account
 
-- **Password:** use **Forgot password?** on the sign-in page to set a new one. Doing so signs you out
-  everywhere else.
+Open **Your account** under your name at the bottom of the menu. Your account is yours alone: the
+same name, address and password in every organisation you belong to, whatever your role.
+
+- **Name:** change it and choose **Save name**. Teammates see it in the team list.
+- **Email address:** enter the **New email address** and your **Current password**, then choose
+  **Send confirmation link**. Mailora emails a link to the new address and, at once, a notice to
+  your current address. Open the link within 24 hours and choose **Confirm new address**; until
+  then you keep signing in with the old address, and **Cancel change** stops it. Once confirmed,
+  your previous address gets a notice. If the new address already has a Mailora account, that
+  address is sent a notice instead of a link, and nothing changes.
+- **Didn't ask for a change?** If your current address gets a notice you did not expect, reset
+  your password at once (**Forgot password?** on the sign-in page): that cancels the change and
+  signs everyone out.
+- **Password:** enter your **Current password** and the new one twice, then choose **Change
+  password**. You stay signed in here and are signed out everywhere else, any email change waiting
+  for confirmation is cancelled, and Mailora emails you a notice. Forgot it? Use **Forgot
+  password?** on the sign-in page; that signs you out everywhere.
+- Too many wrong current passwords pause password checks for the account, sign-in included, for a
+  while.
 - **Organisations:** switch or create one with the switcher at the top of the menu; leave one from
   [Team](./organisations-and-team.md#change-a-role-or-remove-someone).
 - **Times** show in your browser's time zone.
 
-Not available yet: changing your name, email address or password while signed in, renaming an
-organisation, and two-factor sign-in for ordinary accounts.
+## Organisation
+
+**Organisation** in the menu shows the active organisation's name. Owners and administrators can
+change it and choose **Rename organisation**; everyone else sees it read-only. The new name shows
+everywhere from then on: to your team, in invitation and billing emails, and to contacts on your
+hosted forms and their confirmation emails, on the unsubscribe page and wherever an email uses the
+organisation name merge field (from the next email sent, including the rest of a campaign that is
+sending). Invoices already issued keep the name they were issued with. If you switched organisation
+in another tab, the rename is refused: reload the page and try again.
+
+Not available yet: two-factor sign-in for ordinary accounts (planned next, slice 22b).
 
 ## Platform administration
 

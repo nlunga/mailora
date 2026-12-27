@@ -49,9 +49,11 @@ import {
   STRONG_PASSWORD,
   as,
   createTestContext,
+  deliverQueuedEmails,
   sessionCookie,
   register,
   resetDatabase,
+  uniqueEmail,
   type TestContext,
 } from './helpers.js';
 import { tenant, type Tenant } from './tenant-helpers.js';
@@ -612,6 +614,43 @@ describe('organisations', () => {
 });
 
 describe('users', () => {
+  it('cancels a pending email change when it locks a user, and a locked user confirms nothing', async () => {
+    const { admin } = await anAdmin();
+    const t = await tenant(ctx, 'Mover');
+    const next = uniqueEmail('elsewhere');
+    const asked = await t.api('POST', '/api/account/email', {
+      email: next,
+      currentPassword: STRONG_PASSWORD,
+    });
+    expect(asked.statusCode, asked.body).toBe(202);
+    const mailer = new MemoryMailer();
+    await deliverQueuedEmails(ctx, mailer);
+    const token = mailer.token(next, '/confirm-email');
+    const lock = await admin('POST', `/api/admin/users/${t.userId}/lock`, {
+      locked: true,
+      reason: 'Suspected takeover',
+    });
+    expect(lock.statusCode, lock.body).toBe(204);
+    const { rows } = await ctx.owner.query<{ pending_email: string | null; n: number }>(
+      `select u.pending_email,
+              (select count(*)::int from user_tokens k
+               where k.user_id = u.id and k.purpose = 'email_change' and k.used_at is null) as n
+       from users u where u.id = $1`,
+      [t.userId],
+    );
+    expect(rows[0]).toEqual({ pending_email: null, n: 0 });
+    const confirm = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/email-change/confirm',
+      headers: { origin: ORIGIN },
+      payload: { token },
+    });
+    expect(confirm.statusCode).toBe(400);
+    expect(
+      (await ctx.owner.query('select email from users where id = $1', [t.userId])).rows[0],
+    ).toEqual({ email: t.email });
+  });
+
   it('locks a user out everywhere, never an administrator, and unlocks', async () => {
     const { t: root, admin } = await anAdmin();
     const t = await tenant(ctx, 'Alice');

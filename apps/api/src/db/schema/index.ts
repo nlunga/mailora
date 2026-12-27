@@ -79,6 +79,8 @@ export const organisationStatus = pgEnum('organisation_status', ['active', 'susp
 export const userTokenPurpose = pgEnum('user_token_purpose', [
   'email_verification',
   'password_reset',
+  /** Confirms `users.pending_email` from the new inbox (slice 22a). */
+  'email_change',
 ]);
 
 /** Global identities. Not tenant-owned: a user may belong to many organisations. */
@@ -91,6 +93,13 @@ export const users = pgTable(
     name: text('name').notNull(),
     passwordHash: text('password_hash').notNull(),
     emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
+    /**
+     * A requested new address, trimmed and lower-cased, until its link is confirmed
+     * (slice 22a). Not unique: the address is checked again when it is confirmed.
+     */
+    pendingEmail: text('pending_email'),
+    /** When a requested address stops being offered: 24 hours, like its link (slice 22a). */
+    pendingEmailExpiresAt: timestamp('pending_email_expires_at', { withTimezone: true }),
     /** Locked by a platform administrator: no sign-in, no sessions (ADR-0017). */
     lockedAt: timestamp('locked_at', { withTimezone: true }),
     ...timestamps,
@@ -204,6 +213,8 @@ export const userTokens = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     purpose: userTokenPurpose('purpose').notNull(),
     tokenHash: text('token_hash').notNull(),
+    /** The address an `email_change` link confirms; it must still be the pending one. */
+    address: text('address'),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     usedAt: timestamp('used_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

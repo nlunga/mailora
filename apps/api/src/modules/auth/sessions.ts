@@ -13,7 +13,13 @@ export function hashToken(token: string): string {
 
 export interface AuthContext {
   sessionId: string;
-  user: { id: string; name: string; email: string; emailVerified: boolean };
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    emailVerified: boolean;
+    pendingEmail: string | null;
+  };
   activeOrganisationId: string | null;
 }
 
@@ -63,6 +69,8 @@ export async function resolveSession(
       name: users.name,
       email: users.email,
       emailVerifiedAt: users.emailVerifiedAt,
+      pendingEmail: users.pendingEmail,
+      pendingEmailExpiresAt: users.pendingEmailExpiresAt,
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
@@ -96,6 +104,11 @@ export async function resolveSession(
       name: row.name,
       email: row.email,
       emailVerified: row.emailVerifiedAt !== null,
+      // An expired request is no longer offered (AUD-391).
+      pendingEmail:
+        row.pendingEmail && row.pendingEmailExpiresAt && row.pendingEmailExpiresAt > new Date()
+          ? row.pendingEmail
+          : null,
     },
   };
 }

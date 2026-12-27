@@ -1041,3 +1041,60 @@ audience list that arrived late (AUD-385).
 Not ready for production yet; ready for a staging deployment. Not met: real-provider sending.
 Partly met: backups, monitoring and deployment verified on a workstation only. The owner has to
 accept or schedule the residual risks (`docs/quality/RELEASE_READINESS.md`).
+
+## 2026-12-26: Slice 22a: account settings and organisation rename (AUD-362)
+
+- **Scope:**
+  - `apps/api/src/modules/auth/settings-routes.ts` (new): `PATCH /api/account/profile`,
+    `POST /api/account/password`, `POST|DELETE /api/account/email`,
+    `POST /api/auth/email-change/confirm`.
+  - `organisations/routes.ts`: `PATCH /api/organisation` (rename, `organisation:update`).
+  - Migration 0030: token purpose `email_change`, `users.pending_email` with column grants.
+  - `jobs/platform-email.ts`, `mail/templates.ts`: the confirmation link, the taken-address notice,
+    the changed-address notice, and the password notice's wording for a change made while signed in.
+  - Web: Account page (name, email, password), Organisation page, `/confirm-email`, menu entries.
+  - ADR-0019; user manual (Settings), security and testing strategies, roadmap, readiness report.
+- **Intended behaviour:** brief §6 (user profiles, secure sessions, audit logging); the owner's
+  choices of 2026-12-26: split AUD-362 into 22a and 22b, and change the address only once the new
+  inbox confirms it.
+- **Reviewer type:** (1) author self-review with mutation checks; (2) independent review (separate
+  agent, 2026-12-26): **approve with follow-ups**, all addressed before commit (below).
+
+### Checks executed
+
+| Check              | Result                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `npm run check`    | After the review fixes: pass (email 33, shared 121, api 681 + 2 opt-in skipped, web 224); build ok           |
+| `settings.test.ts` | 14 tests after the review; 17 mutation checks in all, each caught (listed in the testing strategy)           |
+| Security matrix    | Passes with the new routes classified: four self-service account routes, the confirmation public by token    |
+| `npm run e2e`      | 51 passed, 5 skipped by design (includes `account.spec.ts` on desktop and mobile; 6 of 6 repeats beforehand) |
+
+### Findings
+
+- P3, partly fixed: AUD-362 (settings and rename done; two-factor sign-in is slice 22b).
+- P4, accepted: AUD-386 (the previous address held in the notice job for up to 7 days).
+- P4, open: AUD-387 (no undo link from the previous address).
+- P4, fixed: AUD-388 (a role-check test restored grants from a hard-coded list and broke the shared
+  test database when a column was added).
+
+### Independent review
+
+Verdict: approve with follow-ups; no P1. It confirmed authentication and permissions on every
+route, the Origin check, the password check and its throttle, token races, address normalisation,
+the grants and the invoice snapshot, and found:
+
+- P2: a pending email change survived a password reset, a password change and a lock, and a locked
+  account could still confirm (AUD-389).
+- P3: the form revealed taken addresses through the pending state (AUD-392); the copy said
+  contacts never see the organisation name (AUD-395).
+- P4: audit gaps (AUD-390), expired requests shown for ever (AUD-391), links not bound to their
+  address (AUD-393), the confirm page posting on load (AUD-394), the rename race between tabs
+  (AUD-396), smaller items (AUD-397), and a test whose 429 came from the wrong limit (AUD-398).
+
+Fixed: reset, change and lock cancel a pending change (the lock in migration 0031), a locked
+account's link is refused, and the current address is warned when a change is requested; requests
+expire with their link and stay pending for a taken address too; links store their address; the
+confirm page waits for **Confirm new address**; the rename names its organisation; addresses and
+cancellations are audited. Accepted: the user's own name in the confirmation email (AUD-397).
+Ten more mutation checks, each caught. After the fixes: `npm run check`, the security matrix and
+privileges tests, and `npm run e2e` pass (figures in the project status).

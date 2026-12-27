@@ -320,6 +320,36 @@ Visual regression baselines once the design stabilises; load tests for imports a
 - E2E `admin.spec.ts` (desktop and mobile): an administrator granted as the CLI does enters a computed code, opens monitoring, suspends an organisation (its member sees the notice), finds it in the audit log, reactivates and leaves; customers find no portal. `admin-screenshots.spec.ts` writes `docs/screenshots/admin/`.
 - Mutation checks (14): session tie, replay step, AUD-023 policy, delivery, form and both tick filters, maintenance gate and exemption, alert repeat window, the lock filter; all caught (AUD-274).
 
+## Account settings (slice 22a)
+
+- `test/settings.test.ts` (11), through HTTP: a name with a header injection refused; a password
+  change needs the current password, keeps the session it was made in, ends the others, voids an
+  earlier reset link and emails a notice; wrong current passwords count towards the sign-in limit
+  (429 for the right password and for sign-in too); an email change takes effect only when the
+  link in the new inbox is opened, only the newest link works, a cancelled change has none, links
+  sent to the old address die with it, the previous address is told; an address another account
+  uses gets a notice (no link, naming no one) and the request is answered the same; an address
+  taken after the link was sent is refused with 409; a rename keeps the slug, is audited with both
+  names, and is refused to a marketing manager.
+- Seven mutation checks, each caught: the session kept by a password change, the password needed
+  for an email change, wrong passwords counted, the rename permission, the taken-address notice,
+  and reset links voided by an email change and by a password change.
+- After the independent review, `settings.test.ts` (14) adds: a pending change cancelled by a
+  password reset and by a change (the link already sent fails), a link refused for a locked
+  account, an expired request (and no longer shown) and an address no longer pending; the current
+  address warned at request time; addresses in the audit rows and a cancelled change audited; a
+  taken address left pending like any other; verification links voided too; a rename refused for
+  an organisation that is no longer active. The context lowers the sign-in failure limit to 3, so
+  the shared-throttle test's 429 can only come from that throttle. `admin.test.ts`: a lock cancels
+  a pending change and its link. Ten more mutation checks, each caught (one on the lock function in
+  the test database).
+- `tenancy.test.ts` pins the new column's grants; the security matrix lists the account routes as
+  self-service and the confirmation as public by token.
+- Web: `AccountPage.test.tsx` (3), `OrganisationSettingsPage.test.tsx` (3),
+  `ConfirmEmailPage.test.tsx` (2, nothing is sent until **Confirm new address**). E2E `account.spec.ts`: rename, name, password and an email
+  change through the real inbox, then sign-in with the new address and password, on desktop and
+  mobile.
+
 ## Security test pass (slice 21d)
 
 `apps/api/test/security-matrix.test.ts` checks every registered route (218): 401 without

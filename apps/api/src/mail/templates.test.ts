@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  emailChangeRequestedTemplate,
+  emailChangeTakenTemplate,
+  emailChangeTemplate,
+  emailChangedTemplate,
   escapeHtml,
   invitationTemplate,
   passwordResetTemplate,
@@ -31,6 +35,31 @@ describe('platform email templates', () => {
   it('states the reset link expiry', () => {
     const email = passwordResetTemplate({ name: 'Ada', url: 'https://x/r', validMinutes: 60 });
     expect(email.text).toContain('60 minutes');
+  });
+
+  it('escapes names and addresses in the email change messages', () => {
+    const change = emailChangeTemplate({
+      name: '<b>Ada</b>',
+      newEmail: 'a&b@example.com',
+      url: 'https://x/confirm-email?token=t',
+      validHours: 24,
+    });
+    expect(change.html).toContain('&lt;b&gt;Ada&lt;/b&gt;');
+    expect(change.html).toContain('a&amp;b@example.com');
+    expect(change.text).toContain('24 hours');
+    const changed = emailChangedTemplate({ name: 'Ada', newEmail: '<x>@example.com' });
+    expect(changed.html).not.toContain('<x>');
+    const requested = emailChangeRequestedTemplate({
+      name: 'Ada',
+      newEmail: 'x"y@example.com',
+      resetUrl: 'https://x/forgot-password',
+    });
+    expect(requested.html).toContain('x&quot;y@example.com');
+    expect(requested.html).toContain('href="https://x/forgot-password"');
+    // The notice to a taken address names no one.
+    expect(emailChangeTakenTemplate({ signInUrl: 'https://x/login' }).text).toContain(
+      'https://x/login',
+    );
   });
 
   it('escapes all HTML-significant characters', () => {

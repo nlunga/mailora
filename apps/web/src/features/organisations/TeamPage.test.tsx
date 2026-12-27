@@ -6,7 +6,7 @@ import TeamPage from './TeamPage';
 
 function meAs(role: OrganisationRole, emailVerified = true): MeResponse {
   return {
-    user: { id: 'u1', name: 'Me', email: 'me@example.com', emailVerified },
+    user: { id: 'u1', name: 'Me', email: 'me@example.com', emailVerified, pendingEmail: null },
     organisations: [{ id: 'o1', name: 'Acme', slug: 'acme', role }],
     activeOrganisation: {
       id: 'o1',

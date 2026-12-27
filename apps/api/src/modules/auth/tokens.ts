@@ -4,11 +4,12 @@ import type { Executor } from '../../db/client.js';
 import { userTokens } from '../../db/schema/index.js';
 import { hashToken } from './sessions.js';
 
-export type UserTokenPurpose = 'email_verification' | 'password_reset';
+export type UserTokenPurpose = 'email_verification' | 'password_reset' | 'email_change';
 
 export const TOKEN_TTL_MS: Record<UserTokenPurpose, number> = {
   email_verification: 48 * 3600 * 1000,
   password_reset: 60 * 60 * 1000,
+  email_change: 24 * 3600 * 1000,
 };
 
 export const INVITATION_TTL_MS = 7 * 24 * 3600 * 1000;
@@ -25,6 +26,8 @@ export async function issueUserToken(
   tx: Executor,
   userId: string,
   purpose: UserTokenPurpose,
+  /** For `email_change`: the address the link confirms. */
+  address?: string,
 ): Promise<string> {
   await tx
     .delete(userTokens)
@@ -40,6 +43,7 @@ export async function issueUserToken(
     userId,
     purpose,
     tokenHash: hashToken(token),
+    address: address ?? null,
     expiresAt: new Date(Date.now() + TOKEN_TTL_MS[purpose]),
   });
   return token;
@@ -93,4 +97,27 @@ export async function isUsableUserToken(
     )
     .limit(1);
   return Boolean(row);
+}
+
+/**
+ * Consume an `email_change` link: its user and the address it was sent to, or
+ * null. Atomic like consumeUserToken.
+ */
+export async function consumeEmailChangeToken(
+  tx: Executor,
+  rawToken: string,
+): Promise<{ userId: string; address: string | null } | null> {
+  const [row] = await tx
+    .update(userTokens)
+    .set({ usedAt: sql`now()` })
+    .where(
+      and(
+        eq(userTokens.tokenHash, hashToken(rawToken)),
+        eq(userTokens.purpose, 'email_change'),
+        isNull(userTokens.usedAt),
+        gt(userTokens.expiresAt, sql`now()`),
+      ),
+    )
+    .returning({ userId: userTokens.userId, address: userTokens.address });
+  return row ?? null;
 }

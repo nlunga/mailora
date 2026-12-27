@@ -330,7 +330,8 @@ describe('credential isolation (AUD-022)', () => {
 });
 
 describe('startup role check (AUD-022 drift)', () => {
-  const COLUMNS = 'id, email, name, email_verified_at, created_at, updated_at, locked_at';
+  const COLUMNS =
+    'id, email, name, email_verified_at, created_at, updated_at, locked_at, pending_email, pending_email_expires_at';
 
   it('accepts the restricted application role', async () => {
     expect(await checkRestrictedRole(ctx.database.pool)).toBeNull();
@@ -354,7 +355,7 @@ describe('startup role check (AUD-022 drift)', () => {
     } finally {
       await ctx.owner.query('REVOKE UPDATE ON users FROM mailora_app');
       await ctx.owner.query(
-        'GRANT UPDATE (email, name, password_hash, email_verified_at, updated_at) ON users TO mailora_app',
+        'GRANT UPDATE (email, name, password_hash, email_verified_at, updated_at, pending_email, pending_email_expires_at) ON users TO mailora_app',
       );
     }
     await ctx.owner.query('GRANT SELECT ON platform_admins TO mailora_app');

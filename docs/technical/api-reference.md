@@ -41,7 +41,7 @@ permission on every organisation route; the web app only hides what a role canno
 
 ## Application API
 
-The 203 routes the web app and the super-admin portal use (session cookie, origin
+The 209 routes the web app and the super-admin portal use (session cookie, origin
 check on changes), plus the public endpoints marked "no session". Paths are as registered;
 `:name` is a path parameter.
 
@@ -68,6 +68,7 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 
 | Method | Path |
 | ------ | ---- |
+| POST | `/api/auth/email-change/confirm` |
 | POST | `/api/auth/login` |
 | POST | `/api/auth/logout` |
 | GET | `/api/auth/me` |
@@ -278,6 +279,7 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 
 | Method | Path |
 | ------ | ---- |
+| PATCH | `/api/organisation` |
 | GET | `/api/organisation/invitations` |
 | POST | `/api/organisation/invitations` |
 | DELETE | `/api/organisation/invitations/:id` |
@@ -397,6 +399,15 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 | ------ | ---- |
 | GET | `/api/unsubscribe/:token` |
 | POST | `/api/unsubscribe/:token` |
+
+### account
+
+| Method | Path |
+| ------ | ---- |
+| POST | `/api/account/email` |
+| DELETE | `/api/account/email` |
+| POST | `/api/account/password` |
+| PATCH | `/api/account/profile` |
 
 ## Public API (v1)
 

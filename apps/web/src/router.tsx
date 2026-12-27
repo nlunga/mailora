@@ -47,6 +47,10 @@ export const router = createBrowserRouter([
     children: [
       { path: '/verify-email', element: page(() => import('./features/auth/VerifyEmailPage')) },
       {
+        path: '/confirm-email',
+        element: page(() => import('./features/account/ConfirmEmailPage')),
+      },
+      {
         path: '/reset-password',
         element: page(() => import('./features/auth/ResetPasswordPage')),
       },
@@ -157,6 +161,14 @@ export const router = createBrowserRouter([
           { path: 'designs', element: page(() => import('./features/designs/DesignsPage')) },
           { path: 'templates', element: page(() => import('./features/designs/TemplatesPage')) },
           { path: 'brand', element: page(() => import('./features/designs/BrandKitsPage')) },
+          {
+            path: 'settings/account',
+            element: page(() => import('./features/account/AccountPage')),
+          },
+          {
+            path: 'settings/organisation',
+            element: page(() => import('./features/organisations/OrganisationSettingsPage')),
+          },
           {
             path: 'settings/team',
             element: page(() => import('./features/organisations/TeamPage')),

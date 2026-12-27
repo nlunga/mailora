@@ -94,20 +94,125 @@ export function passwordResetTemplate(input: {
   };
 }
 
-export function passwordChangedTemplate(input: { name: string; resetUrl: string }): RenderedEmail {
+export function passwordChangedTemplate(input: {
+  name: string;
+  resetUrl: string;
+  /** Changed while signed in: that session stays; reset by email: every session ends. */
+  signedOut?: 'all' | 'others';
+}): RenderedEmail {
   const subject = 'Your Mailora password was changed';
+  const sessions =
+    input.signedOut === 'others'
+      ? 'and your other sessions were signed out'
+      : 'and all your sessions were signed out';
   return {
     subject,
-    text: `Hi ${input.name},\n\nThe password for your Mailora account was just changed, and all your sessions were signed out.\n\nIf this wasn't you, reset your password now: ${input.resetUrl}\n`,
+    text: `Hi ${input.name},\n\nThe password for your Mailora account was just changed, ${sessions}.\n\nIf this wasn't you, reset your password now: ${input.resetUrl}\n`,
     html: layout({
-      preheader: 'Your password was changed and all sessions were signed out.',
+      preheader: `Your password was changed, ${sessions}.`,
       heading: subject,
       paragraphs: [
         `Hi ${escapeHtml(input.name)},`,
-        'The password for your Mailora account was just changed, and all your sessions were signed out.',
+        `The password for your Mailora account was just changed, ${sessions}.`,
         `If this wasn't you, <a href="${escapeHtml(input.resetUrl)}" style="color:#3033b4">reset your password now</a>.`,
       ],
       footnote: 'You are receiving this security notice because of a change to your account.',
+    }),
+  };
+}
+
+/** To the new address: confirming it changes the account's email (slice 22a). */
+export function emailChangeTemplate(input: {
+  name: string;
+  newEmail: string;
+  url: string;
+  validHours: number;
+}): RenderedEmail {
+  const subject = 'Confirm your new email address';
+  return {
+    subject,
+    text: `Hi ${input.name},\n\nYou asked to use ${input.newEmail} for your Mailora account. Confirm it by opening this link:\n\n${input.url}\n\nThe link expires in ${input.validHours} hours. Until then you keep signing in with your current address. If you did not ask for this, ignore this email: nothing changes.\n`,
+    html: layout({
+      preheader: 'Confirm this address to start using it for Mailora.',
+      heading: subject,
+      paragraphs: [
+        `Hi ${escapeHtml(input.name)},`,
+        `You asked to use <strong>${escapeHtml(input.newEmail)}</strong> for your Mailora account. Until you confirm it, you keep signing in with your current address.`,
+      ],
+      action: { label: 'Confirm new address', url: input.url },
+      footnote: `This link expires in ${input.validHours} hours. If you did not ask for this, ignore this email: nothing changes.`,
+    }),
+  };
+}
+
+/**
+ * To the current address as soon as a change is requested: a password reset
+ * cancels the change, so the owner can stop a takeover (AUD-389).
+ */
+export function emailChangeRequestedTemplate(input: {
+  name: string;
+  newEmail: string;
+  resetUrl: string;
+}): RenderedEmail {
+  const subject = 'Someone asked to change your Mailora email address';
+  return {
+    subject,
+    text: `Hi ${input.name},\n\nSomeone signed in to your Mailora account asked to move it to ${input.newEmail}. Nothing changes until a link sent to that address is opened.\n\nIf this was you, there is nothing to do. If it wasn't, reset your password now: that cancels the change and signs everyone out. ${input.resetUrl}\n`,
+    html: layout({
+      preheader: 'Nothing changes until the new address confirms it.',
+      heading: subject,
+      paragraphs: [
+        `Hi ${escapeHtml(input.name)},`,
+        `Someone signed in to your Mailora account asked to move it to <strong>${escapeHtml(input.newEmail)}</strong>. Nothing changes until a link sent to that address is opened.`,
+        "If this was you, there is nothing to do. If it wasn't, reset your password now: that cancels the change and signs everyone out.",
+      ],
+      action: { label: 'Reset my password', url: input.resetUrl },
+      footnote: 'You are receiving this security notice because of a change to your account.',
+    }),
+  };
+}
+
+/**
+ * To a requested address that another account already uses, instead of a
+ * link. The request stays pending until it expires, as an unconfirmed one
+ * does, so the requester cannot tell the two apart (AUD-392).
+ */
+export function emailChangeTakenTemplate(input: { signInUrl: string }): RenderedEmail {
+  const subject = 'This address already has a Mailora account';
+  return {
+    subject,
+    text: `Someone asked to move a Mailora account to this email address. This address already belongs to a Mailora account, so nothing changed.\n\nIf it was you, sign in with this address instead: ${input.signInUrl}\n\nIf not, you can ignore this email.\n`,
+    html: layout({
+      preheader: 'Nothing changed: this address already has an account.',
+      heading: subject,
+      paragraphs: [
+        'Someone asked to move a Mailora account to this email address. This address already belongs to a Mailora account, so nothing changed.',
+        `If it was you, <a href="${escapeHtml(input.signInUrl)}" style="color:#3033b4">sign in with this address</a> instead.`,
+      ],
+      footnote: 'If this was not you, you can ignore this email.',
+    }),
+  };
+}
+
+/**
+ * To the previous address once the change is confirmed. There is no undo link
+ * (AUD-387); the notice sent when the change was requested is the chance to
+ * stop it.
+ */
+export function emailChangedTemplate(input: { name: string; newEmail: string }): RenderedEmail {
+  const subject = 'Your Mailora email address was changed';
+  return {
+    subject,
+    text: `Hi ${input.name},\n\nThe email address for your Mailora account was changed to ${input.newEmail}. Sign-in, password reset and account emails now go there.\n\nIf this wasn't you, contact whoever runs this Mailora service at once, so they can lock the account.\n`,
+    html: layout({
+      preheader: 'Sign-in and account emails now go to the new address.',
+      heading: subject,
+      paragraphs: [
+        `Hi ${escapeHtml(input.name)},`,
+        `The email address for your Mailora account was changed to <strong>${escapeHtml(input.newEmail)}</strong>. Sign-in, password reset and account emails now go there.`,
+        "If this wasn't you, contact whoever runs this Mailora service at once, so they can lock the account.",
+      ],
+      footnote: 'You are receiving this security notice at your previous address.',
     }),
   };
 }

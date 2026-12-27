@@ -1,12 +1,16 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, isNull, ne, sql } from 'drizzle-orm';
 import { FORM_LIMITS, ROLE_LABELS, formatRand } from '@mailora/shared';
 import type { Database } from '../db/client.js';
-import { invitations, organisations, users } from '../db/schema/index.js';
+import { invitations, organisations, userTokens, users } from '../db/schema/index.js';
 import { withTenant } from '../db/tenant.js';
 import type { Mailer } from '../mail/mailer.js';
 import {
   billingNoticeTemplate,
   billingReceiptTemplate,
+  emailChangeRequestedTemplate,
+  emailChangeTakenTemplate,
+  emailChangeTemplate,
+  emailChangedTemplate,
   formConfirmationTemplate,
   invitationTemplate,
   passwordChangedTemplate,
@@ -162,6 +166,8 @@ export async function handlePlatformEmail(
       name: users.name,
       email: users.email,
       verifiedAt: users.emailVerifiedAt,
+      pendingEmail: users.pendingEmail,
+      pendingEmailExpiresAt: users.pendingEmailExpiresAt,
     })
     .from(users)
     .where(eq(users.id, job.userId))
@@ -205,9 +211,98 @@ export async function handlePlatformEmail(
         passwordChangedTemplate({
           name: user.name,
           resetUrl: `${deps.appOrigin}/forgot-password`,
+          signedOut: job.signedOut ?? 'all',
         }),
       );
+    case 'email-change':
+      return sendEmailChange(deps, user, link);
+    case 'email-change-requested': {
+      // Read at send time: a change already confirmed or cancelled needs no notice.
+      if (
+        !user.pendingEmail ||
+        !user.pendingEmailExpiresAt ||
+        user.pendingEmailExpiresAt <= new Date()
+      ) {
+        return { status: 'skipped', reason: 'no change pending' };
+      }
+      return send(
+        deps,
+        user.email,
+        emailChangeRequestedTemplate({
+          name: user.name,
+          newEmail: user.pendingEmail,
+          resetUrl: `${deps.appOrigin}/forgot-password`,
+        }),
+      );
+    }
+    case 'email-changed':
+      return send(
+        deps,
+        job.previousEmail,
+        emailChangedTemplate({ name: user.name, newEmail: user.email }),
+      );
   }
+}
+
+/**
+ * The confirmation link for a requested address, or, when another account
+ * already uses it, a notice to that address instead. Either way the request
+ * stays pending until it expires, so the requester cannot tell which (AUD-392).
+ * The token names the address and is committed before sending; a retry
+ * replaces it.
+ */
+async function sendEmailChange(
+  deps: PlatformEmailDeps,
+  user: { id: string; name: string },
+  link: (path: string, token: string) => string,
+): Promise<PlatformEmailOutcome> {
+  const prepared = await deps.db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({ pendingEmail: users.pendingEmail })
+      .from(users)
+      .where(and(eq(users.id, user.id), gt(users.pendingEmailExpiresAt, sql`now()`)))
+      .for('update')
+      .limit(1);
+    const address = current?.pendingEmail;
+    if (!address) return null;
+    const [taken] = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.email, address), ne(users.id, user.id)))
+      .limit(1);
+    if (taken) {
+      // No link: void any from an earlier attempt of this job.
+      await tx
+        .delete(userTokens)
+        .where(
+          and(
+            eq(userTokens.userId, user.id),
+            eq(userTokens.purpose, 'email_change'),
+            isNull(userTokens.usedAt),
+          ),
+        );
+      return { address, token: null };
+    }
+    return { address, token: await issueUserToken(tx, user.id, 'email_change', address) };
+  });
+  if (!prepared) return { status: 'skipped', reason: 'no change pending' };
+  if (!prepared.token) {
+    return send(
+      deps,
+      prepared.address,
+      emailChangeTakenTemplate({ signInUrl: `${deps.appOrigin}/login` }),
+    );
+  }
+  return send(
+    deps,
+    prepared.address,
+    emailChangeTemplate({
+      name: user.name,
+      newEmail: prepared.address,
+      url: link('/confirm-email', prepared.token),
+      validHours: TOKEN_TTL_MS.email_change / 3_600_000,
+    }),
+  );
 }
 
 async function sendPlatformAlert(

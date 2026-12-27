@@ -103,7 +103,13 @@ describe('role enforcement', () => {
     const auth = {
       sessionId: 'n/a',
       activeOrganisationId: alice.orgId,
-      user: { id: alice.userId, name: 'Alice', email: alice.email, emailVerified: false },
+      user: {
+        id: alice.userId,
+        name: 'Alice',
+        email: alice.email,
+        emailVerified: false,
+        pendingEmail: null,
+      },
     };
     await expect(
       inActiveOrganisation(ctx.database.db, auth, 'billing:manage', async () => 'ran'),
@@ -252,6 +258,11 @@ describe('schema guards', () => {
     expect(await column('users', 'locked_at', 'SELECT')).toBe(true);
     expect(await column('users', 'locked_at', 'UPDATE')).toBe(false);
     expect(await column('users', 'email', 'UPDATE')).toBe(true);
+    // The requested new address (slice 22a, migration 0030).
+    expect(await column('users', 'pending_email', 'SELECT')).toBe(true);
+    expect(await column('users', 'pending_email', 'UPDATE')).toBe(true);
+    expect(await column('users', 'pending_email_expires_at', 'SELECT')).toBe(true);
+    expect(await column('users', 'pending_email_expires_at', 'UPDATE')).toBe(true);
     expect(await column('organisations', 'name', 'UPDATE')).toBe(true);
     expect(await column('organisations', 'id', 'UPDATE')).toBe(false);
     // Invoice numbers come only from the issuing function (migration 0026).

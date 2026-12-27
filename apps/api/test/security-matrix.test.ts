@@ -26,6 +26,7 @@ import { FORM_TEMPLATES, defaultBrandKit, starterDocument } from '@mailora/share
 import {
   COOKIE,
   ORIGIN,
+  STRONG_PASSWORD,
   createTestContext,
   resetDatabase,
   uniqueEmail,
@@ -48,6 +49,7 @@ const PUBLIC = new Map<string, string>([
   ['POST /api/auth/verify-email', 'emailed one-time token'],
   ['POST /api/auth/password-reset/request', 'forgotten password'],
   ['POST /api/auth/password-reset/confirm', 'emailed one-time token'],
+  ['POST /api/auth/email-change/confirm', 'emailed one-time token, opened from the new inbox'],
   ['POST /api/invitations/preview', 'emailed invitation token'],
   ['POST /api/invitations/accept-new', 'emailed invitation token'],
   ['GET /api/unsubscribe/:token', 'signed unsubscribe link'],
@@ -78,6 +80,11 @@ const originExempt = (url: string) =>
 /** Write routes any member may use on their own account. */
 const SELF_SERVICE = new Set([
   'POST /api/auth/logout',
+  // One's own account settings (slice 22a), whatever the role.
+  'PATCH /api/account/profile',
+  'POST /api/account/password',
+  'POST /api/account/email',
+  'DELETE /api/account/email',
   'POST /api/auth/verify-email/resend',
   'POST /api/organisations',
   'POST /api/organisations/switch',
@@ -203,6 +210,16 @@ const formInput = (audienceId: string) => {
 function bodyFor(k: string, ids: Ids): unknown {
   const bodies: Record<string, () => unknown> = {
     'POST /api/organisations': () => ({ name: 'Second Org' }),
+    'PATCH /api/organisation': () => ({ organisationId: ids.orgId, name: 'Renamed Org' }),
+    'PATCH /api/account/profile': () => ({ name: 'Renamed Person' }),
+    'POST /api/account/password': () => ({
+      currentPassword: STRONG_PASSWORD,
+      newPassword: 'another-long-passphrase',
+    }),
+    'POST /api/account/email': () => ({
+      email: uniqueEmail('moved'),
+      currentPassword: STRONG_PASSWORD,
+    }),
     'POST /api/organisations/switch': () => ({ organisationId: ids.orgId }),
     'POST /api/organisation/invitations': () => ({ email: uniqueEmail('x'), role: 'analyst' }),
     'PATCH /api/organisation/members/:userId': () => ({ role: 'admin' }),

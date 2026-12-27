@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { ORGANISATION_ROLES } from '../permissions.js';
-import { emailSchema, passwordSchema, personNameSchema } from './auth.js';
+import {
+  PASSWORD_MAX_LENGTH,
+  emailSchema,
+  organisationNameSchema,
+  passwordSchema,
+  personNameSchema,
+} from './auth.js';
 
 /** Emailed one-time tokens are 43-character base64url strings; allow some slack. */
 export const tokenSchema = z
@@ -39,3 +45,39 @@ export const acceptInvitationNewAccountSchema = z.object({
   password: passwordSchema,
 });
 export type AcceptInvitationNewAccountInput = z.infer<typeof acceptInvitationNewAccountSchema>;
+
+/** The current password, to confirm a sensitive change: no length policy (as at sign-in). */
+const currentPasswordSchema = z
+  .string()
+  .min(1, 'Enter your current password')
+  .max(PASSWORD_MAX_LENGTH);
+
+/** Account settings (slice 22a, AUD-362). */
+export const updateProfileSchema = z.object({ name: personNameSchema });
+export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
+
+export const changePasswordSchema = z
+  .object({ currentPassword: currentPasswordSchema, newPassword: passwordSchema })
+  .refine((v) => v.newPassword !== v.currentPassword, {
+    message: 'Choose a password different from the current one',
+    path: ['newPassword'],
+  });
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+export const changeEmailSchema = z.object({
+  email: emailSchema,
+  currentPassword: currentPasswordSchema,
+});
+export type ChangeEmailInput = z.infer<typeof changeEmailSchema>;
+
+export const confirmEmailChangeSchema = z.object({ token: tokenSchema });
+
+/**
+ * Names the organisation meant, so a page left open after switching organisation
+ * in another tab cannot rename the wrong one.
+ */
+export const renameOrganisationSchema = z.object({
+  organisationId: z.uuid('Choose an organisation'),
+  name: organisationNameSchema,
+});
+export type RenameOrganisationInput = z.infer<typeof renameOrganisationSchema>;
