@@ -109,6 +109,30 @@ open or click rate in the sample (ties to the earlier version) and the results
 claims held recipients in batches, giving each the winning version.
 `POST /api/campaigns/:id/ab-winner` does the same for a person with `campaigns:send`.
 
+## Transactional emails
+
+ADR-0028. A campaign of kind `transactional` has `data_fields` instead of an audience; its merge
+tags add `data.<key>` (`transactionalMergeTags`), and its checks skip the recipient count and the
+unsubscribe link (`check.ts`). `POST /api/campaigns/:id/start` checks it, stores `sent_document`
+and sets `sending`; resuming it after a pause does the same again (`publishTransactional`), and
+drops the stored render, because a paused transactional email can be changed
+(`isCampaignChangeable`, also used by the design lock; not while paused for `plan_limit` or
+`suspended`, which resume by themselves). `PATCH` refuses settings of the other kind
+(`requireSettingsForKind`).
+
+Delivery stores a render only under the campaign's row lock and while `sent_document` is still the
+one rendered, and reuses a render stored first by another run. Each run keeps the stored render's
+`created_at` and `claimBatch` stops it if a newer one replaced it. `prepareTracking` takes the
+links already numbered (`known`), so a URL keeps its `campaign_links.idx` across versions. A render
+failure pauses a transactional email (`pause_cause = 'content'`) instead of failing it.
+
+API v1 (`modules/api-v1/transactional.ts`) adds one `campaign_recipients` row per request with
+`transactional = true`, the request's `data` and `idempotency_key`, after the checks (live email,
+declared fields, a repeated key, the month's emails less waiting messages, the address as a
+contact), and wakes delivery while sending (`jobs/wake.ts`). Delivery treats the kind as an automation email does (goes idle, rolls up
+stats when marked) but skips the subscription check and the list headers, and clears `data`
+when the message is settled.
+
 ## Test emails
 
 Up to five organisation members at a time (`campaigns.test-email`), with a "[Test]" subject prefix.

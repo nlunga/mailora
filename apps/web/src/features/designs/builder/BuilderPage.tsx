@@ -16,6 +16,7 @@ import {
   designNameSchema,
   emailDocumentSchema,
   knownMergeTags,
+  transactionalMergeTags,
   lintEmailDocument,
   normaliseDescription,
   restoreMergeTags,
@@ -147,19 +148,29 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
   const drag = useRef<DragPayload | null>(null);
   const fields = useCustomFields();
 
+  // A transactional email also has its data fields, {{data.<key>}} (ADR-0028).
+  const dataFields = design.campaign?.dataFields;
   const mergeTagSet = useMemo(
-    () => knownMergeTags((fields.data ?? []).map((f) => f.key)),
-    [fields.data],
+    () =>
+      transactionalMergeTags(
+        knownMergeTags((fields.data ?? []).map((f) => f.key)),
+        dataFields ?? [],
+      ),
+    [fields.data, dataFields],
   );
+  const transactional = design.campaign?.kind === 'transactional';
   const mergeTags = useMemo(() => [...mergeTagSet].sort(), [mergeTagSet]);
   const kits = useBrandKits();
   const brandKit = kits.data?.find((k) => k.id === state.doc.settings.brandKitId);
   const issues = useMemo(
     () => [
-      ...lintEmailDocument(state.doc, { mergeTags: mergeTagSet }),
+      // A transactional email (a receipt, a reset link) needs no unsubscribe link.
+      ...lintEmailDocument(state.doc, { mergeTags: mergeTagSet }).filter(
+        (i) => !(transactional && i.code === 'UNSUBSCRIBE_MISSING'),
+      ),
       ...(brandKit ? brandIssues(state.doc, brandKit.kit, brandKit.name) : []),
     ],
-    [state.doc, mergeTagSet, brandKit],
+    [state.doc, mergeTagSet, brandKit, transactional],
   );
   // Keyed on the issues' content, not the array: typing rarely changes the
   // issues, and an unchanged map lets canvas rows skip re-rendering.
@@ -567,6 +578,7 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
                 <Canvas />
               ) : (
                 <PreviewPane
+                  designId={design.id}
                   doc={state.doc}
                   device={device}
                   organisationName={session.activeOrganisation?.name ?? 'Your organisation'}

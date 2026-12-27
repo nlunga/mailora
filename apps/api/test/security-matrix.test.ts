@@ -155,6 +155,7 @@ const ID_BY_PREFIX: [string, keyof Ids][] = [
   ['/api/admin/organisations/', 'orgId'],
   ['/api/v1/contacts/', 'contact'],
   ['/api/v1/campaigns/', 'campaign'],
+  ['/api/v1/transactional/', 'campaign'],
   ['/api/admin/users/', 'userId'],
   ['/api/organisation/invitations/', 'invitation'],
   ['/api/organisation/members/', 'member'],
@@ -186,6 +187,8 @@ const PARAM_IDS: Record<string, keyof Ids> = {
   deliveryId: 'delivery',
   reference: 'reference',
   domainId: 'domain',
+  // Any number: test/transactional.test.ts checks another organisation's message.
+  messageId: 'delivery',
 };
 
 /** A path with the victim's ids, or with ids that exist nowhere (`ids` null). */
@@ -195,7 +198,7 @@ function fill(url: string, ids: Ids | null): string {
     if (name === 'file') return 'x.png';
     if (name === 'token' || name === 'publicId') return randomUUID();
     if (name === 'key') return url.includes('/plans/') ? 'starter' : 'signups_enabled';
-    const numeric = name === 'runId' || name === 'deliveryId';
+    const numeric = name === 'runId' || name === 'deliveryId' || name === 'messageId';
     if (!ids) {
       if (numeric) return '987654321';
       return name === 'reference' ? `mlr-${'0'.repeat(24)}` : randomUUID();
@@ -223,6 +226,7 @@ const formInput = (audienceId: string) => {
 /** A valid body for each write route that checks its body, built from `ids`. */
 function bodyFor(k: string, ids: Ids): unknown {
   const bodies: Record<string, () => unknown> = {
+    'POST /api/v1/transactional/:id/send': () => ({ to: 'matrix@example.org' }),
     'POST /api/organisations': () => ({ name: 'Second Org' }),
     'PATCH /api/organisation': () => ({ organisationId: ids.orgId, name: 'Renamed Org' }),
     'PATCH /api/account/profile': () => ({ name: 'Renamed Person' }),

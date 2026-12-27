@@ -11,14 +11,17 @@ _Administrators and owners manage integrations; marketing managers and analysts 
 
 1. Choose **New API key**, give it a name (such as "Online shop") and tick only the access it needs:
 
-   | Access (as shown)                             | Scope            |
-   | --------------------------------------------- | ---------------- |
-   | **Read contacts, audiences, tags and fields** | `contacts:read`  |
-   | **Create, change and delete contacts**        | `contacts:write` |
-   | **Read campaigns and their results**          | `campaigns:read` |
-   | **Send orders and abandoned carts**           | `events:write`   |
+   | Access (as shown)                             | Scope                |
+   | --------------------------------------------- | -------------------- |
+   | **Read contacts, audiences, tags and fields** | `contacts:read`      |
+   | **Create, change and delete contacts**        | `contacts:write`     |
+   | **Read campaigns and their results**          | `campaigns:read`     |
+   | **Send orders and abandoned carts**           | `events:write`       |
+   | **Send transactional emails**                 | `transactional:send` |
 
    `contacts:write` includes deleting contacts permanently: give it only to systems that need it.
+   `transactional:send` sends your started
+   [transactional emails](./campaigns.md#transactional-emails) to any address.
 
 2. Copy the key now: it is shown only once. Store it in your system's secret settings, never in a
    website's code.

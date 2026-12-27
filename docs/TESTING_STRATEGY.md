@@ -481,6 +481,43 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
   `ContactsPage.test.tsx` and `AuditLogPage.test.tsx` ask for exports with the filters shown.
 - E2E `exports.spec.ts`: export contacts, wait for the worker, download the file and read it.
 
+## Slice D2: transactional emails (2026-12-27)
+
+- API `transactional.test.ts`: the checks (no audience, no unsubscribe link needed, the data tags
+  known and an undeclared one still unknown); settings of the other kind refused; started, never
+  scheduled; both kinds listed. Sending: refused before it starts, unknown fields and long values
+  refused, a new address made a contact in no audience, an unsubscribed person still sent to, two
+  messages to one person, an idempotency key returning the first message, the data in the subject
+  and email with a fallback, no list headers, the status route, data deleted once sent, still
+  open afterwards, usage counted. Suppressed addresses skipped; locked while live, changeable while
+  paused with requests kept and no delivery queued, a broken change refused on resume, the changed
+  email sent after it; stopped emails refusing requests and their waiting data deleted. Another
+  organisation's email and message, a regular recipient not a message, `campaigns:send` to start,
+  the monthly email limit. The scope table in `api-v1.test.ts` and the route matrix cover both
+  routes.
+- Web `CampaignPage.test.tsx`: data fields instead of recipients, adding a field (invalid and
+  repeated keys refused), the example request, starting; locked while live, changeable while
+  paused. `CampaignsPage.test.tsx`: the kind sent on create.
+- Mutation checks, caught (17 of 17): the unsubscribed exemption, list headers, data kept after
+  sending, completing instead of staying open, no idempotency, undeclared fields, a regular
+  recipient read as a message, delivery queued while paused, the monthly limit, no new check and
+  render on resume, data kept on cancel, the unsubscribe rule, settings of the other kind,
+  scheduling a transactional email.
+- After the review: ten concurrent requests; a request bringing a delayed delivery run forward;
+  data kept through a temporary failure and escaped in the email; waiting data deleted with its
+  contact (the trigger dropped in the test database made it fail); the 32 KB limit as 400; a key
+  reused for another address refused and a retry replayed after a stop; waiting messages counted
+  against the month's emails; no change while Mailora resumes it by itself (API, design lock and
+  web); link numbers kept across versions, with an old URL reused in the new one; a render failure
+  pausing, never failing or deletable; a render of a replaced version not stored, a run stopping
+  when its render is replaced, a render stored first by another run used; the preview knowing the
+  data tags (and not another organisation's design). Web: start disabled while the checks fail.
+- Mutation checks of the fixes, caught (13 of 13): link numbers not kept, a replaced render stored,
+  a stored render not reused, no stop on a replaced render, failing instead of pausing, key reuse,
+  waiting messages not counted, no wake, the preview's unsubscribe filter, the contact trigger
+  (dropped in the test database), and the three strengthened earlier ones (delivery queued while
+  paused, the unsubscribe rule, scheduling refused for its own reason).
+
 ## Slice D1: A/B tests (2026-12-27)
 
 - API `ab-tests.test.ts`: the checks (subject missing, versions alike, a different sender name

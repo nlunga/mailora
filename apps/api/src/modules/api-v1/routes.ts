@@ -5,6 +5,7 @@
 import type { FastifyInstance } from 'fastify';
 import { apiV1CommerceRoutes } from './commerce.js';
 import { apiV1ContactRoutes } from './contacts.js';
+import { apiV1TransactionalRoutes } from './transactional.js';
 import { openApiDocument } from './openapi.js';
 import { registerApiV1Hooks, type ApiV1Options } from './plugin.js';
 
@@ -26,4 +27,5 @@ export async function apiV1Routes(app: FastifyInstance, options: ApiV1Options = 
   );
   await apiV1ContactRoutes(app);
   await apiV1CommerceRoutes(app);
+  await apiV1TransactionalRoutes(app);
 }

@@ -1,14 +1,15 @@
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { RenderPoolError, type RenderResult } from '@mailora/email';
 import {
   emailDocumentSchema,
   knownMergeTags,
+  transactionalMergeTags,
   NO_CONTROL_CHARACTERS,
   type EmailPreview,
 } from '@mailora/shared';
-import { customFields } from '../../db/schema/index.js';
+import { campaigns, customFields } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { requireAuth, userRateLimitKey } from '../../lib/http.js';
 import { inActiveOrganisation } from '../../lib/organisation-scope.js';
@@ -23,6 +24,8 @@ const previewLimit = {
 
 const previewBodySchema = z.object({
   document: emailDocumentSchema,
+  /** The design being previewed: a transactional email's has data fields (ADR-0028). */
+  designId: z.uuid().optional(),
   subject: z
     .string()
     .max(200)
@@ -106,10 +109,11 @@ export async function emailRoutes(app: FastifyInstance) {
     const auth = await requireAuth(request);
     const parsed = previewBodySchema.safeParse(request.body ?? {});
     if (!parsed.success) throw documentError(parsed.error);
-    const { document, subject } = parsed.data;
+    const { document, subject, designId } = parsed.data;
 
+    let transactional = false;
     const result: RenderResult = await renderAsUser(app, auth.user.id, request.log, async () => {
-      const fieldKeys = await inActiveOrganisation(
+      const { fieldKeys, dataFields } = await inActiveOrganisation(
         app.db,
         auth,
         'templates:read',
@@ -118,12 +122,28 @@ export async function emailRoutes(app: FastifyInstance) {
             .select({ key: customFields.key })
             .from(customFields)
             .where(eq(customFields.organisationId, organisationId));
-          return fields.map((f) => f.key);
+          const [transactional] = designId
+            ? await tx
+                .select({ dataFields: campaigns.dataFields })
+                .from(campaigns)
+                .where(
+                  and(
+                    eq(campaigns.organisationId, organisationId),
+                    eq(campaigns.designId, designId),
+                    eq(campaigns.kind, 'transactional'),
+                  ),
+                )
+            : [];
+          return {
+            fieldKeys: fields.map((f) => f.key),
+            dataFields: transactional ? transactional.dataFields : null,
+          };
         },
       );
+      transactional = dataFields !== null;
       // The database transaction is closed before the (slower) render.
       return app.renderer.render(document, {
-        mergeTags: knownMergeTags(fieldKeys),
+        mergeTags: transactionalMergeTags(knownMergeTags(fieldKeys), dataFields ?? []),
         title: subject,
         socialIconBaseUrl: app.config.EMAIL_SOCIAL_ICON_BASE_URL || undefined,
       });
@@ -132,7 +152,10 @@ export async function emailRoutes(app: FastifyInstance) {
     const response: EmailPreview = {
       html: result.html,
       text: result.text,
-      issues: result.issues,
+      // A transactional email needs no unsubscribe link (ADR-0028).
+      issues: transactional
+        ? result.issues.filter((i) => i.code !== 'UNSUBSCRIBE_MISSING')
+        : result.issues,
       sizeBytes: result.sizeBytes,
       merge: result.merge,
     };

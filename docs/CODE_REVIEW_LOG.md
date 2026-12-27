@@ -1654,6 +1654,50 @@ balanced HTML (Outlook comments included) in every layout tried.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
 
+## 2026-12-27: Slice D2, transactional emails (ADR-0028, migrations 0045 and 0046)
+
+- **Files/modules:** `modules/api-v1/transactional.ts` (new), `jobs/wake.ts` (new),
+  `jobs/delivery.ts`, `delivery/tracking.ts`, `modules/campaigns/{routes,check}.ts`,
+  `modules/designs/*`, `modules/email/routes.ts`, the OpenAPI document, shared campaign and
+  integration schemas, the campaign pages, the builder's merge tags and preview.
+- **Intended behaviour:** a campaign kind sent by an organisation's app to one address at a time
+  through API v1, with per-request data, an idempotency key and a status route.
+- **Reviewer type:** author self-review, then an independent review agent (read-only).
+
+### Checks executed (final state)
+
+| Command                              | Result                                                   |
+| ------------------------------------ | -------------------------------------------------------- |
+| `npm run check`                      | Pass: shared 130, email 36, API 849 (2 skipped), web 277 |
+| `npx prettier --check .`             | Pass                                                     |
+| `npm run docs:build`                 | Pass                                                     |
+| Drift check (`drizzle-kit generate`) | No schema changes                                        |
+| Migrations on a fresh database       | Pass, trigger present                                    |
+| `npm run e2e`                        | Pass: 60 passed, 6 skipped                               |
+| Mutation checks                      | 17 of 17, then 13 of 13 for the review fixes             |
+
+### Self-review
+
+- Sending checks run in order: the email, a repeated key, live, declared fields, the month's
+  emails, the contact. Delivery skips only the subscription check for this kind; suppression,
+  bounces and complaints still apply; data is cleared on every settled outcome.
+- Two first-pass gaps found by mutation checks were fixed: a test email with an unsubscribe link
+  hid the unsubscribe rule, and a deduplicated job hid delivery queued while paused.
+
+### Independent review
+
+Changes required: six P2s and nine P3s, recorded as AUD-500 to AUD-507. No P1: the reviewer found
+tenant isolation, scope checks, escaping of data values and header safety sound, and no conflict
+target relying on the old index.
+
+- **AUD-500 to AUD-505 (P2), fixed:** link numbers kept across versions; a render failure pauses;
+  no deadlock between concurrent requests; requests wake delivery; no change during automatic
+  pauses; data cleared with its contact and bursts refused at the month's limit.
+- **AUD-506, AUD-507 (P3):** fixed, one accepted (figures recomputed over all messages,
+  documented).
+
+The fixes were verified by tests and mutation checks, but not re-reviewed.
+
 ## 2026-12-27: Slice D1, A/B tests (ADR-0027, migrations 0043 and 0044)
 
 ### Self-review

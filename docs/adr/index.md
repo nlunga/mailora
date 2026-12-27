@@ -33,3 +33,4 @@ a later decision that changes one says so.
 | [0025](./0025-background-exports)                       | Background exports of contacts, campaign activity and the audit log: built by the worker, private to the requester, kept 7 days |
 | [0026](./0026-conditional-content)                      | Conditional content: rows shown only to contacts whose fields match, decided per recipient from one render                      |
 | [0027](./0027-ab-tests)                                 | A/B tests of subject lines and sender names on a random sample; the best open or click rate goes to everyone else               |
+| [0028](./0028-transactional-emails)                     | Transactional emails: designed in Mailora, started, and sent to one address at a time through API v1 with per-request data      |

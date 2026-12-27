@@ -156,8 +156,16 @@ const SCOPED: Array<[string, string, string, unknown?]> = [
   ['campaigns:read', 'GET', '/campaigns'],
   ['campaigns:read', 'GET', `/campaigns/${UUID}`],
   ['events:write', 'POST', '/events', ORDER],
+  ['transactional:send', 'POST', `/transactional/${UUID}/send`, { to: 's@example.org' }],
+  ['transactional:send', 'GET', '/transactional/messages/1'],
 ];
-const ALL_SCOPES = ['contacts:read', 'contacts:write', 'campaigns:read', 'events:write'];
+const ALL_SCOPES = [
+  'contacts:read',
+  'contacts:write',
+  'campaigns:read',
+  'events:write',
+  'transactional:send',
+];
 
 describe('scopes', () => {
   it('refuses every route to a key without its scope, and lets one with it through', async () => {
@@ -177,7 +185,7 @@ describe('scopes', () => {
     }
     const covered = new Set<string>();
     for (const [scope, method, url, body] of SCOPED) {
-      covered.add(`${method} /api/v1${url.replaceAll(UUID, ':id')}`);
+      covered.add(`${method} /api/v1${url.replaceAll(UUID, ':id').replace(/\/1$/, '/:id')}`);
       const refused = await v1(keys.get(`not:${scope}`)!, method, url, body);
       expect(refused.statusCode, `${method} ${url} without ${scope}`).toBe(403);
       const allowed = await v1(keys.get(`only:${scope}`)!, method, url, body);

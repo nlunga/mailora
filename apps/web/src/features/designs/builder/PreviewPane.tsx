@@ -41,10 +41,13 @@ export function PreviewPane({
   device,
   organisationName,
   onSelectIssue,
+  designId,
 }: {
   doc: EmailDocument;
   device: Device;
   organisationName: string;
+  /** The design previewed, so a transactional email's data tags are known (ADR-0028). */
+  designId?: string;
   onSelectIssue?: (issue: EmailIssue) => void;
 }) {
   const [tab, setTab] = useState<Tab>('email');
@@ -56,7 +59,7 @@ export function PreviewPane({
     let cancelled = false;
     const timer = setTimeout(() => {
       setLoading(true);
-      previewEmail(doc)
+      previewEmail(doc, { designId })
         .then((r) => {
           if (cancelled) return;
           setResult(r);
@@ -71,7 +74,7 @@ export function PreviewPane({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [doc]);
+  }, [doc, designId]);
 
   // Conditional sections (ADR-0026): every one by default, or as a contact with given values.
   const conditionFields = useMemo(

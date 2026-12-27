@@ -33,6 +33,7 @@ import { RenderPoolError } from '@mailora/email';
 import {
   DELIVERY_LIMITS,
   RESERVED_FIELD_KEYS,
+  transactionalMergeTags,
   emailDomain,
   fillMergeFields,
   personaliseText,
@@ -177,6 +178,8 @@ interface Content {
   html: string;
   text: string;
   merge: MergeFields;
+  /** When it was stored: a transactional email's run stops if a newer one replaced it. */
+  createdAt: Date;
 }
 
 interface Recipient {
@@ -189,6 +192,8 @@ interface Recipient {
   attempts: number;
   /** The A/B version (ADR-0027); null outside tests. */
   variant: number | null;
+  /** A transactional email's data from its request (ADR-0028). */
+  data: Record<string, string | number | boolean | null> | null;
 }
 
 interface Claimed {
@@ -256,7 +261,7 @@ export async function handleCampaignDelivery(
     // outcome may or may not have been sent. Never send it again.
     await tx.execute(sql`
       update ${campaignRecipients}
-      set status = 'failed', failure = 'unknown_outcome', claimed_at = null
+      set status = 'failed', failure = 'unknown_outcome', claimed_at = null, data = null
       where organisation_id = ${job.organisationId}
         and campaign_id = ${job.campaignId}
         and status = 'sending'
@@ -266,6 +271,7 @@ export async function handleCampaignDelivery(
         html: campaignContents.html,
         text: campaignContents.text,
         merge: campaignContents.merge,
+        createdAt: campaignContents.createdAt,
       })
       .from(campaignContents)
       .where(
@@ -274,7 +280,12 @@ export async function handleCampaignDelivery(
           eq(campaignContents.campaignId, job.campaignId),
         ),
       );
-    const mergeTags = content ? null : await organisationMergeTags(tx, job.organisationId);
+    const known = content ? null : await organisationMergeTags(tx, job.organisationId);
+    // A transactional email's {{data.<key>}} tags are filled from each request (ADR-0028).
+    const mergeTags =
+      known && campaign.kind === 'transactional'
+        ? transactionalMergeTags(known, campaign.dataFields)
+        : known;
     const fields = await tx
       .select({ id: customFields.id, key: customFields.key })
       .from(customFields)
@@ -322,45 +333,92 @@ export async function handleCampaignDelivery(
   if (!content) {
     const rendered = await renderContent(deps, campaign, start.mergeTags ?? new Set());
     if ('failed' in rendered) {
+      // A transactional email (ADR-0028) may have sent many messages already
+      // and its app keeps sending requests: pause it to be fixed, never fail it.
+      if (campaign.kind === 'transactional') {
+        const reason =
+          'Paused: the email could not be prepared for sending. Change it, then resume; requests are kept meanwhile.';
+        await t.run((tx) => pauseCampaign(tx, job, reason, 'content'));
+        return { status: 'paused', reason: 'content', sent: 0 };
+      }
       const reason =
         'Not sent: the email could not be prepared for sending. Duplicate it to try again.';
       await t.run((tx) => failCampaign(tx, job, reason));
       return { status: 'failed', reason };
     }
-    // Engagement tracking (ADR-0012): number the links and mark where the
-    // open image goes. The numbering depends only on the links, so a second
-    // run preparing the same email numbers them the same way.
-    const tracked = prepareTracking(rendered.html, {
-      trackOpens: campaign.trackOpens,
-      trackClicks: campaign.trackClicks,
-    });
-    content = { ...rendered, html: tracked.html };
-    const toStore = content;
-    await t.run(async (tx) => {
-      await tx
+    const stored = await t.run(async (tx) => {
+      // Under the campaign's row lock, which changing a paused transactional
+      // email also takes: a render of a version that has since been replaced
+      // is never stored (ADR-0028).
+      const [current] = await tx
+        .select({
+          same: sql<boolean>`${campaigns.sentDocument} = ${JSON.stringify(campaign.sentDocument)}::jsonb`,
+        })
+        .from(campaigns)
+        .where(scope(job))
+        .for('share');
+      if (!current?.same) return null;
+      const [existing] = await tx
+        .select({
+          html: campaignContents.html,
+          text: campaignContents.text,
+          merge: campaignContents.merge,
+          createdAt: campaignContents.createdAt,
+        })
+        .from(campaignContents)
+        .where(
+          and(
+            eq(campaignContents.organisationId, job.organisationId),
+            eq(campaignContents.campaignId, job.campaignId),
+          ),
+        );
+      // Another run stored it first: send what it stored.
+      if (existing) return existing;
+      // Engagement tracking (ADR-0012): number the links and mark where the
+      // open image goes. A URL numbered by an earlier version keeps its number.
+      const known = await tx
+        .select({ idx: campaignLinks.idx, url: campaignLinks.url })
+        .from(campaignLinks)
+        .where(
+          and(
+            eq(campaignLinks.organisationId, job.organisationId),
+            eq(campaignLinks.campaignId, job.campaignId),
+          ),
+        );
+      const tracked = prepareTracking(rendered.html, {
+        trackOpens: campaign.trackOpens,
+        trackClicks: campaign.trackClicks,
+        known: new Map(known.map((l) => [l.url, l.idx])),
+      });
+      const [row] = await tx
         .insert(campaignContents)
         .values({
           organisationId: job.organisationId,
           campaignId: job.campaignId,
-          html: toStore.html,
-          text: toStore.text,
-          merge: toStore.merge,
+          html: tracked.html,
+          text: rendered.text,
+          merge: rendered.merge,
         })
-        .onConflictDoNothing();
-      if (tracked.links.length > 0) {
-        await tx
-          .insert(campaignLinks)
-          .values(
-            tracked.links.map((url, idx) => ({
-              organisationId: job.organisationId,
-              campaignId: job.campaignId,
-              idx,
-              url,
-            })),
-          )
-          .onConflictDoNothing();
+        .returning({ createdAt: campaignContents.createdAt });
+      if (tracked.added.length > 0) {
+        await tx.insert(campaignLinks).values(
+          tracked.added.map(({ idx, url }) => ({
+            organisationId: job.organisationId,
+            campaignId: job.campaignId,
+            idx,
+            url,
+          })),
+        );
       }
+      return {
+        html: tracked.html,
+        text: rendered.text,
+        merge: rendered.merge,
+        createdAt: row!.createdAt,
+      };
     });
+    if (!stored) return { status: 'skipped', reason: 'the email changed while it was prepared' };
+    content = stored;
   }
 
   const context: MessageContext = {
@@ -398,7 +456,12 @@ export async function handleCampaignDelivery(
         await pauseCampaign(tx, job, planLimitReason(quota.plan.name), 'plan_limit');
         return { planLimit: true } as const;
       }
-      return claimBatch(tx, job, Math.min(settings.batchSize, quota.left));
+      return claimBatch(
+        tx,
+        job,
+        Math.min(settings.batchSize, quota.left),
+        campaign.kind === 'transactional' ? content.createdAt : null,
+      );
     });
     if ('planLimit' in claim) {
       return { status: 'paused', reason: 'plan_limit', sent: totals.sent };
@@ -504,7 +567,7 @@ async function renderContent(
   deps: DeliveryDeps,
   campaign: Campaign,
   mergeTags: Set<string>,
-): Promise<Content | { failed: true }> {
+): Promise<Omit<Content, 'createdAt'> | { failed: true }> {
   if (!campaign.sentDocument) return { failed: true };
   try {
     const result = await deps.renderer.render(campaign.sentDocument, {
@@ -524,6 +587,8 @@ async function claimBatch(
   tx: Transaction,
   job: CampaignDeliveryJob,
   batchSize: number,
+  /** A transactional email's content this run sends: stop if it was replaced. */
+  contentStamp: Date | null = null,
 ): Promise<{ stopped: string } | { claimed: Claimed[] }> {
   // Shares the row lock the API takes to pause or cancel: a claim happens
   // entirely before or entirely after a pause.
@@ -534,6 +599,22 @@ async function claimBatch(
     .for('share');
   if (!campaign) return { stopped: 'campaign deleted' };
   if (campaign.status !== 'sending') return { stopped: `campaign is ${campaign.status}` };
+  // Changed while paused and resumed during this run (ADR-0028): the next run
+  // sends the new version.
+  if (contentStamp) {
+    const [current] = await tx
+      .select({ createdAt: campaignContents.createdAt })
+      .from(campaignContents)
+      .where(
+        and(
+          eq(campaignContents.organisationId, job.organisationId),
+          eq(campaignContents.campaignId, job.campaignId),
+        ),
+      );
+    if (current?.createdAt.getTime() !== contentStamp.getTime()) {
+      return { stopped: 'the email changed' };
+    }
+  }
 
   const claimed = await tx.execute<{ id: string | number; attempts: number }>(sql`
     with batch as (
@@ -605,10 +686,12 @@ async function prepareRecipient(
       subscribed: boolean;
       suppressed: boolean;
       variant: number | null;
+      kind: string;
+      data: Record<string, string | number | boolean | null> | null;
     }>(
       sql`
     select k.status as campaign_status, c.id as contact_id, c.email, c.first_name, c.last_name,
-      c.attributes, c.email_status, r.variant,
+      c.attributes, c.email_status, r.variant, k.kind, r.data,
       exists (
         select 1 from audience_memberships m
         where m.organisation_id = ${job.organisationId}
@@ -640,13 +723,16 @@ async function prepareRecipient(
         ? 'not_active'
         : row.suppressed
           ? 'suppressed'
-          : !row.subscribed
+          : // A transactional email goes to whoever it was sent to, subscribed or
+            // not; bounced, complained and suppressed addresses are still skipped.
+            !row.subscribed && row.kind !== 'transactional'
             ? 'unsubscribed'
             : null;
   if (failure) {
     await tx.execute(sql`
       update ${campaignRecipients} r
-      set status = 'skipped', failure = ${failure}, claimed_at = null, attempts = r.attempts - 1
+      set status = 'skipped', failure = ${failure}, claimed_at = null, attempts = r.attempts - 1,
+          data = null
       where r.organisation_id = ${job.organisationId} and r.id = ${claimed.id}::bigint
         and r.status = 'sending'`);
     return { skipped: failure };
@@ -661,6 +747,7 @@ async function prepareRecipient(
       attributes: row.attributes ?? {},
       attempts: claimed.attempts,
       variant: row.variant === null ? null : Number(row.variant),
+      data: row.data,
     },
   };
 }
@@ -702,6 +789,11 @@ export function buildMessage(ctx: MessageContext, recipient: Recipient): Deliver
     if (RESERVED_FIELD_KEYS.has(key)) continue;
     values[`contact.${key}`] = attributeText(recipient.attributes[id]);
   }
+  if (campaign.kind === 'transactional') {
+    for (const key of campaign.dataFields) {
+      values[`data.${key}`] = attributeText(recipient.data?.[key]);
+    }
+  }
   const merge: MergeValues = values;
   // An A/B version after A replaces the subject, and the sender name if it has one.
   const version = recipient.variant ? campaign.abTest?.versions[recipient.variant - 1] : undefined;
@@ -727,9 +819,14 @@ export function buildMessage(ctx: MessageContext, recipient: Recipient): Deliver
     ),
     text: fillMergeFields(content.text, content.merge, merge, 'text'),
     headers: {
-      // RFC 8058 one-click unsubscribe: mail clients POST to this URL.
-      'List-Unsubscribe': `<${unsubscribeOneClickUrl(deps.appOrigin, token)}>`,
-      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      // RFC 8058 one-click unsubscribe: mail clients POST to this URL. Not on
+      // a transactional email (a receipt, a reset link): there is no list.
+      ...(campaign.kind === 'transactional'
+        ? {}
+        : {
+            'List-Unsubscribe': `<${unsubscribeOneClickUrl(deps.appOrigin, token)}>`,
+            'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+          }),
       // Lets mailbox providers group complaints by campaign (ids only).
       'Feedback-ID': `${job.campaignId}:${job.organisationId}:mailora`,
     },
@@ -915,7 +1012,9 @@ async function recordResults(tx: Transaction, job: CampaignDeliveryJob, results:
         sent_at = case when v.status = 'sent' then now() else r.sent_at end,
         next_attempt_at = v.next_attempt_at,
         attempts = r.attempts - v.uncount,
-        claimed_at = null
+        claimed_at = null,
+        -- A transactional message's data is kept only until it is settled.
+        data = case when v.status = 'pending' then r.data end
     from (values ${sql.join(rows, sql`, `)}) as v(id, status, failure, message_id, next_attempt_at, uncount)
     where r.organisation_id = ${job.organisationId}
       and r.campaign_id = ${job.campaignId}
@@ -943,7 +1042,7 @@ async function pauseCampaign(
   tx: Transaction,
   job: CampaignDeliveryJob,
   reason: string,
-  cause: 'provider' | 'sending_domain' | 'plan_limit' | 'suspended' = 'provider',
+  cause: 'provider' | 'sending_domain' | 'plan_limit' | 'suspended' | 'content' = 'provider',
 ) {
   const paused = await tx
     .update(campaigns)
@@ -1009,7 +1108,7 @@ async function finishOrWait(
     if (!campaign || campaign.status !== 'sending') return { stopped: true } as const;
     // An automation's email is not refreshed by the five-minute sweep of
     // campaigns in delivery: mark it after each run that did something.
-    if (campaign.kind === 'automation' && totals.sent + totals.failed + totals.skipped > 0) {
+    if (campaign.kind !== 'regular' && totals.sent + totals.failed + totals.skipped > 0) {
       await markCampaignChanged(tx, job.organisationId, job.campaignId);
     }
     // An A/B test whose time is up (ADR-0027): the best version so far wins.
@@ -1087,6 +1186,8 @@ async function finishOrWait(
     if (campaign.kind === 'automation' && campaign.retiredAt === null) {
       return { idle: true } as const;
     }
+    // A transactional email stays open for the next request until cancelled.
+    if (campaign.kind === 'transactional') return { idle: true } as const;
     const counts = await tx.execute<{ status: string; n: number }>(sql`
       select status, count(*)::int as n from ${campaignRecipients}
       where organisation_id = ${job.organisationId} and campaign_id = ${job.campaignId}

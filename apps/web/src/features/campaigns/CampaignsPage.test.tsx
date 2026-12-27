@@ -12,6 +12,7 @@ const TEMPLATE_ID = '88888888-8888-4888-8888-888888888888';
 const campaign = (over: Partial<CampaignSummary>): CampaignSummary => ({
   id: '77777777-7777-4777-8777-777777777777',
   name: 'March news',
+  kind: 'regular',
   status: 'draft',
   subject: 'Hello',
   audience: { id: 'a1', name: 'Newsletter' },
@@ -106,7 +107,11 @@ describe('CampaignsPage', () => {
     fireEvent.change(source, { target: { value: `design:${TEMPLATE_ID}` } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Create campaign' }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toEqual({ name: 'April news', source: { type: 'design', id: TEMPLATE_ID } });
+    expect(sent[0]).toEqual({
+      name: 'April news',
+      kind: 'regular',
+      source: { type: 'design', id: TEMPLATE_ID },
+    });
     expect(await screen.findByText('Campaign page')).toBeInTheDocument();
   });
 

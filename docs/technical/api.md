@@ -86,8 +86,11 @@ curl https://mailora.example.com/api/v1/contacts?limit=10 \
 - **Keys** are created by an administrator under **Integrations**, shown once, and stored
   only as a hash. A key looks like `mlr_<8-character prefix>_<32 characters>`; the prefix identifies
   it in lists and logs.
-- **Scopes:** `contacts:read`, `contacts:write`, `campaigns:read`, `events:write`. A route checks its
-  scope and refuses with 403 otherwise.
+- **Scopes:** `contacts:read`, `contacts:write`, `campaigns:read`, `events:write`,
+  `transactional:send`. A route checks its scope and refuses with 403 otherwise.
+- **Transactional emails** (ADR-0028): `POST /api/v1/transactional/:id/send` sends a started
+  transactional email to one address with its `data` and an optional `idempotencyKey`;
+  `GET /api/v1/transactional/messages/:messageId` reads a message's status.
 - **Sessions are refused** on `/api/v1`; the origin check does not apply.
 - **Rate limit:** 120 requests a minute per key, with `RateLimit-Limit`, `RateLimit-Remaining` and
   `RateLimit-Reset` headers and `Retry-After` on 429. Repeated bad keys from one IP address are

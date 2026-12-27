@@ -316,6 +316,20 @@
       "when": 1798391649282,
       "tag": "0044_ab_results",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798393463337,
+      "tag": "0045_transactional_emails",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798395239511,
+      "tag": "0046_transactional_data_retention",
+      "breakpoints": true
     }
   ]
 }

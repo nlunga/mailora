@@ -39,6 +39,9 @@ export function useCampaign(id: string | undefined) {
     // Due now (the worker is about to queue it) or being sent: keep it fresh.
     refetchInterval: (query) => {
       const c = query.state.data;
+      // A live transactional email (ADR-0028) sends for as long as it runs:
+      // its counts are refreshed less often.
+      if (c?.kind === 'transactional' && c.status === 'sending') return 30_000;
       if (c?.status === 'queued' || c?.status === 'sending') return 4000;
       return c?.status === 'scheduled' && c.scheduledAt && Date.parse(c.scheduledAt) <= Date.now()
         ? 3000
@@ -96,7 +99,7 @@ export const useCampaignAction = () =>
       action,
     }: {
       id: string;
-      action: 'archive' | 'unarchive' | 'unschedule' | 'cancel' | 'pause' | 'resume';
+      action: 'archive' | 'unarchive' | 'unschedule' | 'cancel' | 'pause' | 'resume' | 'start';
     }) => api(`/api/campaigns/${id}/${action}`, { method: 'POST', body: {} }),
   );
 

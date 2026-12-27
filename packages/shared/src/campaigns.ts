@@ -50,6 +50,108 @@ export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
 
 /** Only drafts can be changed; unschedule a scheduled campaign to edit it. */
 export const isCampaignEditable = (status: CampaignStatus) => status === 'draft';
+
+/**
+ * Campaign kinds people create (ADR-0028): a campaign sent once to an
+ * audience, or a transactional email sent to one person at a time through
+ * the API. Automation emails (ADR-0013) are made by automations.
+ */
+export const CAMPAIGN_KINDS = ['regular', 'transactional'] as const;
+export type CampaignKind = (typeof CAMPAIGN_KINDS)[number] | 'automation';
+
+/** Pauses that Mailora lifts by itself: the month's emails, a suspension. */
+export const AUTO_RESUMED_PAUSE_CAUSES: readonly string[] = ['plan_limit', 'suspended'];
+
+/**
+ * Whether a campaign's settings and email can change: a draft, or a
+ * transactional email that is paused (its requests wait meanwhile), unless
+ * Mailora resumes it by itself, which would skip checking the change.
+ */
+export const isCampaignChangeable = (
+  kind: CampaignKind,
+  status: CampaignStatus,
+  pauseCause: string | null = null,
+) =>
+  status === 'draft' ||
+  (kind === 'transactional' &&
+    status === 'paused' &&
+    !(pauseCause !== null && AUTO_RESUMED_PAUSE_CAUSES.includes(pauseCause)));
+
+/** Transactional emails (ADR-0028). */
+export const TRANSACTIONAL_LIMITS = {
+  dataFields: 20,
+  /** Characters in one data value. */
+  value: 2000,
+  /** Bytes of all the data together, as stored (the database allows 64 KB). */
+  dataBytes: 32_000,
+  idempotencyKey: 100,
+} as const;
+
+export const dataFieldKeySchema = z
+  .string()
+  .trim()
+  .regex(
+    /^[a-z][a-z0-9_]{0,39}$/,
+    'Start with a letter; use lower-case letters, digits and underscores (max 40)',
+  );
+
+/** The merge tags of a transactional email: the organisation's, and its data fields. */
+export function transactionalMergeTags(
+  known: Iterable<string>,
+  dataFields: Iterable<string>,
+): Set<string> {
+  const tags = new Set(known);
+  for (const k of dataFields) tags.add(`data.${k}`);
+  return tags;
+}
+
+/** Bytes of a string in UTF-8, as the database stores it. */
+function utf8Length(value: string): number {
+  let n = 0;
+  for (const ch of value) {
+    const c = ch.codePointAt(0)!;
+    n += c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+  }
+  return n;
+}
+
+/** Text with line breaks and tabs, but no other control characters. */
+const PLAIN_MULTILINE = /^(?:[^\p{Cc}]|[\n\r\t])*$/u;
+
+/** POST /api/v1/transactional/:id/send */
+export const transactionalSendSchema = z
+  .object({
+    to: emailSchema,
+    /** Used when the address is not a contact yet. */
+    firstName: z.string().trim().max(100).regex(NO_CONTROL_CHARACTERS).optional(),
+    lastName: z.string().trim().max(100).regex(NO_CONTROL_CHARACTERS).optional(),
+    data: z
+      .record(
+        dataFieldKeySchema,
+        z.union([
+          z.string().max(TRANSACTIONAL_LIMITS.value).regex(PLAIN_MULTILINE),
+          z.number().finite(),
+          z.boolean(),
+          z.null(),
+        ]),
+      )
+      .refine((d) => Object.keys(d).length <= TRANSACTIONAL_LIMITS.dataFields, {
+        message: `Send at most ${TRANSACTIONAL_LIMITS.dataFields} values`,
+      })
+      .refine((d) => utf8Length(JSON.stringify(d)) <= TRANSACTIONAL_LIMITS.dataBytes, {
+        message: `Send at most ${TRANSACTIONAL_LIMITS.dataBytes / 1000} KB of data`,
+      })
+      .default({}),
+    /** Sending again with the same key returns the first message, and sends nothing. */
+    idempotencyKey: z
+      .string()
+      .min(1)
+      .max(TRANSACTIONAL_LIMITS.idempotencyKey)
+      .regex(/^[A-Za-z0-9_.:-]+$/, 'Use letters, digits and _ . : -')
+      .optional(),
+  })
+  .strict();
+export type TransactionalSendInput = z.input<typeof transactionalSendSchema>;
 /** Campaigns that may be deleted: nothing was (or will be) delivered. */
 export const isCampaignDeletable = (status: CampaignStatus) =>
   status === 'draft' || status === 'cancelled' || status === 'failed';
@@ -135,6 +237,7 @@ const idList = z
 /** Start from a saved design or template (copied), a built-in template, or blank. */
 export const campaignCreateSchema = z.object({
   name: campaignNameSchema,
+  kind: z.enum(CAMPAIGN_KINDS).default('regular'),
   source: z
     .discriminatedUnion('type', [
       z.object({ type: z.literal('blank') }),
@@ -166,6 +269,11 @@ export const campaignUpdateSchema = z
     trackOpens: z.boolean(),
     trackClicks: z.boolean(),
     abTest: abTestSchema.nullable(),
+    /** Transactional emails: the values each request may fill in, as {{data.<key>}}. */
+    dataFields: z
+      .array(dataFieldKeySchema)
+      .max(TRANSACTIONAL_LIMITS.dataFields, `Use at most ${TRANSACTIONAL_LIMITS.dataFields} fields`)
+      .transform((keys) => [...new Set(keys)]),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Change at least one setting');

@@ -118,11 +118,18 @@ export function saveDesign(id: string, input: DesignUpdateInput): Promise<Design
  */
 export async function previewEmail(
   document: EmailDocument,
-  { attempts = 6, waitMs = 500 } = {},
+  {
+    attempts = 6,
+    waitMs = 500,
+    designId,
+  }: { attempts?: number; waitMs?: number; designId?: string } = {},
 ): Promise<EmailPreview> {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await api<EmailPreview>('/api/email/preview', { method: 'POST', body: { document } });
+      return await api<EmailPreview>('/api/email/preview', {
+        method: 'POST',
+        body: designId ? { document, designId } : { document },
+      });
     } catch (err) {
       const busy =
         err instanceof ApiError && err.status === 429 && err.code === 'RENDER_IN_PROGRESS';

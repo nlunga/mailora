@@ -7,11 +7,14 @@
  *
  * Lock order, everywhere: the campaign's email (design row), then the campaign.
  */
+import { wakeDelivery as wakeCampaignDelivery } from '../../jobs/wake.js';
 import type { FastifyInstance } from 'fastify';
 import { and, count, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   abWinnerSchema,
+  isCampaignChangeable,
+  type CampaignKind,
   CAMPAIGN_LIMITS,
   campaignCreateSchema,
   campaignListQuerySchema,
@@ -50,12 +53,7 @@ import {
   segments,
   users,
 } from '../../db/schema/index.js';
-import {
-  QUEUES,
-  type CampaignDeliveryJob,
-  type CampaignDispatchJob,
-  type CampaignTestEmailJob,
-} from '../../jobs/queue.js';
+import { QUEUES, type CampaignDispatchJob, type CampaignTestEmailJob } from '../../jobs/queue.js';
 import { transactionExecutor } from '../../jobs/tx-executor.js';
 import { recordAudit } from '../../lib/audit.js';
 import { AppError, forbidden, notFound, parseInput } from '../../lib/errors.js';
@@ -77,6 +75,7 @@ const designName = (name: string) => name.slice(0, 80);
 const summaryColumns = {
   id: campaigns.id,
   name: campaigns.name,
+  kind: campaigns.kind,
   status: campaigns.status,
   subject: campaigns.subject,
   audienceId: audiences.id,
@@ -94,6 +93,7 @@ const summaryColumns = {
 type SummaryRow = {
   id: string;
   name: string;
+  kind: 'regular' | 'automation' | 'transactional';
   status: CampaignStatus;
   subject: string;
   audienceId: string | null;
@@ -114,6 +114,7 @@ function summary(row: SummaryRow): CampaignSummary {
   return {
     id: row.id,
     name: row.name,
+    kind: row.kind,
     status: row.status,
     subject: row.subject,
     audience:
@@ -134,14 +135,15 @@ function summary(row: SummaryRow): CampaignSummary {
 }
 
 /**
- * A campaign of this organisation. Automation emails (ADR-0013) are campaigns
- * of kind `automation`, managed from their automation: not found here.
+ * A campaign of this organisation: a regular campaign or a transactional
+ * email (ADR-0028). Automation emails (ADR-0013) are campaigns of kind
+ * `automation`, managed from their automation: not found here.
  */
 const regularCampaign = (organisationId: string, id: string) =>
   and(
     eq(campaigns.organisationId, organisationId),
     eq(campaigns.id, id),
-    eq(campaigns.kind, 'regular'),
+    inArray(campaigns.kind, ['regular', 'transactional']),
   );
 
 /** Either kind: test sends work for automation emails too (ADR-0013). */
@@ -169,14 +171,42 @@ async function lockCampaign(tx: Transaction, organisationId: string, id: string)
   return { campaign, design };
 }
 
-function notEditable(status: CampaignStatus): AppError {
+function notEditable(status: CampaignStatus, kind: CampaignKind = 'regular'): AppError {
   return new AppError(
     409,
     'CAMPAIGN_LOCKED',
-    status === 'scheduled'
-      ? 'This campaign is scheduled. Unschedule it to make changes.'
-      : 'This campaign can no longer be changed.',
+    kind === 'transactional' && status === 'sending'
+      ? 'This transactional email is live. Pause it to make changes; requests wait meanwhile.'
+      : kind === 'transactional' && status === 'paused'
+        ? 'Mailora paused this email and resumes it by itself, so it cannot be changed now. Resume it, then pause it to make changes.'
+        : status === 'scheduled'
+          ? 'This campaign is scheduled. Unschedule it to make changes.'
+          : 'This campaign can no longer be changed.',
   );
+}
+
+/** Settings that belong to one kind only (ADR-0028). */
+function requireSettingsForKind(
+  kind: CampaignKind,
+  input: z.output<typeof campaignUpdateSchema>,
+): void {
+  const notHere =
+    kind === 'transactional'
+      ? (['audienceId', 'segmentId', 'excludeAudienceIds', 'excludeSegmentIds', 'abTest'] as const)
+      : (['dataFields'] as const);
+  const sent = notHere.filter(
+    (k) => input[k] !== undefined && !(k === 'abTest' && input[k] === null),
+  );
+  if (sent.length > 0) {
+    throw new AppError(
+      400,
+      'VALIDATION_FAILED',
+      kind === 'transactional'
+        ? 'A transactional email goes to whoever it is sent to: it has no audience or A/B test.'
+        : 'Data fields belong to transactional emails.',
+      Object.fromEntries(sent.map((k) => [k, ['Not for this kind of email']])),
+    );
+  }
 }
 
 function wrongStatus(message: string): AppError {
@@ -243,7 +273,12 @@ async function requireCampaignRoom(tx: Transaction, organisationId: string) {
   const [existing] = await tx
     .select({ n: count() })
     .from(campaigns)
-    .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.kind, 'regular')));
+    .where(
+      and(
+        eq(campaigns.organisationId, organisationId),
+        inArray(campaigns.kind, ['regular', 'transactional']),
+      ),
+    );
   if ((existing?.n ?? 0) >= CAMPAIGN_LIMITS.campaigns) {
     throw new AppError(
       409,
@@ -389,7 +424,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           .where(
             and(
               eq(campaigns.organisationId, organisationId),
-              eq(campaigns.kind, 'regular'),
+              inArray(campaigns.kind, ['regular', 'transactional']),
               archived ? isNotNull(campaigns.archivedAt) : isNull(campaigns.archivedAt),
             ),
           )
@@ -434,6 +469,8 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
             abWinner: campaigns.abWinner,
             abWinnerByPerson: campaigns.abWinnerByPerson,
             abResults: campaigns.abResults,
+            dataFields: campaigns.dataFields,
+            pauseCause: campaigns.pauseCause,
             preheader: sql<string>`coalesce(${emailDesigns.document} -> 'settings' ->> 'preheader', '')`,
           })
           .from(campaigns)
@@ -487,6 +524,8 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           trackOpens: row.trackOpens,
           trackClicks: row.trackClicks,
           abTest,
+          dataFields: row.dataFields,
+          pauseCause: row.pauseCause,
           failureReason: row.failureReason,
           cancelledAt: iso(row.cancelledAt),
           createdAt: row.createdAt.toISOString(),
@@ -539,7 +578,8 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           tx,
           organisationId,
           auth.user.id,
-          { name: input.name },
+          // A transactional email has no audience and sends whatever it is sent.
+          { name: input.name, kind: input.kind },
           document,
         );
         await recordAudit(tx, {
@@ -548,7 +588,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           action: 'campaign.created',
           targetType: 'campaign',
           targetId: newId,
-          metadata: { source: input.source.type },
+          metadata: { source: input.source.type, kind: input.kind },
           ipAddress: clientMeta(request).ipAddress,
         });
         return newId;
@@ -564,7 +604,10 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
     const input = parseInput(campaignUpdateSchema, request.body);
     await inActiveOrganisation(app.db, auth, 'campaigns:write', async ({ tx, organisationId }) => {
       const { campaign, design } = await lockCampaign(tx, organisationId, id);
-      if (!isCampaignEditable(campaign.status)) throw notEditable(campaign.status);
+      if (!isCampaignChangeable(campaign.kind, campaign.status, campaign.pauseCause)) {
+        throw notEditable(campaign.status, campaign.kind);
+      }
+      requireSettingsForKind(campaign.kind, input);
       await requireOwnIds(tx, organisationId, input);
       const audienceId = input.audienceId !== undefined ? input.audienceId : campaign.audienceId;
       const excluded = input.excludeAudienceIds ?? campaign.excludeAudienceIds;
@@ -692,6 +735,8 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
             trackOpens: c.trackOpens,
             trackClicks: c.trackClicks,
             abTest: c.abTest,
+            kind: c.kind,
+            dataFields: c.dataFields,
           },
           source.document,
         );
@@ -909,6 +954,9 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
     }
     return inActiveOrganisation(app.db, auth, 'campaigns:send', async ({ tx, organisationId }) => {
       const { campaign, design } = await lockCampaign(tx, organisationId, id);
+      if (campaign.kind === 'transactional') {
+        throw wrongStatus('A transactional email is started, not scheduled.');
+      }
       if (!isCampaignEditable(campaign.status)) {
         throw wrongStatus('Only a draft can be scheduled.');
       }
@@ -1014,6 +1062,12 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           updatedAt: new Date(),
         })
         .where(regularCampaign(organisationId, id));
+      // A transactional email's requests never sent: their data goes (ADR-0028).
+      if (campaign.kind === 'transactional') {
+        await tx.execute(sql`
+          update campaign_recipients set data = null
+          where organisation_id = ${organisationId} and campaign_id = ${id} and data is not null`);
+      }
       // The rendered copy is only needed while sending.
       await tx
         .delete(campaignContents)
@@ -1078,9 +1132,14 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
     const auth = await requireAuth(request);
     const { id } = parseInput(idParams, request.params);
     await inActiveOrganisation(app.db, auth, 'campaigns:send', async ({ tx, organisationId }) => {
-      const { campaign } = await lockCampaign(tx, organisationId, id);
+      const { campaign, design } = await lockCampaign(tx, organisationId, id);
       if (!isCampaignResumable(campaign.status)) {
         throw wrongStatus('Only a paused campaign can be resumed.');
+      }
+      // A transactional email may have been changed while paused: check it
+      // again and send the new version from now on (ADR-0028).
+      if (campaign.kind === 'transactional') {
+        await publishTransactional(tx, organisationId, campaign, design.document);
       }
       await tx
         .update(campaigns)
@@ -1105,6 +1164,83 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
     });
     reply.code(204);
   });
+
+  /**
+   * Start a transactional email (ADR-0028): after the checks, it accepts
+   * requests through the API until paused or cancelled.
+   */
+  app.post('/api/campaigns/:id/start', async (request) => {
+    const auth = await requireAuth(request);
+    const { id } = parseInput(idParams, request.params);
+    return inActiveOrganisation(app.db, auth, 'campaigns:send', async ({ tx, organisationId }) => {
+      const { campaign, design } = await lockCampaign(tx, organisationId, id);
+      if (campaign.kind !== 'transactional') {
+        throw wrongStatus('Only a transactional email is started; schedule a campaign instead.');
+      }
+      if (campaign.status !== 'draft') throw wrongStatus('This email has already been started.');
+      if (campaign.archivedAt) throw wrongStatus('Unarchive the email first.');
+      await publishTransactional(tx, organisationId, campaign, design.document);
+      const now = new Date();
+      await tx
+        .update(campaigns)
+        .set({
+          status: 'sending',
+          queuedAt: now,
+          startedAt: now,
+          // Messages are counted from their rows, not on the campaign (ADR-0028).
+          recipientCount: null,
+          updatedByUserId: auth.user.id,
+          updatedAt: now,
+        })
+        .where(regularCampaign(organisationId, id));
+      await recordAudit(tx, {
+        organisationId,
+        actorUserId: auth.user.id,
+        action: 'campaign.started',
+        targetType: 'campaign',
+        targetId: id,
+        ipAddress: clientMeta(request).ipAddress,
+      });
+      return { status: 'sending' as const };
+    });
+  });
+
+  /**
+   * Check a transactional email and make its current version the one sent:
+   * the stored render is dropped, so delivery renders this version next.
+   */
+  async function publishTransactional(
+    tx: Transaction,
+    organisationId: string,
+    campaign: typeof campaigns.$inferSelect,
+    document: EmailDocument,
+  ) {
+    const check = await checkCampaign(tx, organisationId, campaign, document, {
+      domainPolicy: app.config.SENDING_DOMAIN_POLICY,
+    });
+    if (!check.ready) {
+      throw new AppError(
+        409,
+        'CAMPAIGN_NOT_READY',
+        'Fix the problems in the checks before sending.',
+        {
+          issues: check.issues.filter((i) => i.severity === 'error').map((i) => i.message),
+        },
+      );
+    }
+    await tx
+      .update(campaigns)
+      .set({ sentDocument: document })
+      .where(regularCampaign(organisationId, campaign.id));
+    await tx
+      .delete(campaignContents)
+      .where(
+        and(
+          eq(campaignContents.organisationId, organisationId),
+          eq(campaignContents.campaignId, campaign.id),
+        ),
+      );
+  }
 
   /**
    * Choose an A/B test's winner now, rather than waiting (ADR-0027): the
@@ -1152,17 +1288,8 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
    * by an earlier back-off (or an A/B test's wait) holds the campaign's one
    * waiting slot, so the new one is then dropped: bring that one forward.
    */
-  async function wakeDelivery(tx: Transaction, organisationId: string, id: string) {
-    const job: CampaignDeliveryJob = { organisationId, campaignId: id };
-    await app.jobs.send(QUEUES.campaignDelivery.name, job, {
-      singletonKey: id,
-      db: transactionExecutor(tx),
-    });
-    await tx.execute(sql`
-      update pgboss.job set start_after = now(), data = data - 'outages'
-      where name = ${QUEUES.campaignDelivery.name} and singleton_key = ${id}
-        and state = 'created' and start_after > now()`);
-  }
+  const wakeDelivery = (tx: Transaction, organisationId: string, id: string) =>
+    wakeCampaignDelivery(app.jobs, tx, organisationId, id);
 
   /**
    * The delivery log: who it went to and what happened, newest state per

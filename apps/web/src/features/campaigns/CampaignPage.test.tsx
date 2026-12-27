@@ -21,6 +21,7 @@ const DESIGN = '66666666-6666-4666-8666-666666666666';
 const detail = (over: Partial<CampaignDetail> = {}): CampaignDetail => ({
   id: ID,
   name: 'March news',
+  kind: 'regular',
   status: 'draft',
   subject: 'Hello',
   audience: { id: AUDIENCE_ID, name: 'Newsletter' },
@@ -38,6 +39,8 @@ const detail = (over: Partial<CampaignDetail> = {}): CampaignDetail => ({
   preheader: '',
   segment: null,
   abTest: null,
+  dataFields: [],
+  pauseCause: null,
   excludeAudienceIds: [],
   excludeSegmentIds: [],
   trackOpens: true,
@@ -607,5 +610,138 @@ describe('A/B tests (ADR-0027)', () => {
     expect(screen.getByText('Winner')).toBeInTheDocument();
     expect(screen.getByText('From Bea')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Choose/ })).toBeNull();
+  });
+});
+
+describe('transactional emails (ADR-0028)', () => {
+  const transactional = (over: Partial<CampaignDetail> = {}) =>
+    detail({
+      kind: 'transactional',
+      audience: null,
+      dataFields: ['order_id'],
+      subject: 'Your order {{data.order_id}}',
+      ...over,
+    });
+  const noAudience: CampaignCheck = { ready: true, issues: [], recipients: null, leftOut: null };
+
+  it('has data fields instead of recipients, shows the API request, and starts', async () => {
+    const sent = open('campaign_manager', transactional(), noAudience, {
+      [`POST /api/campaigns/${ID}/start`]: (body) => {
+        sent.push({ key: 'start', body });
+        return { status: 200, body: { status: 'sending' } };
+      },
+    });
+    const fields = await screen.findByRole('list', { name: 'Data fields' });
+    expect(within(fields).getByText('data.order_id')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Audience' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Test other subject lines/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Send campaign/ })).not.toBeInTheDocument();
+    const request = screen.getByLabelText('Example request');
+    expect(request.textContent).toContain(`/api/v1/transactional/${ID}/send`);
+    expect(request.textContent).toContain('"order_id":"…"');
+
+    // A field is added once, with a valid key.
+    const input = screen.getByRole('textbox', { name: 'New data field' });
+    fireEvent.change(input, { target: { value: 'Order Total' } });
+    expect(screen.getByRole('button', { name: 'Add field' })).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'order_id' } });
+    expect(screen.getByText('Already a data field')).toBeInTheDocument();
+    fireEvent.change(input, { target: { value: 'total' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add field' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({ key: 'patch', body: { dataFields: ['order_id', 'total'] } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start sending…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start this transactional email?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(sent.map((s) => s.key)).toContain('start'));
+  });
+
+  it('is locked while live', async () => {
+    open(
+      'campaign_manager',
+      transactional({
+        status: 'sending',
+        delivery: progress({ sent: 4, total: 4 }),
+      }),
+      noAudience,
+      {
+        [`GET /api/campaigns/${ID}/recipients`]: () => ({
+          status: 200,
+          body: { recipients: [], next: null },
+        }),
+      },
+    );
+    expect(
+      await screen.findByText(/Live: each request through the API is sent/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Subject' })).toBeDisabled();
+  });
+
+  it('can be changed while paused', async () => {
+    open(
+      'campaign_manager',
+      transactional({
+        status: 'paused',
+        delivery: progress({ sent: 4, total: 5 }),
+      }),
+      noAudience,
+      {
+        [`GET /api/campaigns/${ID}/recipients`]: () => ({
+          status: 200,
+          body: { recipients: [], next: null },
+        }),
+      },
+    );
+    expect(
+      await screen.findByText(/requests are kept and sent when it is resumed/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Subject' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument();
+  });
+
+  it('cannot start while the checks have errors', async () => {
+    open('campaign_manager', transactional(), {
+      ready: false,
+      issues: [
+        {
+          severity: 'error',
+          field: 'subject',
+          code: 'SUBJECT_MISSING',
+          message: 'Add a subject.',
+        },
+      ],
+      recipients: null,
+      leftOut: null,
+    });
+    const startButton = await screen.findByRole('button', { name: 'Start sending…' });
+    expect(startButton).toBeDisabled();
+  });
+
+  it('cannot be changed while Mailora resumes it by itself', async () => {
+    open(
+      'campaign_manager',
+      transactional({
+        status: 'paused',
+        pauseCause: 'plan_limit',
+        delivery: progress({
+          sent: 4,
+          total: 5,
+          pauseReason: 'Paused: no emails left this month.',
+        }),
+      }),
+      noAudience,
+      {
+        [`GET /api/campaigns/${ID}/recipients`]: () => ({
+          status: 200,
+          body: { recipients: [], next: null },
+        }),
+      },
+    );
+    expect(await screen.findByText(/sent once it resumes by itself/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Subject' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Stop for good' })).toBeInTheDocument();
   });
 });

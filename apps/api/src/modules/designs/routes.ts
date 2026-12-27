@@ -2,13 +2,13 @@ import type { FastifyInstance } from 'fastify';
 import { and, count, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  isCampaignChangeable,
   DESIGN_LIMITS,
   copyName,
   designCreateSchema,
   designDuplicateSchema,
   designUpdateSchema,
   DESIGN_KINDS,
-  isCampaignEditable,
   starterDocument,
   type DesignKind,
   type StoredDesignKind,
@@ -132,6 +132,8 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
             campaignStatus: campaigns.status,
             campaignAutomationId: campaigns.automationId,
             campaignKind: campaigns.kind,
+            campaignDataFields: campaigns.dataFields,
+            campaignPauseCause: campaigns.pauseCause,
           })
           .from(emailDesigns)
           .leftJoin(users, eq(users.id, emailDesigns.updatedByUserId))
@@ -154,8 +156,15 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
                   id: row.campaignId,
                   name: row.campaignName,
                   status: row.campaignStatus,
-                  editable: isCampaignEditable(row.campaignStatus),
+                  editable: isCampaignChangeable(
+                    row.campaignKind ?? 'regular',
+                    row.campaignStatus,
+                    row.campaignPauseCause,
+                  ),
                   automationId: row.campaignKind === 'automation' ? row.campaignAutomationId : null,
+                  kind: row.campaignKind ?? 'regular',
+                  dataFields:
+                    row.campaignKind === 'transactional' ? (row.campaignDataFields ?? []) : [],
                 }
               : null,
         };

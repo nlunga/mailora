@@ -1,7 +1,9 @@
 # Campaigns
 
 A campaign is one email sent once to an audience, or to part of one. For advice on each step, see
-the [campaign setup guide](../campaign-guide/index.md).
+the [campaign setup guide](../campaign-guide/index.md). A
+[transactional email](#transactional-emails), such as a receipt, is made the same way and sent by
+your own app, one person at a time.
 
 ## The campaigns list
 
@@ -16,10 +18,12 @@ audience and when it was sent or scheduled. **Duplicate** copies a campaign into
 _Campaign managers, marketing managers, administrators and owners._
 
 1. Choose **New campaign**.
-2. Enter a **Campaign name** (only your team sees it).
-3. **Start from** **A blank email**, a Mailora template, one of your templates, or one of your
+2. Choose the **Kind**: **Campaign**, or
+   **[Transactional email](#transactional-emails)**.
+3. Enter a **Campaign name** (only your team sees it).
+4. **Start from** **A blank email**, a Mailora template, one of your templates, or one of your
    emails. The campaign gets its own copy of the email: changing it never changes the original.
-4. Choose **Create campaign**.
+5. Choose **Create campaign**.
 
 ## Fill in the details
 
@@ -86,3 +90,53 @@ The campaign page then shows:
 
 How to read the figures: [Reading the report](../campaign-guide/scheduling-and-monitoring.md#_4-read-the-report).
 Once scheduled, a campaign's details and email can no longer be changed.
+
+## Transactional emails
+
+A transactional email is an email your own app sends to one person when something happens: a
+receipt, a password-reset link, a shipping notice. You design it in Mailora and send it from your
+verified domain. Mailora sends it, tracks it and reports on it like a campaign.
+
+It is listed with your campaigns, marked **Transactional**. It has a sender, a subject and its own
+email like a campaign, but **no audience and no A/B test**: it goes to whoever your app names.
+
+1. Create it with **New campaign**, choosing **Transactional email**.
+2. Under **Data fields**, add the values your app will send with each email, such as `order_id`
+   (lower-case letters, digits and underscores; up to 20). Use them in the subject and the email as
+   `{{data.order_id}}`, with a fallback if one may be missing: `{{data.total|unknown}}`.
+3. Fill in the sender and subject, and design the email. It needs no unsubscribe link: it is not a
+   list email.
+4. When the checks pass, choose **Start sending…**, then **Start**.
+5. In your app, send each email with an API key that has **Send transactional emails** (see
+   [Integrations](./integrations.md#api-keys)). **Send it from your app** on the email's page shows
+   the request, ready to copy:
+
+   ```bash
+   curl -X POST https://<your Mailora address>/api/v1/transactional/<id>/send \
+     -H "Authorization: Bearer $MAILORA_API_KEY" \
+     -H "Content-Type: application/json" \
+     -d '{"to":"person@example.com","data":{"order_id":"A-100"},"idempotencyKey":"order-A-100"}'
+   ```
+
+What happens to each request:
+
+- An address that is not a contact yet becomes one, in no audience and with no subscription (it
+  counts towards your plan's contacts).
+- It is sent even to someone who unsubscribed from your lists: it is their receipt. Bounced,
+  complained and suppressed addresses are skipped.
+- Each email counts towards the month's emails, including emails still waiting to be sent; when
+  they are used up, requests are refused.
+- Sending the same `idempotencyKey` again returns the first message and sends nothing, so a retried
+  request never sends twice. Use a new key for each email: the same key for another address is
+  refused.
+- Line breaks in a value become spaces in the email.
+- The data is deleted once the email is sent, and when the person's contact is deleted.
+
+While it is live, **Pause** to change the email or its settings: requests are kept meanwhile and
+sent when you **Resume**, which checks the email again first. Links in emails already sent keep
+working after a change. **Stop for good** refuses all further requests. **Delivery** and **Report**
+on its page show every message so far.
+
+Mailora may pause it too. If the email's sending domain stops working, or the email cannot be
+prepared, change it and resume. If the month's emails run out, or the organisation is suspended, it
+resumes by itself when that is resolved, and it cannot be changed until then.

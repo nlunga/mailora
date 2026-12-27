@@ -34,6 +34,7 @@ export const API_KEY_SCOPES = [
   'contacts:write',
   'campaigns:read',
   'events:write',
+  'transactional:send',
 ] as const;
 export type ApiKeyScope = (typeof API_KEY_SCOPES)[number];
 
@@ -42,6 +43,7 @@ export const API_KEY_SCOPE_LABELS: Record<ApiKeyScope, string> = {
   'contacts:write': 'Create, change and delete contacts',
   'campaigns:read': 'Read campaigns and their results',
   'events:write': 'Send orders and abandoned carts',
+  'transactional:send': 'Send transactional emails',
 };
 
 /** `mlr_` + 8-character prefix + `_` + 32 characters, all base62. */

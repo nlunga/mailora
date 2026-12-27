@@ -9,6 +9,8 @@ import {
   API_KEY_SCOPE_LABELS,
   COMMERCE_EVENT_TYPES,
   INTEGRATION_LIMITS,
+  RECIPIENT_STATUSES,
+  TRANSACTIONAL_LIMITS,
   WEBHOOK_EVENTS,
 } from '@mailora/shared';
 
@@ -219,6 +221,53 @@ export function openApiDocument(serverUrl: string) {
             },
           },
         },
+        TransactionalSend: {
+          type: 'object',
+          required: ['to'],
+          additionalProperties: false,
+          properties: {
+            to: { type: 'string', format: 'email' },
+            firstName: {
+              type: 'string',
+              maxLength: 100,
+              description: 'Used only when the address is not a contact yet.',
+            },
+            lastName: { type: 'string', maxLength: 100 },
+            data: {
+              type: 'object',
+              maxProperties: TRANSACTIONAL_LIMITS.dataFields,
+              description:
+                "Values for the email's data fields, shown where it uses `{{data.<key>}}`. Keys must be data fields of the email.",
+              additionalProperties: {
+                type: ['string', 'number', 'boolean', 'null'],
+                maxLength: TRANSACTIONAL_LIMITS.value,
+              },
+            },
+            idempotencyKey: {
+              type: 'string',
+              maxLength: TRANSACTIONAL_LIMITS.idempotencyKey,
+              pattern: '^[A-Za-z0-9_.:-]+$',
+              description:
+                'A request with a key already used returns the first message, and sends nothing.',
+            },
+          },
+        },
+        TransactionalMessage: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            status: { type: 'string', enum: [...RECIPIENT_STATUSES] },
+            failure: { type: ['string', 'null'] },
+            duplicate: { type: 'boolean' },
+            createdAt: { type: 'string', format: 'date-time' },
+            sentAt: { type: ['string', 'null'], format: 'date-time' },
+            deliveredAt: { type: ['string', 'null'], format: 'date-time' },
+            bouncedAt: { type: ['string', 'null'], format: 'date-time' },
+            complainedAt: { type: ['string', 'null'], format: 'date-time' },
+            openedAt: { type: ['string', 'null'], format: 'date-time' },
+            clickedAt: { type: ['string', 'null'], format: 'date-time' },
+          },
+        },
         CommerceEventResult: {
           type: 'object',
           properties: {
@@ -409,6 +458,43 @@ export function openApiDocument(serverUrl: string) {
               description: 'Not matched, or a repeat',
               content: json(ref('CommerceEventResult')),
             },
+            ...errors,
+          },
+        }),
+      },
+      '/transactional/{id}/send': {
+        post: scoped('transactional:send', {
+          summary: 'Send a transactional email to one address',
+          description:
+            'The email must be started in Mailora. The address becomes a contact if it is not one; bounced, complained and suppressed addresses are skipped. Counts towards the monthly emails. A paused email keeps the message until it is resumed.',
+          parameters: [idParam()],
+          requestBody: { required: true, content: json(ref('TransactionalSend')) },
+          responses: {
+            '202': {
+              description: 'Accepted for sending',
+              content: json(ref('TransactionalMessage')),
+            },
+            '200': {
+              description: 'A repeat of an earlier idempotency key: the first message',
+              content: json(ref('TransactionalMessage')),
+            },
+            ...errors,
+          },
+        }),
+      },
+      '/transactional/messages/{messageId}': {
+        get: scoped('transactional:send', {
+          summary: 'Get a transactional message',
+          parameters: [
+            {
+              name: 'messageId',
+              in: 'path',
+              required: true,
+              schema: { type: 'string', pattern: '^[1-9][0-9]{0,17}$' },
+            },
+          ],
+          responses: {
+            '200': { description: 'The message', content: json(ref('TransactionalMessage')) },
             ...errors,
           },
         }),

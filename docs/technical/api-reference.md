@@ -41,7 +41,7 @@ permission on every organisation route; the web app only hides what a role canno
 
 ## Application API
 
-The 233 routes the web app and the super-admin portal use (session cookie, origin
+The 234 routes the web app and the super-admin portal use (session cookie, origin
 check on changes), plus the public endpoints marked "no session". Paths are as registered;
 `:name` is a path parameter.
 
@@ -163,6 +163,7 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 | GET | `/api/campaigns/:id/report.csv` |
 | POST | `/api/campaigns/:id/resume` |
 | POST | `/api/campaigns/:id/schedule` |
+| POST | `/api/campaigns/:id/start` |
 | POST | `/api/campaigns/:id/test` |
 | POST | `/api/campaigns/:id/unarchive` |
 | POST | `/api/campaigns/:id/unschedule` |
@@ -725,6 +726,47 @@ Scope: `contacts:read`
 | 403 | The key lacks the scope |
 | 429 | RATE_LIMITED (per minute), or PLAN_LIMIT when the plan’s monthly API requests are used up (until the next month); see Retry-After |
 
+### POST `/api/v1/transactional/{id}/send`
+
+Send a transactional email to one address
+
+The email must be started in Mailora. The address becomes a contact if it is not one; bounced, complained and suppressed addresses are skipped. Counts towards the monthly emails. A paused email keeps the message until it is resumed.
+
+Scope: `transactional:send`
+
+| Parameter | In | Required | Type | Notes |
+| --- | --- | --- | --- | --- |
+| `id` | path | yes | string (uuid) |  |
+
+Request body: [TransactionalSend](#schema-transactionalsend)
+
+| Response | Meaning |
+| --- | --- |
+| 200 | A repeat of an earlier idempotency key: the first message |
+| 202 | Accepted for sending |
+| 400 | Invalid input |
+| 401 | Missing, wrong, expired or revoked key |
+| 403 | The key lacks the scope |
+| 429 | RATE_LIMITED (per minute), or PLAN_LIMIT when the plan’s monthly API requests are used up (until the next month); see Retry-After |
+
+### GET `/api/v1/transactional/messages/{messageId}`
+
+Get a transactional message
+
+Scope: `transactional:send`
+
+| Parameter | In | Required | Type | Notes |
+| --- | --- | --- | --- | --- |
+| `messageId` | path | yes | string |  |
+
+| Response | Meaning |
+| --- | --- |
+| 200 | The message |
+| 400 | Invalid input |
+| 401 | Missing, wrong, expired or revoked key |
+| 403 | The key lacks the scope |
+| 429 | RATE_LIMITED (per minute), or PLAN_LIMIT when the plan’s monthly API requests are used up (until the next month); see Retry-After |
+
 ### Schemas
 
 #### Campaign {#schema-campaign}
@@ -820,3 +862,29 @@ Scope: `contacts:read`
 | --- | --- | --- | --- |
 | `items` | array of [Named](#schema-named) | yes |  |
 | `nextCursor` | string or null | yes | Pass as `cursor` for the next page. |
+
+#### TransactionalMessage {#schema-transactionalmessage}
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `id` | string | no |  |
+| `status` | `pending`, `held`, `sending`, `sent`, `failed`, `skipped` | no |  |
+| `failure` | string or null | no |  |
+| `duplicate` | boolean | no |  |
+| `createdAt` | string (date-time) | no |  |
+| `sentAt` | string or null (date-time) | no |  |
+| `deliveredAt` | string or null (date-time) | no |  |
+| `bouncedAt` | string or null (date-time) | no |  |
+| `complainedAt` | string or null (date-time) | no |  |
+| `openedAt` | string or null (date-time) | no |  |
+| `clickedAt` | string or null (date-time) | no |  |
+
+#### TransactionalSend {#schema-transactionalsend}
+
+| Field | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `to` | string (email) | yes |  |
+| `firstName` | string | no | Used only when the address is not a contact yet. |
+| `lastName` | string | no |  |
+| `data` | object | no | Values for the email's data fields, shown where it uses `{{data.<key>}}`. Keys must be data fields of the email. |
+| `idempotencyKey` | string | no | A request with a key already used returns the first message, and sends nothing. |

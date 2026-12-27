@@ -18,6 +18,7 @@ import {
   hasMalformedMergeTag,
   knownMergeTags,
   lintEmailDocument,
+  transactionalMergeTags,
   type CampaignCheck,
   type CampaignIssue,
   type EmailDocument,
@@ -35,6 +36,9 @@ export interface CheckedCampaign extends RecipientSettings {
   replyTo: string;
   subject: string;
   abTest?: AbTestSettings | null;
+  /** Transactional emails (ADR-0028) have no audience and their own data fields. */
+  kind?: 'regular' | 'automation' | 'transactional';
+  dataFields?: string[];
   trackOpens?: boolean;
   trackClicks?: boolean;
 }
@@ -196,17 +200,24 @@ function abIssues(
   return issues;
 }
 
-/** Issues from the email itself, with unsubscribe and footer rules for campaigns. */
+/**
+ * Issues from the email itself, with unsubscribe and footer rules for
+ * campaigns. A transactional email (a receipt, a password reset) is not
+ * marketing, so it needs no unsubscribe link, and no notice says it lacks one.
+ */
 function contentIssues(
   doc: EmailDocument,
   tags: ReadonlySet<string>,
   organisationName: string,
+  transactional = false,
 ): CampaignIssue[] {
-  const issues: CampaignIssue[] = lintEmailDocument(doc, { mergeTags: tags }).map((i) => ({
-    ...i,
-    severity: BLOCKING_IN_CAMPAIGNS.has(i.code) ? 'error' : i.severity,
-    field: 'content' as const,
-  }));
+  const issues: CampaignIssue[] = lintEmailDocument(doc, { mergeTags: tags })
+    .filter((i) => !(transactional && i.code === 'UNSUBSCRIBE_MISSING'))
+    .map((i) => ({
+      ...i,
+      severity: !transactional && BLOCKING_IN_CAMPAIGNS.has(i.code) ? 'error' : i.severity,
+      field: 'content' as const,
+    }));
   // Recipients should see who the email is from (anti-spam laws ask for it).
   const json = JSON.stringify(doc).toLowerCase();
   if (
@@ -232,7 +243,9 @@ export async function checkCampaign(
   doc: EmailDocument,
   options: { countRecipients?: boolean; domainPolicy?: DomainPolicy } = {},
 ): Promise<CampaignCheck> {
-  const tags = await organisationMergeTags(tx, organisationId);
+  const transactional = campaign.kind === 'transactional';
+  const known = await organisationMergeTags(tx, organisationId);
+  const tags = transactional ? transactionalMergeTags(known, campaign.dataFields ?? []) : known;
   const [org] = await tx
     .select({ name: organisations.name })
     .from(organisations)
@@ -243,8 +256,20 @@ export async function checkCampaign(
   const issues: CampaignIssue[] = [
     ...senderIssues(campaign, domainReady, options.domainPolicy ?? 'require'),
     ...subjectIssues(campaign.subject, tags),
-    ...contentIssues(doc, tags, org?.name ?? ''),
+    ...contentIssues(doc, tags, org?.name ?? '', transactional),
   ];
+
+  // A transactional email goes to whoever each request names: no audience to count.
+  if (transactional) {
+    issues.push(...(await planIssues(tx, organisationId, null)));
+    issues.sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);
+    return {
+      ready: !issues.some((i) => i.severity === 'error'),
+      issues,
+      recipients: null,
+      leftOut: null,
+    };
+  }
 
   let recipients: number | null = null;
   let leftOut: number | null = null;

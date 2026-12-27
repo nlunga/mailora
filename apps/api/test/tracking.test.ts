@@ -53,6 +53,7 @@ describe('prepareTracking', () => {
     expect(prepareTracking(html, { trackOpens: false, trackClicks: false })).toEqual({
       html,
       links: [],
+      added: [],
     });
     const opensOnly = prepareTracking(html, { trackOpens: true, trackClicks: false });
     expect(opensOnly.links).toEqual([]);

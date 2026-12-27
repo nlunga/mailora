@@ -118,10 +118,21 @@ function normaliseLink(raw: string): string | null {
  */
 export function prepareTracking(
   html: string,
-  options: { trackOpens: boolean; trackClicks: boolean },
-): { html: string; links: string[] } {
+  options: {
+    trackOpens: boolean;
+    trackClicks: boolean;
+    /**
+     * Links numbered by an earlier version of this email (a transactional
+     * email changed while paused, ADR-0028): a URL keeps its number, and new
+     * URLs are numbered after the highest, so sent emails' links stay right.
+     */
+    known?: ReadonlyMap<string, number>;
+  },
+): { html: string; links: string[]; added: Array<{ idx: number; url: string }> } {
   const links: string[] = [];
+  const added: Array<{ idx: number; url: string }> = [];
   const index = new Map<string, number>();
+  let next = Math.max(-1, ...(options.known?.values() ?? [])) + 1;
   let out = html;
   if (options.trackClicks) {
     out = out.replace(
@@ -132,8 +143,14 @@ export function prepareTracking(
         if (!url) return whole;
         let n = index.get(url);
         if (n === undefined) {
-          if (links.length >= ANALYTICS_LIMITS.linksPerCampaign) return whole;
-          n = links.length;
+          n = options.known?.get(url);
+          if (n === undefined) {
+            // Past the limit a link is simply not tracked.
+            if (next >= ANALYTICS_LIMITS.linksPerCampaign) return whole;
+            n = next;
+            next += 1;
+            added.push({ idx: n, url });
+          }
           links.push(url);
           index.set(url, n);
         }
@@ -148,7 +165,7 @@ export function prepareTracking(
         ? out + OPEN_PLACEHOLDER
         : out.slice(0, close) + OPEN_PLACEHOLDER + out.slice(close);
   }
-  return { html: out, links };
+  return { html: out, links, added };
 }
 
 export const trackingClickUrl = (origin: string, token: string, idx: number) =>

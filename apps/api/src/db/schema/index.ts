@@ -1008,7 +1008,15 @@ export const campaigns = pgTable(
      * automation can reach it. The foreign key to `automations` is written by
      * hand in migration 0019 (it clears only this column).
      */
-    kind: text('kind').$type<'regular' | 'automation'>().notNull().default('regular'),
+    kind: text('kind')
+      .$type<'regular' | 'automation' | 'transactional'>()
+      .notNull()
+      .default('regular'),
+    /** Transactional emails (ADR-0028): the data each request may fill in, as {{data.<key>}}. */
+    dataFields: text('data_fields')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     automationId: uuid('automation_id'),
     /** Set when a published change stopped using this email: it completes once its queue empties. */
     automationRetiredAt: timestamp('automation_retired_at', { withTimezone: true }),
@@ -1033,7 +1041,8 @@ export const campaigns = pgTable(
       // a campaign's email on its own is still refused (AUD-139).
     }).onDelete('no action'),
     check('campaigns_name_length', sql`char_length(${t.name}) between 1 and 120`),
-    check('campaigns_kind', sql`${t.kind} in ('regular', 'automation')`),
+    check('campaigns_kind', sql`${t.kind} in ('regular', 'automation', 'transactional')`),
+    check('campaigns_data_fields', sql`cardinality(${t.dataFields}) <= 20`),
     index('campaigns_org_automation_idx')
       .on(t.organisationId, t.automationId)
       .where(sql`${t.automationId} is not null`),
@@ -1077,6 +1086,13 @@ export const campaignRecipients = pgTable(
     variant: smallint('variant'),
     /** In the A/B test's sample: its engagement decides the winner. */
     abSample: boolean('ab_sample').notNull().default(false),
+    /**
+     * A transactional email's message (ADR-0028): one row per request, so the
+     * same contact can have many. Its data is cleared once it is sent.
+     */
+    transactional: boolean('transactional').notNull().default(false),
+    data: jsonb('data').$type<Record<string, string | number | boolean | null>>(),
+    idempotencyKey: text('idempotency_key'),
     failure: text('failure').$type<RecipientFailure>(),
     attempts: smallint('attempts').notNull().default(0),
     nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
@@ -1107,7 +1123,10 @@ export const campaignRecipients = pgTable(
     // run instead, so a contact entering again receives it again (ADR-0013).
     uniqueIndex('campaign_recipients_campaign_contact_key')
       .on(t.campaignId, t.contactId)
-      .where(sql`${t.runId} is null`),
+      .where(sql`${t.runId} is null and not ${t.transactional}`),
+    uniqueIndex('campaign_recipients_idempotency_key')
+      .on(t.campaignId, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} is not null`),
     uniqueIndex('campaign_recipients_campaign_run_key')
       .on(t.campaignId, t.runId)
       .where(sql`${t.runId} is not null`),
@@ -1157,6 +1176,10 @@ export const campaignRecipients = pgTable(
       sql`${t.status} in ('pending', 'held', 'sending', 'sent', 'failed', 'skipped')`,
     ),
     check('campaign_recipients_variant', sql`${t.variant} is null or ${t.variant} between 0 and 2`),
+    check(
+      'campaign_recipients_data_size',
+      sql`${t.data} is null or octet_length(${t.data}::text) <= 65536`,
+    ),
     check(
       'campaign_recipients_failure',
       sql`${t.failure} is null or ${t.failure} in ('rejected', 'refused_by_provider', 'gave_up', 'unknown_outcome', 'unsubscribed', 'not_active', 'suppressed', 'contact_deleted')`,
@@ -1840,7 +1863,7 @@ export const apiKeys = pgTable(
     check('api_keys_hash_format', sql`${t.keyHash} ~ '^[0-9a-f]{64}$'`),
     check(
       'api_keys_scopes',
-      sql`cardinality(${t.scopes}) between 1 and 4 and ${t.scopes} <@ array['contacts:read','contacts:write','campaigns:read','events:write']::text[]`,
+      sql`cardinality(${t.scopes}) between 1 and 5 and ${t.scopes} <@ array['contacts:read','contacts:write','campaigns:read','events:write','transactional:send']::text[]`,
     ),
   ],
 );

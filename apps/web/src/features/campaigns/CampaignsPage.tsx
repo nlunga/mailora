@@ -50,6 +50,7 @@ export function formatWhen(iso: string) {
 
 function statusLine(c: CampaignSummary) {
   if (c.status === 'scheduled' && c.scheduledAt) return `Sends ${formatWhen(c.scheduledAt)}`;
+  if (c.kind === 'transactional' && c.status === 'sending') return 'Live: sent by your app';
   const recipients = c.recipientCount?.toLocaleString();
   if (c.status === 'queued' && recipients) return `${recipients} recipients, sending shortly`;
   if (c.status === 'sending' && recipients) return `Sending to ${recipients} recipients`;
@@ -127,6 +128,7 @@ export default function CampaignsPage() {
                       {c.name}
                     </Link>
                     <Badge tone={STATUS_TONES[c.status]}>{CAMPAIGN_STATUS_LABELS[c.status]}</Badge>
+                    {c.kind === 'transactional' && <Badge>Transactional</Badge>}
                   </div>
                   <p className="mt-1 truncate text-sm text-ink-500">
                     {c.subject || 'No subject yet'}
@@ -189,6 +191,7 @@ export default function CampaignsPage() {
 function NewCampaignDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('');
   const [source, setSource] = useState('blank');
+  const [kind, setKind] = useState<'regular' | 'transactional'>('regular');
   const library = useTemplateLibrary();
   const templates = useDesigns('template');
   const designs = useDesigns('design');
@@ -217,6 +220,7 @@ function NewCampaignDialog({ onClose }: { onClose: () => void }) {
     const [type, ref] = source.split(':') as [string, string | undefined];
     const body: CampaignCreateInput = {
       name: nameCheck.data,
+      kind,
       source:
         type === 'design'
           ? { type: 'design', id: ref! }
@@ -249,6 +253,40 @@ function NewCampaignDialog({ onClose }: { onClose: () => void }) {
           submit();
         }}
       >
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-sm font-medium text-ink-800">Kind</legend>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="radio"
+              name="kind"
+              className="mt-1"
+              checked={kind === 'regular'}
+              onChange={() => setKind('regular')}
+            />
+            <span>
+              Campaign
+              <span className="block text-xs text-ink-500">
+                One email to an audience, sent now or at a time you choose.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="radio"
+              name="kind"
+              className="mt-1"
+              checked={kind === 'transactional'}
+              onChange={() => setKind('transactional')}
+            />
+            <span>
+              Transactional email
+              <span className="block text-xs text-ink-500">
+                A receipt, a reset link or a notice: your app sends it to one person at a time
+                through the API.
+              </span>
+            </span>
+          </label>
+        </fieldset>
         <TextField
           label="Campaign name"
           value={name}

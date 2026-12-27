@@ -9,7 +9,10 @@ import {
   CAMPAIGN_LIMITS,
   CAMPAIGN_STATUS_LABELS,
   campaignUpdateSchema,
+  TRANSACTIONAL_LIMITS,
+  dataFieldKeySchema,
   isCampaignCancellable,
+  isCampaignChangeable,
   isCampaignEditable,
   isCampaignPausable,
   type CampaignCheck,
@@ -45,6 +48,7 @@ import {
 import { STATUS_TONES, formatWhen } from './CampaignsPage';
 import { AbResultsCard, AbTestFields, abSettings } from './AbTest';
 import { DeliveryCard } from './DeliveryCard';
+import { TransactionalApiCard, TransactionalStartCard } from './Transactional';
 import { ReportCard } from './ReportCard';
 
 const DesignThumbnail = lazy(() => import('../designs/builder/Thumbnail'));
@@ -78,7 +82,12 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
   const canSend = useCan('campaigns:send');
   const canSeeContacts = useCan('contacts:read');
   const canReadReports = useCan('analytics:read');
-  const editable = canWrite && isCampaignEditable(campaign.status) && !campaign.archivedAt;
+  const transactional = campaign.kind === 'transactional';
+  // A transactional email can also change while paused (ADR-0028).
+  const editable =
+    canWrite &&
+    isCampaignChangeable(campaign.kind, campaign.status, campaign.pauseCause) &&
+    !campaign.archivedAt;
   // Checks matter only while the campaign can still be sent (or resumed); once it
   // is under way or finished they are not run, so no stale issue shows on its fields.
   const checked = CHECKED_STATUSES.has(campaign.status);
@@ -111,7 +120,10 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
             <DeliveryCard
               campaignId={campaign.id}
               delivery={campaign.delivery}
-              live={campaign.status === 'queued' || campaign.status === 'sending'}
+              // A live transactional email's log is refreshed when opened, not polled.
+              live={
+                !transactional && (campaign.status === 'queued' || campaign.status === 'sending')
+              }
               stopped={campaign.status === 'cancelled' || campaign.status === 'failed'}
               canSeeContacts={canSeeContacts}
             />
@@ -137,10 +149,16 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
         <div className="flex flex-col gap-6">
           {/* Pre-send checks: moot once the campaign is under way or finished. */}
           {checked && <ChecksCard check={check} />}
+          {transactional && <TransactionalApiCard campaign={campaign} />}
           {canWrite && <TestCard campaignId={campaign.id} />}
-          {canSend && isCampaignEditable(campaign.status) && !campaign.archivedAt && (
-            <SendCard campaign={campaign} check={check.data} />
-          )}
+          {canSend &&
+            isCampaignEditable(campaign.status) &&
+            !campaign.archivedAt &&
+            (transactional ? (
+              <TransactionalStartCard campaign={campaign} check={check.data} />
+            ) : (
+              <SendCard campaign={campaign} check={check.data} />
+            ))}
         </div>
       </div>
     </div>
@@ -178,14 +196,15 @@ function StatusBanner({
   );
   const act = (a: 'unschedule' | 'cancel' | 'pause' | 'resume') =>
     action.mutate({ id: campaign.id, action: a });
+  const transactional = campaign.kind === 'transactional';
   const cancel = canSend && isCampaignCancellable(campaign.status) && (
     <ConfirmButton
       size="sm"
       variant="ghost"
-      confirmLabel="Confirm cancel"
+      confirmLabel={transactional ? 'Confirm stop for good' : 'Confirm cancel'}
       onConfirm={() => act('cancel')}
     >
-      Cancel campaign
+      {transactional ? 'Stop for good' : 'Cancel campaign'}
     </ConfirmButton>
   );
   const pause = canSend && isCampaignPausable(campaign.status) && (
@@ -227,6 +246,25 @@ function StatusBanner({
       </Alert>
     );
   }
+  if (campaign.kind === 'transactional' && campaign.status === 'sending') {
+    return (
+      <Alert tone="info">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span>
+            Live: each request through the API is sent.{' '}
+            {delivery
+              ? `${delivery.sent.toLocaleString()} sent so far. Pause it to change the email.`
+              : 'Pause it to change the email.'}
+          </span>
+          <span className="flex gap-2">
+            {pause}
+            {cancel}
+          </span>
+        </div>
+        {error}
+      </Alert>
+    );
+  }
   if (campaign.status === 'queued' || campaign.status === 'sending') {
     return (
       <Alert tone="info">
@@ -251,7 +289,17 @@ function StatusBanner({
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span>
             {delivery?.pauseReason ??
-              'Paused by a team member. Nothing more is sent until it is resumed.'}
+              (transactional
+                ? 'Paused: requests are kept and sent when it is resumed. You can change the email meanwhile; it is checked again on resume.'
+                : 'Paused by a team member. Nothing more is sent until it is resumed.')}
+            {transactional && delivery?.pauseReason && (
+              <>
+                {' '}
+                {isCampaignChangeable(campaign.kind, campaign.status, campaign.pauseCause)
+                  ? 'Requests are kept meanwhile; you can change the email, and it is checked again on resume.'
+                  : 'Requests are kept meanwhile and sent once it resumes by itself.'}
+              </>
+            )}
           </span>
           {canSend && (
             <span className="flex gap-2">
@@ -281,9 +329,11 @@ function StatusBanner({
           <span>
             {campaign.status === 'failed'
               ? (campaign.failureReason ?? 'This campaign was not sent.')
-              : delivery && delivery.sent > 0
-                ? `Cancelled after sending to ${delivery.sent.toLocaleString()} of ${delivery.total.toLocaleString()} recipients. The rest will not be sent.`
-                : 'This campaign was cancelled and will not be sent.'}
+              : transactional
+                ? 'Stopped: requests for this email are refused.'
+                : delivery && delivery.sent > 0
+                  ? `Cancelled after sending to ${delivery.sent.toLocaleString()} of ${delivery.total.toLocaleString()} recipients. The rest will not be sent.`
+                  : 'This campaign was cancelled and will not be sent.'}
           </span>
           {retry}
         </div>
@@ -320,7 +370,9 @@ function SettingsForm({
     trackOpens: campaign.trackOpens,
     trackClicks: campaign.trackClicks,
     abTest: abSettings(campaign.abTest),
+    dataFields: campaign.dataFields,
   };
+  const transactional = campaign.kind === 'transactional';
   const [values, setValues] = useState(initial);
   const audiences = useAudiences();
   const segments = useSegments();
@@ -420,42 +472,51 @@ function SettingsForm({
             hint="Shown after the subject in most inboxes. Saved in the email."
           />
         </fieldset>
-        <fieldset disabled={!editable} className="flex flex-col gap-4">
-          <legend className="mb-2 text-base font-semibold text-ink-900">Recipients</legend>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <SelectField
-              label="Audience"
-              value={values.audienceId ?? ''}
-              onChange={(e) => set('audienceId', e.target.value || null)}
-              options={audienceOptions}
-              error={fieldError('audienceId', 'audienceId')}
-            />
-            <SelectField
-              label="Segment (optional)"
-              value={values.segmentId ?? ''}
-              onChange={(e) => set('segmentId', e.target.value || null)}
-              options={segmentOptions}
-              error={fieldError('segmentId', 'segmentId')}
-            />
-          </div>
-          <ExclusionList
-            legend="Leave out audiences"
-            items={(audiences.data ?? []).filter((a) => a.id !== values.audienceId)}
-            selected={values.excludeAudienceIds}
-            onToggle={(id) => toggle('excludeAudienceIds', id)}
-            error={fieldError('excludeAudienceIds', 'excludeAudienceIds')}
+        {transactional ? (
+          <DataFieldsFieldset
+            value={values.dataFields}
+            onChange={(v) => set('dataFields', v)}
+            disabled={!editable}
+            error={localErrors.dataFields ?? serverErrors.dataFields?.[0]}
           />
-          <ExclusionList
-            legend="Leave out segments"
-            items={segments.data ?? []}
-            selected={values.excludeSegmentIds}
-            onToggle={(id) => toggle('excludeSegmentIds', id)}
-            error={fieldError('excludeSegmentIds', 'excludeSegmentIds')}
-          />
-          <p className="text-xs text-ink-500">
-            Unsubscribed, pending, bounced and suppressed contacts are always left out.
-          </p>
-        </fieldset>
+        ) : (
+          <fieldset disabled={!editable} className="flex flex-col gap-4">
+            <legend className="mb-2 text-base font-semibold text-ink-900">Recipients</legend>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SelectField
+                label="Audience"
+                value={values.audienceId ?? ''}
+                onChange={(e) => set('audienceId', e.target.value || null)}
+                options={audienceOptions}
+                error={fieldError('audienceId', 'audienceId')}
+              />
+              <SelectField
+                label="Segment (optional)"
+                value={values.segmentId ?? ''}
+                onChange={(e) => set('segmentId', e.target.value || null)}
+                options={segmentOptions}
+                error={fieldError('segmentId', 'segmentId')}
+              />
+            </div>
+            <ExclusionList
+              legend="Leave out audiences"
+              items={(audiences.data ?? []).filter((a) => a.id !== values.audienceId)}
+              selected={values.excludeAudienceIds}
+              onToggle={(id) => toggle('excludeAudienceIds', id)}
+              error={fieldError('excludeAudienceIds', 'excludeAudienceIds')}
+            />
+            <ExclusionList
+              legend="Leave out segments"
+              items={segments.data ?? []}
+              selected={values.excludeSegmentIds}
+              onToggle={(id) => toggle('excludeSegmentIds', id)}
+              error={fieldError('excludeSegmentIds', 'excludeSegmentIds')}
+            />
+            <p className="text-xs text-ink-500">
+              Unsubscribed, pending, bounced and suppressed contacts are always left out.
+            </p>
+          </fieldset>
+        )}
         <fieldset disabled={!editable} className="flex flex-col gap-3">
           <legend className="mb-2 text-base font-semibold text-ink-900">Tracking</legend>
           <Checkbox
@@ -474,15 +535,17 @@ function SettingsForm({
             separately.
           </p>
         </fieldset>
-        <AbTestFields
-          value={values.abTest}
-          onChange={(abTest) => set('abTest', abTest)}
-          disabled={!editable}
-          subject={values.subject}
-          fromName={values.fromName}
-          error={localErrors.abTest ?? serverErrors.abTest?.[0]}
-          issues={issues.filter((i) => i.field === 'abTest')}
-        />
+        {!transactional && (
+          <AbTestFields
+            value={values.abTest}
+            onChange={(abTest) => set('abTest', abTest)}
+            disabled={!editable}
+            subject={values.subject}
+            fromName={values.fromName}
+            error={localErrors.abTest ?? serverErrors.abTest?.[0]}
+            issues={issues.filter((i) => i.field === 'abTest')}
+          />
+        )}
         {update.isError &&
           !(update.error instanceof ApiError && Object.keys(serverErrors).length) && (
             <Alert tone="danger">{update.error.message}</Alert>
@@ -502,6 +565,107 @@ function SettingsForm({
         )}
       </form>
     </Card>
+  );
+}
+
+/**
+ * A transactional email's data fields: the values each API request may send,
+ * shown in the email as {{data.<key>}}.
+ */
+function DataFieldsFieldset({
+  value,
+  onChange,
+  disabled,
+  error,
+}: {
+  value: string[];
+  onChange: (v: string[]) => void;
+  disabled: boolean;
+  error?: string;
+}) {
+  const [draft, setDraft] = useState('');
+  const parsed = dataFieldKeySchema.safeParse(draft);
+  const full = value.length >= TRANSACTIONAL_LIMITS.dataFields;
+  const duplicate = parsed.success && value.includes(parsed.data);
+  const add = () => {
+    if (!parsed.success || duplicate || full) return;
+    onChange([...value, parsed.data]);
+    setDraft('');
+  };
+  return (
+    <fieldset disabled={disabled} className="flex flex-col gap-3">
+      <legend className="mb-2 text-base font-semibold text-ink-900">Data fields</legend>
+      <p className="text-sm text-ink-600">
+        Values your app sends with each email, such as an order number. Use them in the subject and
+        email as <code>{'{{data.order_id}}'}</code>; add a fallback with{' '}
+        <code>{'{{data.order_id|your order}}'}</code>. The data is deleted once the email is sent.
+      </p>
+      {value.length > 0 ? (
+        <ul className="flex flex-wrap gap-2" aria-label="Data fields">
+          {value.map((key) => (
+            <li
+              key={key}
+              className="flex items-center gap-1 rounded-md border border-ink-200 bg-ink-50 px-2 py-1 text-sm"
+            >
+              <code>{`data.${key}`}</code>
+              {!disabled && (
+                <button
+                  type="button"
+                  className="rounded px-1 text-ink-500 hover:text-danger-700"
+                  aria-label={`Remove ${key}`}
+                  onClick={() => onChange(value.filter((k) => k !== key))}
+                >
+                  ×
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-sm text-ink-500">No data fields yet.</p>
+      )}
+      {!disabled && (
+        <div className="flex items-end gap-2">
+          <div className="flex-1">
+            <TextField
+              label="New data field"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  add();
+                }
+              }}
+              placeholder="order_id"
+              maxLength={40}
+              error={
+                draft && !parsed.success
+                  ? parsed.error.issues[0]?.message
+                  : duplicate
+                    ? 'Already a data field'
+                    : undefined
+              }
+              hint={
+                full
+                  ? `At most ${TRANSACTIONAL_LIMITS.dataFields} fields.`
+                  : 'Lower-case letters, digits and underscores.'
+              }
+            />
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={add}
+            disabled={!parsed.success || duplicate || full}
+            className="mb-6"
+          >
+            Add field
+          </Button>
+        </div>
+      )}
+      {error && <p className="text-sm text-danger-700">{error}</p>}
+    </fieldset>
   );
 }
 
@@ -564,7 +728,9 @@ function ContentCard({
         <p className="text-sm text-ink-600">
           {editable
             ? "This campaign's own copy of the email. Edit it in the builder; changes save automatically."
-            : "This campaign's own copy of the email. It can be edited only while the campaign is a draft."}
+            : campaign.kind === 'transactional'
+              ? "This email's own copy. Pause it to make changes."
+              : "This campaign's own copy of the email. It can be edited only while the campaign is a draft."}
         </p>
         {contentErrors.length > 0 && (
           <p className="text-sm text-danger-700">
@@ -598,6 +764,7 @@ function ContentCard({
         >
           <Suspense fallback={<Spinner className="size-5" label="Loading preview" />}>
             <PreviewPane
+              designId={campaign.designId}
               doc={doc.data.document}
               device="desktop"
               organisationName={session.activeOrganisation?.name ?? 'Your organisation'}

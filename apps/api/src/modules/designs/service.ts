@@ -4,7 +4,7 @@ import type { z } from 'zod';
 import {
   DESIGN_LIMITS,
   hasPermission,
-  isCampaignEditable,
+  isCampaignChangeable,
   type EmailDocument,
   type OrganisationRole,
 } from '@mailora/shared';
@@ -40,7 +40,7 @@ export async function requireDesignEditable(
   if (!design) throw notFound('Email design not found.');
   if (design.kind !== 'campaign') return;
   const [campaign] = await tx
-    .select({ status: campaigns.status, kind: campaigns.kind })
+    .select({ status: campaigns.status, kind: campaigns.kind, pauseCause: campaigns.pauseCause })
     .from(campaigns)
     .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.designId, designId)))
     .for('update');
@@ -48,7 +48,8 @@ export async function requireDesignEditable(
   const permission = campaign?.kind === 'automation' ? 'automations:write' : 'campaigns:write';
   if (!hasPermission(role, permission)) throw forbidden();
   // A campaign's email with no campaign row cannot be reached normally; refuse it.
-  if (!campaign || !isCampaignEditable(campaign.status)) {
+  // A transactional email (ADR-0028) can also be changed while paused.
+  if (!campaign || !isCampaignChangeable(campaign.kind, campaign.status, campaign.pauseCause)) {
     throw campaign?.kind === 'automation' ? automationEmailLocked() : campaignLocked();
   }
 }

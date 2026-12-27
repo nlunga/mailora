@@ -3,7 +3,7 @@ import type { OrganisationRole, Permission } from './permissions.js';
 import type { EmailDocument, EmailRow } from './email/document.js';
 import type { BrandKit } from './email/brand.js';
 import type { StoredDesignKind, TemplateCategory } from './email/designs.js';
-import type { AbTestSettings, CampaignStatus } from './campaigns.js';
+import type { AbTestSettings, CampaignKind, CampaignStatus } from './campaigns.js';
 import type { RecipientFailure, RecipientStatus } from './delivery.js';
 import type { CampaignLinkStat, CampaignTimelinePoint } from './analytics.js';
 import type {
@@ -318,6 +318,9 @@ export interface DesignDetail extends DesignSummary {
     editable: boolean;
     /** Set when the email belongs to an automation's "Send email" step (ADR-0013). */
     automationId: string | null;
+    kind: CampaignKind;
+    /** A transactional email's data fields: merge tags {{data.<key>}} (ADR-0028). */
+    dataFields: string[];
   } | null;
 }
 
@@ -389,6 +392,8 @@ export interface SegmentPreview {
 export interface CampaignSummary {
   id: string;
   name: string;
+  /** `transactional`: sent one at a time through the API (ADR-0028). */
+  kind: CampaignKind;
   status: CampaignStatus;
   subject: string;
   audience: { id: string; name: string } | null;
@@ -423,6 +428,26 @@ export interface CampaignDetail extends CampaignSummary {
   trackClicks: boolean;
   /** An A/B test of subject lines and sender names (ADR-0027); null when not testing. */
   abTest: CampaignAbTestDetail | null;
+  /** Transactional emails (ADR-0028): the values each request may fill in, as {{data.<key>}}. */
+  dataFields: string[];
+  /** Why it is paused: null when by a person; `plan_limit` and `suspended` resume by themselves. */
+  pauseCause: string | null;
+}
+
+/** A transactional email's message, as the API reports it (ADR-0028). */
+export interface TransactionalMessage {
+  id: string;
+  status: RecipientStatus;
+  failure: RecipientFailure | null;
+  /** Whether this request repeated an earlier one with the same idempotency key. */
+  duplicate?: boolean;
+  createdAt: string;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  bouncedAt: string | null;
+  complainedAt: string | null;
+  openedAt: string | null;
+  clickedAt: string | null;
 }
 
 /** The A/B settings, with progress and results once the test has started. */
