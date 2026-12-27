@@ -28,25 +28,27 @@ flowchart LR
 
 ## Queues
 
-| Queue                         | Started by                                                          | Policy                | Retries                      | Expiry |
-| ----------------------------- | ------------------------------------------------------------------- | --------------------- | ---------------------------- | ------ |
-| `maintenance.session-cleanup` | Hourly at :17                                                       | —                     | 3, 60 s apart                | 10 min |
-| `email.platform`              | Sign-up, reset, invitations, alerts                                 | —                     | 5, 30 s up to 30 min         | 2 min  |
-| `contacts.import`             | An import is confirmed                                              | —                     | 3, 30 s                      | 60 min |
-| `campaigns.dispatch`          | Scheduling (delayed to send time)                                   | —                     | 3, 30 s                      | 15 min |
-| `campaigns.deliver`           | Dispatch, resume, maintenance                                       | stately, per campaign | 5, 30 s up to 10 min         | 15 min |
-| `campaigns.test-email`        | A test email is requested                                           | —                     | 3, 30 s                      | 2 min  |
-| `analytics.rollup`            | Every 5 minutes                                                     | singleton             | 1                            | 10 min |
-| `automations.tick`            | Every minute, nudged every `AUTOMATION_POLL_SECONDS` (10 s)         | stately               | none (the next tick retries) | 5 min  |
-| `automations.sweep`           | Every minute                                                        | singleton             | 1                            | 10 min |
-| `webhooks.tick`               | Every minute, nudged more often                                     | stately               | none                         | 5 min  |
-| `domains.check`               | Maintenance (new domains hourly, others twice a day), or on request | stately, per domain   | 2, 60 s                      | 5 min  |
-| `domains.remove`              | A domain is deleted                                                 | —                     | 5, 60 s                      | 5 min  |
-| `billing.event`               | A Paystack webhook is stored                                        | —                     | 10, 60 s up to 4 h           | 5 min  |
-| `billing.tick`                | Every 5 minutes                                                     | stately               | none                         | 10 min |
-| `platform.monitor`            | Every 5 minutes                                                     | stately               | none                         | 2 min  |
-| `exports.build`               | A background export is asked for (ADR-0025); one at a time          | —                     | none (fails in words)        | 60 min |
-| `maintenance.export-cleanup`  | Hourly at :23: expiry, purge, strays, crashed builds' work folders  | singleton             | none (the next run retries)  | 30 min |
+| Queue                         | Started by                                                              | Policy                | Retries                      | Expiry |
+| ----------------------------- | ----------------------------------------------------------------------- | --------------------- | ---------------------------- | ------ |
+| `maintenance.session-cleanup` | Hourly at :17                                                           | —                     | 3, 60 s apart                | 10 min |
+| `email.platform`              | Sign-up, reset, invitations, alerts                                     | —                     | 5, 30 s up to 30 min         | 2 min  |
+| `contacts.import`             | An import is confirmed                                                  | —                     | 3, 30 s                      | 60 min |
+| `campaigns.dispatch`          | Scheduling (delayed to send time)                                       | —                     | 3, 30 s                      | 15 min |
+| `campaigns.deliver`           | Dispatch, resume, maintenance                                           | stately, per campaign | 5, 30 s up to 10 min         | 15 min |
+| `campaigns.test-email`        | A test email is requested                                               | —                     | 3, 30 s                      | 2 min  |
+| `analytics.rollup`            | Every 5 minutes                                                         | singleton             | 1                            | 10 min |
+| `automations.tick`            | Every minute, nudged every `AUTOMATION_POLL_SECONDS` (10 s)             | stately               | none (the next tick retries) | 5 min  |
+| `automations.sweep`           | Every minute                                                            | singleton             | 1                            | 10 min |
+| `webhooks.tick`               | Every minute, nudged more often                                         | stately               | none                         | 5 min  |
+| `domains.check`               | Maintenance (new domains hourly, others twice a day), or on request     | stately, per domain   | 2, 60 s                      | 5 min  |
+| `domains.remove`              | A domain is deleted                                                     | —                     | 5, 60 s                      | 5 min  |
+| `billing.event`               | A Paystack webhook is stored                                            | —                     | 10, 60 s up to 4 h           | 5 min  |
+| `billing.tick`                | Every 5 minutes                                                         | stately               | none                         | 10 min |
+| `platform.monitor`            | Every 5 minutes                                                         | stately               | none                         | 2 min  |
+| `exports.build`               | A background export is asked for (ADR-0025); one at a time              | —                     | none (fails in words)        | 60 min |
+| `maintenance.export-cleanup`  | Hourly at :23: expiry, purge, strays, crashed builds' work folders      | singleton             | none (the next run retries)  | 30 min |
+| `campaigns.rss-tick`          | Every 5 minutes (ADR-0029)                                              | singleton             | none                         | 10 min |
+| `delivery.bounce-mailbox`     | Every 5 minutes at :02, :07, …, when a bounce mailbox is set (ADR-0031) | singleton             | none                         | 10 min |
 
 `stately` keeps at most one waiting and one running job (per `singletonKey`), which is how one
 delivery job per campaign and one tick at a time are guaranteed.

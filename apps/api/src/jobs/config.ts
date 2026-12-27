@@ -64,6 +64,43 @@ const workerEnvSchema = z.object({
     .string()
     .regex(/^[a-z]{2}(-[a-z]+)+-\d$/, 'Use an AWS region such as eu-west-1')
     .optional(),
+  /**
+   * Bounces through an SMTP relay (ADR-0031): each message's envelope sender
+   * becomes a signed form of this address (`local+token@domain`; the mailbox
+   * must accept plus addresses), and the worker reads the bounce reports from
+   * the mailbox at DELIVERY_BOUNCE_IMAP_URL. Set both, or neither.
+   */
+  DELIVERY_BOUNCE_ADDRESS: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .email()
+      .max(200)
+      .refine((v) => !v.split('@')[0]!.includes('+'), 'Use an address without a + part')
+      // The token adds up to 37 characters; a local part may have 64 (AUD-539).
+      .refine((v) => v.split('@')[0]!.length <= 27, 'Use a local part of at most 27 characters')
+      .optional(),
+  ),
+  /** `imaps://user:password@host[:port][/mailbox]` (mailbox INBOX by default). */
+  DELIVERY_BOUNCE_IMAP_URL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .url({ protocol: /^imaps?$/ })
+      // Never `new URL` on a value that may not parse: its error carries the
+      // whole value, password included (AUD-529).
+      .refine((v) => {
+        if (!URL.canParse(v)) return false;
+        const u = new URL(v);
+        try {
+          decodeURIComponent(u.username);
+          decodeURIComponent(u.password);
+          decodeURIComponent(u.pathname);
+        } catch {
+          return false;
+        }
+        return Boolean(u.hostname && u.username && u.password);
+      }, 'Give the host, user and password: imaps://user:password@host/INBOX, with @ : / ? # % in them written %40 %3A %2F %3F %23 %25')
+      .optional(),
+  ),
   /** SES configuration set that publishes bounce and complaint events. */
   SES_CONFIGURATION_SET: z.string().min(1).max(64).optional(),
   /** Messages per second across all campaigns (keep within the provider's limit). */
@@ -117,6 +154,11 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     if (parsed.data.DELIVERY_PROVIDER === 'smtp' && !parsed.data.DELIVERY_SMTP_HOST) {
       problems.push('DELIVERY_SMTP_HOST must be set (or use DELIVERY_PROVIDER=ses)');
     }
+    // The mailbox password and bounce reports must not travel in the clear.
+    const imapUrl = parsed.data.DELIVERY_BOUNCE_IMAP_URL;
+    if (imapUrl && new URL(imapUrl).protocol !== 'imaps:') {
+      problems.push('DELIVERY_BOUNCE_IMAP_URL must use imaps');
+    }
     // Emailed links carry one-time tokens; they must not travel over plain HTTP.
     if (new URL(parsed.data.APP_ORIGIN).protocol !== 'https:') {
       problems.push('APP_ORIGIN must use https');
@@ -124,6 +166,17 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     if (problems.length > 0) {
       throw new Error(`Invalid worker configuration:\n  ${problems.join('\n  ')}`);
     }
+  }
+  const bounce = [parsed.data.DELIVERY_BOUNCE_ADDRESS, parsed.data.DELIVERY_BOUNCE_IMAP_URL];
+  if (bounce.some(Boolean) && !bounce.every(Boolean)) {
+    throw new Error(
+      'Invalid worker configuration:\n  Set both DELIVERY_BOUNCE_ADDRESS and DELIVERY_BOUNCE_IMAP_URL, or neither',
+    );
+  }
+  if (bounce.every(Boolean) && parsed.data.DELIVERY_PROVIDER !== 'smtp') {
+    throw new Error(
+      'Invalid worker configuration:\n  DELIVERY_BOUNCE_ADDRESS is for DELIVERY_PROVIDER=smtp (SES reports bounces itself)',
+    );
   }
   if (parsed.data.DELIVERY_PROVIDER === 'ses' && !parsed.data.SES_REGION) {
     throw new Error(

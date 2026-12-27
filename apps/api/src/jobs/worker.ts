@@ -33,6 +33,7 @@ import {
   SESSION_CLEANUP_CRON,
   AUDIENCE_COUNTS_CRON,
   RSS_TICK_CRON,
+  BOUNCE_MAILBOX_CRON,
   STORAGE_CLEANUP_CRON,
   STORAGE_SWEEP_CRON,
   EXPORT_CLEANUP_CRON,
@@ -51,6 +52,7 @@ import {
   type DataExportJob,
 } from './queue.js';
 import { handleRssTick, protectedFeedFetch } from './rss.js';
+import { handleBounceMailboxPoll, type BounceMailbox } from './bounce-mailbox.js';
 import { foldAudienceCounts } from './audience-counts.js';
 import { cleanUpStorage, sweepOrphanFiles } from './storage-cleanup.js';
 import type { ImageStore } from '../lib/storage/index.js';
@@ -133,6 +135,8 @@ export interface WorkerOptions {
     unsubscribeSecret: string;
     settings?: Partial<DeliverySettings>;
     socialIconBaseUrl?: string;
+    /** Bounces through an SMTP relay (ADR-0031). */
+    bounceMailbox?: { address: string; open: () => Promise<BounceMailbox> };
   };
 }
 
@@ -354,6 +358,7 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
             signal: stopping.signal,
             domainPolicy: options.domains.policy,
             secretBox: options.domains.secretBox,
+            bounceAddress: delivery.bounceMailbox?.address,
           },
           job.data,
         );
@@ -491,6 +496,39 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     );
   }
 
+  // The bounce mailbox (ADR-0031): bounce reports from an SMTP relay's recipients.
+  const bounceMailbox = options.delivery?.bounceMailbox;
+  const unsubscribeSecret = options.delivery?.unsubscribeSecret;
+  await boss.work(
+    QUEUES.bounceMailbox.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job || !bounceMailbox || !unsubscribeSecret) return;
+      try {
+        const outcome = await handleBounceMailboxPoll({
+          db: options.db,
+          open: bounceMailbox.open,
+          address: bounceMailbox.address,
+          secret: unsubscribeSecret,
+          signal: stopping.signal,
+        });
+        if (outcome.read > 0) logger.info({ jobId: job.id, ...outcome }, 'bounce mailbox read');
+        return outcome;
+      } catch (err) {
+        // Connection or sign-in trouble: logged (never the address or password), tried again at the next poll.
+        logger.error(
+          {
+            jobId: job.id,
+            error: err instanceof Error ? err.name : 'unknown',
+            code: (err as { code?: unknown })?.code,
+          },
+          'bounce mailbox could not be read',
+        );
+        return { error: true };
+      }
+    },
+  );
+
   // RSS campaigns (ADR-0029): new posts become issues, sent through dispatch.
   await boss.work(
     QUEUES.rssTick.name,
@@ -538,6 +576,8 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     await boss.schedule(QUEUES.sessionCleanup.name, SESSION_CLEANUP_CRON);
     await boss.schedule(QUEUES.audienceCounts.name, AUDIENCE_COUNTS_CRON);
     await boss.schedule(QUEUES.rssTick.name, RSS_TICK_CRON);
+    if (bounceMailbox) await boss.schedule(QUEUES.bounceMailbox.name, BOUNCE_MAILBOX_CRON);
+    else await boss.unschedule(QUEUES.bounceMailbox.name);
     if (imageStore) {
       await boss.schedule(QUEUES.storageCleanup.name, STORAGE_CLEANUP_CRON);
       await boss.schedule(QUEUES.storageSweep.name, STORAGE_SWEEP_CRON);

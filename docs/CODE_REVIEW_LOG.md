@@ -1654,6 +1654,42 @@ balanced HTML (Outlook comments included) in every layout tried.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
 
+## 2026-12-27: Slice E2, bounce mailbox (ADR-0031, migration 0049)
+
+### Self-review
+
+- **Trust:** a bounce report is untrusted mail. It is acted on only when it reaches a signed bounce
+  address whose HMAC covers the recipient row and a failed address, so a forger can only bounce
+  the address they were mailed at.
+- **Library:** `mailparser` drops `message/delivery-status` parts, so the IMAP server's own MIME
+  parsing is used (`bodyStructure`, then one part downloaded and decoded).
+- **Checked by hand:** the IMAP adapter against a local GreenMail server, twice (before and after
+  the fixes).
+- **Mutation checks before the review:** 18 of 18 caught.
+
+### Independent review
+
+No P1: nobody without the secret can bounce, suppress or count an address other than one they
+were mailed at. Four P2s, seven P3s and six P4s, recorded as AUD-528 to AUD-542. The reviewer
+checked the HMAC input and comparison, the token pattern, the definer function, parsing limits and
+ReDoS, the imapflow options, lock and logout, logging, the job's policy and the config, and found
+them sound.
+
+- **AUD-528 (P2), fixed:** the IMAP client's error events are heard, so a dropped connection
+  cannot end the worker.
+- **AUD-529 (P2), fixed:** no config error repeats the IMAP address or its password.
+- **AUD-530 (P2), fixed:** without delivery events, a message that drew no report within 3 days
+  counts as delivered for the soft-bounce count.
+- **AUD-531 (P2), fixed:** sender, routing, system and protocol codes are soft.
+- **AUD-532 to AUD-538 (P3), fixed:** tests; unreadable reports kept; forwarded mail verified
+  against its original recipient; keywords instead of `\Seen`; repeated failures skipped; the
+  scheme's case; docs (DMARC on DKIM alone).
+- **AUD-539 to AUD-542 (P4), fixed:** the local-part limit, Last-Attempt-Date, reports about
+  unsent recipients kept and shutdown heard, the expunge note, a duplicate comment, `%` validated.
+- **Mutation checks of the fixes:** 21 of 21 caught, after four tests were strengthened.
+
+The fixes were verified by tests, mutation checks and the GreenMail check, but not re-reviewed.
+
 ## 2026-12-27: Slice E1, soft-bounce limit (ADR-0030, migration 0048)
 
 ### Self-review

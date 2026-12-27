@@ -27,6 +27,7 @@
  * (or backs off and tries again) with the affected recipients put back.
  * Throttling backs off without counting against anyone.
  */
+import { bounceReturnPath } from '../delivery/bounce-address.js';
 import { and, eq, sql } from 'drizzle-orm';
 import { addEmailsSent, emailsLeft } from '../modules/billing/usage.js';
 import { RenderPoolError } from '@mailora/email';
@@ -153,6 +154,8 @@ export interface DeliveryDeps {
   domainPolicy: DomainPolicy;
   /** Opens sending domains' DKIM private keys. */
   secretBox: SecretBox;
+  /** The bounce mailbox's address: each message's envelope sender is signed from it (ADR-0031). */
+  bounceAddress?: string;
 }
 
 export type DeliveryRunOutcome =
@@ -834,6 +837,16 @@ export function buildMessage(ctx: MessageContext, recipient: Recipient): Deliver
       'Feedback-ID': `${job.campaignId}:${job.organisationId}:mailora`,
     },
     ...(ctx.dkim ? { dkim: ctx.dkim } : {}),
+    ...(deps.bounceAddress
+      ? {
+          returnPath: bounceReturnPath(
+            deps.bounceAddress,
+            deps.unsubscribeSecret,
+            recipient.id,
+            recipient.email,
+          ),
+        }
+      : {}),
   };
 }
 

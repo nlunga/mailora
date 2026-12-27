@@ -117,11 +117,16 @@ const message: DeliveryMessage = {
 
 describe('SMTP adapter', () => {
   const received: ParsedMail[] = [];
+  const envelopeFrom: string[] = [];
   let rejectNext: number | null = null;
   const server = new SMTPServer({
     authOptional: true,
     disabledCommands: ['STARTTLS', 'AUTH'],
     logger: false,
+    onMailFrom(address, _session, callback) {
+      envelopeFrom.push(address.address);
+      callback();
+    },
     onRcptTo(_address, _session, callback) {
       if (rejectNext !== null) {
         const code = rejectNext;
@@ -214,6 +219,29 @@ describe('SMTP adapter', () => {
       // Without a key, no signature.
       await provider.send(message);
       expect(received.at(-1)!.headerLines.some((h) => h.key === 'dkim-signature')).toBe(false);
+    } finally {
+      provider.close();
+    }
+  });
+
+  it('sends from the signed bounce address when given one (ADR-0031)', async () => {
+    const provider = await createDeliveryProvider({
+      kind: 'smtp',
+      host: '127.0.0.1',
+      port,
+      secure: false,
+      requireTLS: false,
+      maxConnections: 1,
+    });
+    try {
+      const returnPath = 'bounces+7.0123456789abcdef0123@bounce.example.com';
+      expect((await provider.send({ ...message, returnPath })).ok).toBe(true);
+      expect(envelopeFrom.at(-1)).toBe(returnPath);
+      // The From header is the sender's own.
+      expect(received.at(-1)!.from?.value[0]?.address).toBe('news@alice.example');
+      // Without one, the From address is the envelope sender.
+      expect((await provider.send(message)).ok).toBe(true);
+      expect(envelopeFrom.at(-1)).toBe('news@alice.example');
     } finally {
       provider.close();
     }

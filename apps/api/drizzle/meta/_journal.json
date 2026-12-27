@@ -344,6 +344,13 @@
       "when": 1798400085616,
       "tag": "0048_soft_bounce_limit",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1798402610732,
+      "tag": "0049_bounce_mailbox",
+      "breakpoints": true
     }
   ]
 }

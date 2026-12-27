@@ -64,6 +64,36 @@ logs a warning. With SES the limit is on the account dashboard and grows as your
 From then on a hard bounce marks the address **bounced** and a complaint marks it **suppressed**;
 neither is emailed again.
 
+## 4b. Bounce reporting (SMTP relay)
+
+A relay does not report bounces itself. Give Mailora a mailbox to read them from (ADR-0031):
+
+1. Create a mailbox kept for bounce reports, on a domain of your own (for example
+   `bounces@bounce.example.com`, at most 27 characters before the `@`). It must accept plus
+   addresses (`bounces+anything@…` delivered to it), and should receive nothing else: Mailora
+   deletes the reports it has handled. Messages it does not handle are kept and tagged
+   `$MailoraSkipped`; you can read the mailbox without disturbing it.
+2. Publish an SPF record for that domain that allows your relay. It becomes the messages' envelope
+   sender (Return-Path). SPF then never matches an organisation's own domain, so DMARC passes on
+   the DKIM signature alone: the relay must not change messages (no click tracking, added footers
+   or re-encoding), or DMARC fails for domains that enforce it.
+3. Set, for the worker:
+
+   ```ini
+   DELIVERY_BOUNCE_ADDRESS=bounces@bounce.example.com
+   DELIVERY_BOUNCE_IMAP_URL=imaps://bounces%40bounce.example.com:<password>@imap.example.com/INBOX
+   ```
+
+   Characters such as `@ : / ? # %` in the user name or password are written
+   `%40 %3A %2F %3F %23 %25`. Use `imaps`: plain `imap` is refused in production.
+
+4. Recreate the worker. Its log says `bounce mailbox read` when reports were handled, and
+   `bounce mailbox could not be read` when it cannot sign in.
+
+The relay must keep Mailora's envelope sender. Many hosted relays replace it with their own bounce
+domain; they then keep the reports, and you need their webhooks or SES instead. Complaints are not
+read from the mailbox.
+
 ## 5. Check it
 
 Test emails go through the platform mail settings, so they do not show the campaign path. Instead,

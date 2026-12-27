@@ -340,6 +340,11 @@ export const contacts = pgTable(
     /** Soft bounces since the last delivered email (ADR-0030). */
     softBounces: smallint('soft_bounces').notNull().default(0),
     /**
+     * When the last counted soft-bounced message was sent: a message sent after
+     * it that drew no report within 3 days counts as delivered (ADR-0031, AUD-530).
+     */
+    softBounceSentAt: timestamp('soft_bounce_sent_at', { withTimezone: true }),
+    /**
      * Search keys (AUD-338), kept by PostgreSQL: lower() is not leakproof, so
      * an index on an expression is never used under FORCE RLS, but one on a
      * stored column is. Search is "starts with" (starts_with is leakproof).

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deliveryProviderConfig, loadWorkerConfig, mailTransportConfig } from './config.js';
+import { bounceMailboxUrl, headerValues, readText } from './bounce-mailbox.js';
 
 const base = {
   DATABASE_URL: 'postgres://u:p@localhost:5432/db',
@@ -102,6 +103,105 @@ describe('worker configuration', () => {
     ).toThrow(/MAIL_TRANSPORT=log is not allowed/);
   });
 
+  it('takes a bounce mailbox for the SMTP relay only, both settings together (ADR-0031)', () => {
+    const bounce = {
+      DELIVERY_BOUNCE_ADDRESS: 'bounces@bounce.example.com',
+      DELIVERY_BOUNCE_IMAP_URL: 'imaps://bounces%40bounce.example.com:pw@imap.example.com/INBOX',
+    };
+    expect(loadWorkerConfig({ ...base, ...bounce }).DELIVERY_BOUNCE_ADDRESS).toBe(
+      'bounces@bounce.example.com',
+    );
+    expect(
+      loadWorkerConfig({ ...base, DELIVERY_BOUNCE_ADDRESS: '', DELIVERY_BOUNCE_IMAP_URL: '' }),
+    ).toMatchObject({ DELIVERY_BOUNCE_ADDRESS: undefined, DELIVERY_BOUNCE_IMAP_URL: undefined });
+    expect(() =>
+      loadWorkerConfig({ ...base, DELIVERY_BOUNCE_ADDRESS: bounce.DELIVERY_BOUNCE_ADDRESS }),
+    ).toThrow(/Set both/);
+    expect(() =>
+      loadWorkerConfig({ ...base, DELIVERY_BOUNCE_IMAP_URL: bounce.DELIVERY_BOUNCE_IMAP_URL }),
+    ).toThrow(/Set both/);
+    expect(() =>
+      loadWorkerConfig({ ...base, ...bounce, DELIVERY_PROVIDER: 'ses', SES_REGION: 'eu-west-1' }),
+    ).toThrow(/for DELIVERY_PROVIDER=smtp/);
+    expect(() =>
+      loadWorkerConfig({ ...base, ...bounce, DELIVERY_BOUNCE_ADDRESS: 'b+x@bounce.example.com' }),
+    ).toThrow(/without a \+ part/);
+    for (const url of [
+      'https://imap.example.com',
+      'imaps://imap.example.com',
+      'imaps://u@imap.example.com',
+    ]) {
+      expect(
+        () => loadWorkerConfig({ ...base, ...bounce, DELIVERY_BOUNCE_IMAP_URL: url }),
+        url,
+      ).toThrow(/DELIVERY_BOUNCE_IMAP_URL/);
+    }
+    // Plain IMAP for a local test server only.
+    const plain = { ...bounce, DELIVERY_BOUNCE_IMAP_URL: 'imap://u:p@127.0.0.1:1143' };
+    expect(loadWorkerConfig({ ...base, ...plain }).DELIVERY_BOUNCE_IMAP_URL).toBe(
+      plain.DELIVERY_BOUNCE_IMAP_URL,
+    );
+    expect(() =>
+      loadWorkerConfig({ ...base, ...delivery, ...plain, NODE_ENV: 'production', SMTP_HOST: 'h' }),
+    ).toThrow(/DELIVERY_BOUNCE_IMAP_URL must use imaps/);
+    expect(() =>
+      loadWorkerConfig({ ...base, ...delivery, ...bounce, NODE_ENV: 'production', SMTP_HOST: 'h' }),
+    ).not.toThrow();
+  });
+
+  it('never echoes the mailbox password, however the address is written (AUD-529)', () => {
+    const bounce = { DELIVERY_BOUNCE_ADDRESS: 'bounces@bounce.example.com' };
+    for (const url of [
+      'imaps://u:pa#ss-hunter2@imap.example.com',
+      'not a url with pw:hunter2',
+      'imaps://u:50%off-hunter2@imap.example.com',
+      'imaps://u:hunter2@/INBOX',
+    ]) {
+      let message = '';
+      try {
+        loadWorkerConfig({ ...base, ...bounce, DELIVERY_BOUNCE_IMAP_URL: url });
+      } catch (err) {
+        message = `${String(err)} ${JSON.stringify(err)}`;
+      }
+      expect(message, url).toMatch(/DELIVERY_BOUNCE_IMAP_URL/);
+      expect(message, url).not.toContain('hunter2');
+    }
+  });
+
+  it('refuses plain IMAP in production however the scheme is written (AUD-537)', () => {
+    const settings = {
+      ...base,
+      ...delivery,
+      NODE_ENV: 'production',
+      SMTP_HOST: 'h',
+      DELIVERY_BOUNCE_ADDRESS: 'bounces@bounce.example.com',
+    };
+    for (const url of ['imap://u:p@imap.example.com', 'IMAP://u:p@imap.example.com']) {
+      expect(() => loadWorkerConfig({ ...settings, DELIVERY_BOUNCE_IMAP_URL: url }), url).toThrow(
+        /must use imaps/,
+      );
+    }
+    expect(
+      loadWorkerConfig({ ...settings, DELIVERY_BOUNCE_IMAP_URL: 'IMAPS://u:p@imap.example.com' })
+        .DELIVERY_BOUNCE_IMAP_URL,
+    ).toBeDefined();
+  });
+
+  it('leaves room for the token in the bounce address (AUD-539)', () => {
+    const imap = { DELIVERY_BOUNCE_IMAP_URL: 'imaps://u:p@imap.example.com' };
+    expect(() =>
+      loadWorkerConfig({
+        ...base,
+        ...imap,
+        DELIVERY_BOUNCE_ADDRESS: `${'b'.repeat(28)}@x.example`,
+      }),
+    ).toThrow(/at most 27/);
+    expect(
+      loadWorkerConfig({ ...base, ...imap, DELIVERY_BOUNCE_ADDRESS: `${'b'.repeat(27)}@x.example` })
+        .DELIVERY_BOUNCE_ADDRESS,
+    ).toBeDefined();
+  });
+
   it('never echoes secret values in errors', () => {
     try {
       loadWorkerConfig({ ...base, NODE_ENV: 'production', SMTP_PASSWORD: 'hunter2-secret' });
@@ -129,5 +229,52 @@ describe('worker configuration', () => {
     expect(() => loadWorkerConfig({ ...base, DATA_ENCRYPTION_KEY: 'short' })).toThrow(
       /DATA_ENCRYPTION_KEY/,
     );
+  });
+});
+
+describe('bounce mailbox address (ADR-0031)', () => {
+  it('reads the server, sign-in and mailbox, decoding escapes', () => {
+    expect(bounceMailboxUrl('imaps://b%40x.example:p%3Aw@imap.example.com/Bounces%20In')).toEqual({
+      host: 'imap.example.com',
+      port: 993,
+      secure: true,
+      user: 'b@x.example',
+      password: 'p:w',
+      mailbox: 'Bounces In',
+    });
+    expect(bounceMailboxUrl('imap://u:p@127.0.0.1:1143')).toMatchObject({
+      port: 1143,
+      secure: false,
+      mailbox: 'INBOX',
+    });
+    expect(bounceMailboxUrl('imap://u:p@localhost').port).toBe(143);
+  });
+});
+
+describe('bounce mailbox reading (ADR-0031)', () => {
+  it('takes header values from a raw block, unfolding them', () => {
+    const raw = Buffer.from(
+      'To: Bounces\r\n <bounces+1.abc@x.example>\r\nnot a header bounces+3.x@x.example\r\nDelivered-To: bounces+2.def@x.example\r\n\r\n',
+    );
+    expect(headerValues(raw)).toEqual([
+      'Bounces <bounces+1.abc@x.example>',
+      'bounces+2.def@x.example',
+    ]);
+    expect(headerValues(undefined)).toEqual([]);
+  });
+
+  it('reads a stream up to a limit', async () => {
+    async function* chunks() {
+      yield Buffer.from('abc');
+      yield 'def';
+      yield Buffer.from('ghi');
+    }
+    expect(await readText(chunks(), 100)).toBe('abcdefghi');
+    expect(await readText(chunks(), 5)).toBe('abcde');
+    // Stops reading at the limit: a stream that never ends is no trouble.
+    async function* endless() {
+      for (;;) yield Buffer.alloc(1024, 'a');
+    }
+    expect((await readText(endless(), 4096)).length).toBe(4096);
   });
 });

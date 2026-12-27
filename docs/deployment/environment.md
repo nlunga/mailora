@@ -98,16 +98,18 @@ Verification, password reset, invitations and admin alerts.
 
 ### Campaign delivery (worker; the API reads the provider and rate)
 
-| Variable                                                       | Default   | Meaning                                                                     |
-| -------------------------------------------------------------- | --------- | --------------------------------------------------------------------------- |
-| `DELIVERY_PROVIDER`                                            | `smtp`    | `smtp` or `ses`                                                             |
-| `DELIVERY_SMTP_HOST`, `_PORT`, `_SECURE`, `_USER`, `_PASSWORD` | —         | The relay for campaigns (may be the same as platform email)                 |
-| `SES_REGION`, `SES_CONFIGURATION_SET`                          | —         | For `ses`; credentials from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` |
-| `DELIVERY_RATE_PER_SECOND`                                     | 10        | Messages per second across all campaigns: stay within the provider's rate   |
-| `DELIVERY_CONCURRENCY`, `DELIVERY_BATCH_SIZE`                  | 4, 50     | Parallel sends and recipients claimed per batch                             |
-| `SENDING_DOMAIN_POLICY`                                        | `require` | Only `require` is allowed in production (verified, DKIM-signed domains)     |
-| `SENDING_SPF_INCLUDE`                                          | —         | The provider's SPF include, checked on domain pages                         |
-| `EMAIL_SOCIAL_ICON_BASE_URL`                                   | —         | `https://…/` where social icons are served (AUD-092)                        |
+| Variable                                                       | Default   | Meaning                                                                                                                     |
+| -------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `DELIVERY_PROVIDER`                                            | `smtp`    | `smtp` or `ses`                                                                                                             |
+| `DELIVERY_SMTP_HOST`, `_PORT`, `_SECURE`, `_USER`, `_PASSWORD` | —         | The relay for campaigns (may be the same as platform email)                                                                 |
+| `DELIVERY_BOUNCE_ADDRESS`                                      | —         | Bounce mailbox for the relay (ADR-0031): envelope senders become `local+token@domain`. With `DELIVERY_BOUNCE_IMAP_URL` only |
+| `DELIVERY_BOUNCE_IMAP_URL`                                     | —         | `imaps://user:password@host/mailbox` of that mailbox, read every 5 minutes (`imap://` refused in production)                |
+| `SES_REGION`, `SES_CONFIGURATION_SET`                          | —         | For `ses`; credentials from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`                                                 |
+| `DELIVERY_RATE_PER_SECOND`                                     | 10        | Messages per second across all campaigns: stay within the provider's rate                                                   |
+| `DELIVERY_CONCURRENCY`, `DELIVERY_BATCH_SIZE`                  | 4, 50     | Parallel sends and recipients claimed per batch                                                                             |
+| `SENDING_DOMAIN_POLICY`                                        | `require` | Only `require` is allowed in production (verified, DKIM-signed domains)                                                     |
+| `SENDING_SPF_INCLUDE`                                          | —         | The provider's SPF include, checked on domain pages                                                                         |
+| `EMAIL_SOCIAL_ICON_BASE_URL`                                   | —         | `https://…/` where social icons are served (AUD-092)                                                                        |
 
 ### Worker tuning
 

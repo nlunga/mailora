@@ -36,3 +36,4 @@ a later decision that changes one says so.
 | [0028](./0028-transactional-emails)                     | Transactional emails: designed in Mailora, started, and sent to one address at a time through API v1 with per-request data      |
 | [0029](./0029-rss-campaigns)                            | RSS campaigns: a feed checked on a schedule; new posts become an issue sent through the normal dispatch path                    |
 | [0030](./0030-soft-bounce-limit)                        | Soft bounces counted per contact; an organisation's limit of soft bounces in a row marks an address bounced                     |
+| [0031](./0031-bounce-mailbox)                           | Bounces through an SMTP relay: signed envelope senders, reports read from a mailbox over IMAP                                   |

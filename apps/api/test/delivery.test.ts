@@ -25,6 +25,9 @@ import {
 import { verifyUnsubscribeToken } from '../src/delivery/unsubscribe-token.js';
 import { emailHash } from '../src/modules/contacts/service.js';
 import { campaignFixtures, type Seeded } from './campaign-fixtures.js';
+import { handleBounceMailboxPoll, type BounceMailbox } from '../src/jobs/bounce-mailbox.js';
+import type { MimeNode } from '../src/delivery/dsn.js';
+import { bounceReturnPath } from '../src/delivery/bounce-address.js';
 import { testSecretBox } from './domain-fixtures.js';
 import { ORIGIN, createTestContext, resetDatabase, type TestContext } from './helpers.js';
 import { TEST_TOPIC, createSnsSigner, sesEvent } from './sns-signer.js';
@@ -735,6 +738,291 @@ describe('unsubscribe links', () => {
     const res = await ctx.app.inject({ method: 'POST', url: `/api/unsubscribe/${token}` });
     expect(res.statusCode).toBe(200);
     expect((await get(token)).json<UnsubscribeInfo>().unsubscribed).toBe(true);
+  });
+});
+
+describe('bounce mailbox (ADR-0031)', () => {
+  const BOUNCE = 'bounces@bounce.example.com';
+  const secret = () => ctx.app.config.UNSUBSCRIBE_SECRET;
+
+  /** Delivers to Ann and Eve through the SMTP path, with signed bounce addresses. */
+  async function sent() {
+    const t = await tenant(ctx);
+    const s = await seeded(t);
+    const id = await queued(t, s, 2);
+    const deps = { ...deliveryDeps(), bounceAddress: BOUNCE };
+    await handleCampaignDelivery(deps, job(t, id));
+    const returnPath = (to: string) => deps.provider.sent.find((m) => m.to === to)!.returnPath!;
+    return { t, s, id, returnPath };
+  }
+
+  interface FakeMessage {
+    size?: number;
+    addresses: string[];
+    structure?: MimeNode;
+    status?: string;
+    retried?: boolean;
+  }
+  function fakeMailbox(messages: FakeMessage[]) {
+    const skipped = new Set<number>();
+    const retry = new Set<number>();
+    const removed = new Set<number>();
+    let closed = false;
+    const at = (uid: number) => messages[uid - 1]!;
+    const mailbox: BounceMailbox = {
+      pending: async () =>
+        messages.map((_, i) => i + 1).filter((uid) => !skipped.has(uid) && !removed.has(uid)),
+      message: async (uid) => ({
+        size: at(uid).size ?? 2000,
+        addresses: at(uid).addresses,
+        structure: at(uid).structure ?? {
+          type: 'multipart/report',
+          childNodes: [
+            { part: '1', type: 'text/plain' },
+            { part: '2', type: 'message/delivery-status' },
+          ],
+        },
+        retried: Boolean(at(uid).retried) || retry.has(uid),
+      }),
+      part: async (uid, part) => {
+        if (part !== '2') return null;
+        const status = at(uid).status;
+        if (status === 'throw') throw new Error('connection lost');
+        return status ?? null;
+      },
+      skip: async (uid) => {
+        skipped.add(uid);
+      },
+      markRetry: async (uid) => {
+        retry.add(uid);
+      },
+      remove: async (uid) => {
+        removed.add(uid);
+      },
+      close: async () => {
+        closed = true;
+      },
+    };
+    return { mailbox, skipped, retry, removed, closed: () => closed };
+  }
+  const dsn = (recipient: string, status: string, action = 'failed') =>
+    `Reporting-MTA: dns; mx.example.net\n\nFinal-Recipient: rfc822; ${recipient}\nAction: ${action}\nStatus: ${status}\n`;
+  const poll = (mailbox: BounceMailbox, now?: () => number, signal?: AbortSignal) =>
+    handleBounceMailboxPoll({
+      db: ctx.database.db,
+      open: async () => mailbox,
+      address: BOUNCE,
+      secret: secret(),
+      now,
+      signal,
+    });
+  const contactRow = async (id: string) =>
+    (
+      await ctx.owner.query<{ email_status: string; soft_bounces: number }>(
+        'select email_status, soft_bounces from contacts where id = $1',
+        [id],
+      )
+    ).rows[0]!;
+  const sorted = (set: Set<number>) => [...set].sort((a, b) => a - b);
+
+  it('sends with a signed envelope sender per recipient', async () => {
+    const { returnPath } = await sent();
+    expect(returnPath('ann@example.org')).toMatch(
+      /^bounces\+\d+\.[0-9a-f]{20}@bounce\.example\.com$/,
+    );
+    expect(returnPath('ann@example.org')).not.toBe(returnPath('eve@example.net'));
+  });
+
+  it('applies verified reports, deletes them, and keeps everything else', async () => {
+    const { s, id, returnPath } = await sent();
+    const ann = returnPath('ann@example.org');
+    const eve = returnPath('eve@example.net');
+    const box = fakeMailbox([
+      // 1: a hard bounce for Ann, addressed in Delivered-To.
+      { addresses: ['someone@else.example', ann], status: dsn('ann@example.org', '5.1.1') },
+      // 2: the same report again: already known.
+      { addresses: [ann], status: dsn('ann@example.org', '5.1.1') },
+      // 3: a soft bounce for Eve.
+      { addresses: [`Bounces <${eve}>`], status: dsn('eve@example.net', '4.2.2') },
+      // 4: Ann's token, but a report about someone else: forged or confused.
+      { addresses: [ann], status: dsn('bob@example.org', '5.1.1') },
+      // 5: an auto-reply to the plain bounce address.
+      { addresses: [BOUNCE], structure: { type: 'text/plain' } },
+      // 6: a delayed delivery: nothing to apply.
+      { addresses: [eve], status: dsn('eve@example.net', '4.4.7', 'delayed') },
+      // 7: too large to be a report worth reading.
+      { addresses: [eve], size: 5 * 1024 * 1024, status: dsn('eve@example.net', '5.1.1') },
+      // 8: a report not understood: kept, not deleted (AUD-533).
+      { addresses: [eve], status: 'Final-Recipient: rfc822; eve@example.net\nAction: failed\n' },
+      // 9: the status part cannot be read.
+      { addresses: [eve] },
+    ]);
+    const outcome = await poll(box.mailbox);
+    expect(outcome).toEqual({
+      read: 9,
+      applied: 2,
+      known: 1,
+      nothingToApply: 1,
+      notReports: 2,
+      unreadable: 2,
+      unverified: 1,
+      failed: 0,
+    });
+    expect(sorted(box.removed)).toEqual([1, 2, 3, 6]);
+    expect(sorted(box.skipped)).toEqual([4, 5, 7, 8, 9]);
+    expect(box.closed()).toBe(true);
+    expect(await contactRow(s.ann)).toEqual({ email_status: 'bounced', soft_bounces: 0 });
+    expect(await contactRow(s.eve)).toEqual({ email_status: 'active', soft_bounces: 1 });
+    const bounced = await ctx.owner.query(
+      `select bounce_type from campaign_recipients where campaign_id = $1 and bounced_at is not null order by bounce_type`,
+      [id],
+    );
+    expect(bounced.rows).toEqual([{ bounce_type: 'hard' }, { bounce_type: 'soft' }]);
+  });
+
+  it('verifies against the original recipient of forwarded mail (AUD-534)', async () => {
+    const { s, returnPath } = await sent();
+    const status = `Reporting-MTA: dns; x\n\nOriginal-Recipient: rfc822; ann@example.org\nFinal-Recipient: rfc822; ann@gmail.example\nAction: failed\nStatus: 5.1.1\n`;
+    const box = fakeMailbox([{ addresses: [returnPath('ann@example.org')], status }]);
+    expect((await poll(box.mailbox)).applied).toBe(1);
+    expect((await contactRow(s.ann)).email_status).toBe('bounced');
+  });
+
+  it('does not hard-bounce for trouble with the sender or the route (AUD-531)', async () => {
+    const { s, returnPath } = await sent();
+    const ann = returnPath('ann@example.org');
+    const box = fakeMailbox([
+      { addresses: [ann], status: dsn('ann@example.org', '5.1.8') },
+      { addresses: [returnPath('eve@example.net')], status: dsn('eve@example.net', '5.4.7') },
+    ]);
+    expect((await poll(box.mailbox)).applied).toBe(2);
+    // The sender's trouble does not count; a route down does, as a soft bounce.
+    expect(await contactRow(s.ann)).toEqual({ email_status: 'active', soft_bounces: 0 });
+    expect(await contactRow(s.eve)).toEqual({ email_status: 'active', soft_bounces: 1 });
+  });
+
+  it('tries a failing message once more, then keeps it (AUD-536)', async () => {
+    const { returnPath } = await sent();
+    const eve = returnPath('eve@example.net');
+    const box = fakeMailbox([
+      { addresses: [eve], status: 'throw' },
+      { addresses: [eve], status: dsn('eve@example.net', '4.2.2') },
+    ]);
+    // First failure: noted, and the poll stops.
+    expect(await poll(box.mailbox)).toMatchObject({ read: 1, failed: 1 });
+    expect(sorted(box.retry)).toEqual([1]);
+    expect(box.skipped.size).toBe(0);
+    // Second: kept for a person, and the rest is read.
+    expect(await poll(box.mailbox)).toMatchObject({ read: 2, failed: 1, applied: 1 });
+    expect(sorted(box.skipped)).toEqual([1]);
+    expect(sorted(box.removed)).toEqual([2]);
+  });
+
+  it('keeps a report about a recipient Mailora has not sent to (AUD-541)', async () => {
+    const { returnPath } = await sent();
+    const token = returnPath('ann@example.org');
+    const box = fakeMailbox([
+      {
+        addresses: [bounceReturnPath(BOUNCE, secret(), 999_999_999, 'ann@example.org')],
+        status: dsn('ann@example.org', '5.1.1'),
+      },
+    ]);
+    expect(token).toBeTruthy();
+    expect(await poll(box.mailbox)).toMatchObject({ unreadable: 1 });
+    expect(sorted(box.skipped)).toEqual([1]);
+  });
+
+  it('starts the soft-bounce count again after a message that drew no report (AUD-530)', async () => {
+    const { s, id, returnPath } = await sent();
+    const eve = returnPath('eve@example.net');
+    // Eve's message soft-bounced earlier: one counted.
+    await ctx.owner.query(
+      `update contacts set soft_bounces = 2, soft_bounce_sent_at = now() - interval '30 days' where id = $1`,
+      [s.eve],
+    );
+    // A message to Eve 10 days ago drew no report: taken as delivered.
+    await ctx.owner.query(
+      `insert into campaign_recipients (organisation_id, campaign_id, contact_id, status, sent_at, run_id)
+       select organisation_id, campaign_id, contact_id, 'sent', now() - interval '10 days', 1
+       from campaign_recipients where campaign_id = $1 and contact_id = $2`,
+      [id, s.eve],
+    );
+    const box = fakeMailbox([{ addresses: [eve], status: dsn('eve@example.net', '4.2.2') }]);
+    expect((await poll(box.mailbox)).applied).toBe(1);
+    expect(await contactRow(s.eve)).toEqual({ email_status: 'active', soft_bounces: 1 });
+  });
+
+  it('counts on when no message came between, or one is too recent to judge', async () => {
+    const { s, id, returnPath } = await sent();
+    await ctx.owner.query(
+      `update contacts set soft_bounces = 1, soft_bounce_sent_at = now() - interval '30 days' where id = $1`,
+      [s.eve],
+    );
+    // Sent a day ago: its report may still come.
+    await ctx.owner.query(
+      `insert into campaign_recipients (organisation_id, campaign_id, contact_id, status, sent_at, run_id)
+       select organisation_id, campaign_id, contact_id, 'sent', now() - interval '1 day', 1
+       from campaign_recipients where campaign_id = $1 and contact_id = $2`,
+      [id, s.eve],
+    );
+    const box = fakeMailbox([
+      { addresses: [returnPath('eve@example.net')], status: dsn('eve@example.net', '4.2.2') },
+    ]);
+    expect((await poll(box.mailbox)).applied).toBe(1);
+    expect(await contactRow(s.eve)).toEqual({ email_status: 'active', soft_bounces: 2 });
+  });
+
+  it('does not take a message that bounced itself as delivered', async () => {
+    const { s, id, returnPath } = await sent();
+    await ctx.owner.query(
+      `update contacts set soft_bounces = 1, soft_bounce_sent_at = now() - interval '30 days' where id = $1`,
+      [s.eve],
+    );
+    await ctx.owner.query(
+      `insert into campaign_recipients (organisation_id, campaign_id, contact_id, status, sent_at, run_id, bounced_at, bounce_type)
+       select organisation_id, campaign_id, contact_id, 'sent', now() - interval '10 days', 1, now() - interval '9 days', 'soft'
+       from campaign_recipients where campaign_id = $1 and contact_id = $2`,
+      [id, s.eve],
+    );
+    const box = fakeMailbox([
+      { addresses: [returnPath('eve@example.net')], status: dsn('eve@example.net', '4.2.2') },
+    ]);
+    expect((await poll(box.mailbox)).applied).toBe(1);
+    expect(await contactRow(s.eve)).toEqual({ email_status: 'active', soft_bounces: 2 });
+  });
+
+  it('suppresses the mailed address when the contact changed its address since', async () => {
+    const { t, s, returnPath } = await sent();
+    const ann = returnPath('ann@example.org');
+    const res = await t.api('PATCH', `/api/contacts/${s.ann}`, { email: 'ann2@example.org' });
+    expect(res.statusCode, res.body).toBe(200);
+    const box = fakeMailbox([{ addresses: [ann], status: dsn('ann@example.org', '5.1.1') }]);
+    expect((await poll(box.mailbox)).applied).toBe(1);
+    expect((await contactRow(s.ann)).email_status).toBe('active');
+    const listed = await ctx.owner.query(
+      `select reason from suppressed_addresses where organisation_id = $1`,
+      [t.orgId],
+    );
+    expect(listed.rows).toEqual([{ reason: 'bounced' }]);
+  });
+
+  it('stops taking messages when its time is up or the worker stops', async () => {
+    const { returnPath } = await sent();
+    const eve = returnPath('eve@example.net');
+    const two = () =>
+      fakeMailbox([
+        { addresses: [eve], status: dsn('eve@example.net', '4.2.2') },
+        { addresses: [eve], status: dsn('eve@example.net', '4.2.2') },
+      ]);
+    let clock = 0;
+    const timed = await poll(two().mailbox, () => {
+      clock += 3 * 60_000;
+      return clock;
+    });
+    expect(timed.read).toBe(1);
+    const stopping = new AbortController();
+    stopping.abort();
+    expect((await poll(two().mailbox, undefined, stopping.signal)).read).toBe(0);
   });
 });
 

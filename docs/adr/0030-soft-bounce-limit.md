@@ -45,5 +45,6 @@ again hurts the organisation's reputation with mailbox providers.
 - Repeatedly refused addresses stop being mailed without anyone watching for them.
 - A delivery event now costs a primary-key read of the recipient and one update of the contact by
   id, which changes and locks nothing unless the count is above 0.
-- With an SMTP relay that reports nothing back, the count only moves once bounces are read from a
-  mailbox (slice E2).
+- With an SMTP relay, the count moves only when bounces are read from a bounce mailbox
+  (ADR-0031). A relay reports no deliveries, so a message that drew no bounce within 3 days counts
+  as delivered (ADR-0031).

@@ -32,6 +32,7 @@ import {
 import { withTenant } from '../db/tenant.js';
 import { markCampaignChanged } from '../modules/analytics/dirty.js';
 import { emailHash, recordContactEvents } from '../modules/contacts/service.js';
+import { NOT_ABOUT_THE_ADDRESS } from './dsn.js';
 import type { SesEvent } from './sns.js';
 
 /** `retry`: no match yet for mail sent moments ago; the caller asks SNS to send it again. */
@@ -44,23 +45,33 @@ export type EventOutcome = 'applied' | 'duplicate' | 'unmatched' | 'ignored' | '
  */
 export const RECENT_EVENT_MS = 2 * 60_000;
 
-async function findRecipient(db: Database, messageIds: string[]) {
-  for (const id of messageIds) {
-    const result = await db.execute<{
-      organisation_id: string;
-      campaign_id: string;
-      recipient_id: string | number;
-    }>(sql`select * from app_find_campaign_recipient(${id})`);
-    const row = result.rows[0];
-    if (row) {
-      return {
+type FoundRow = { organisation_id: string; campaign_id: string; recipient_id: string | number };
+const foundFrom = (row: FoundRow | undefined) =>
+  row
+    ? {
         organisationId: row.organisation_id,
         campaignId: row.campaign_id,
         recipientId: Number(row.recipient_id),
-      };
-    }
+      }
+    : null;
+
+async function findRecipient(db: Database, messageIds: string[]) {
+  for (const id of messageIds) {
+    const result = await db.execute<FoundRow>(
+      sql`select * from app_find_campaign_recipient(${id})`,
+    );
+    const found = foundFrom(result.rows[0]);
+    if (found) return found;
   }
   return null;
+}
+
+/** A sent recipient by id: a bounce report's signed bounce address names it (ADR-0031). */
+async function findRecipientById(db: Database, recipientId: number) {
+  const result = await db.execute<FoundRow>(
+    sql`select * from app_find_campaign_recipient_by_id(${recipientId})`,
+  );
+  return foundFrom(result.rows[0]);
 }
 
 type EventContext = { organisationId: string; actorUserId: null; ipAddress: null };
@@ -111,7 +122,13 @@ async function suppressMailedAddress(
  * template that trips one company's filter must not mark all its people
  * bounced. SES's subtypes; other values (a mailbox's DSN) count.
  */
-const MESSAGE_REFUSALS = new Set(['ContentRejected', 'AttachmentRejected', 'MessageTooLarge']);
+const MESSAGE_REFUSALS = new Set([
+  'ContentRejected',
+  'AttachmentRejected',
+  'MessageTooLarge',
+  // A bounce report's sender, routing or protocol trouble (ADR-0031, AUD-531).
+  NOT_ABOUT_THE_ADDRESS,
+]);
 export const countsAsSoftBounce = (subType: string | null) =>
   !subType || !MESSAGE_REFUSALS.has(subType);
 
@@ -119,19 +136,49 @@ export const countsAsSoftBounce = (subType: string | null) =>
  * One more soft bounce for a contact (locked by the caller); at the
  * organisation's limit its address becomes `bounced` (ADR-0030).
  */
+/**
+ * A message sent to the contact after its last counted soft bounce, and
+ * before this one, that drew no bounce report within this long is taken as
+ * delivered: providers without delivery events (an SMTP relay, ADR-0031) would
+ * otherwise never start the count again (AUD-530).
+ */
+const PRESUMED_DELIVERED_AFTER = '3 days';
+
 async function countSoftBounce(
   tx: Transaction,
   ctx: EventContext,
   contactId: string,
+  /** When the soft-bounced message was sent. */
+  sentAt: Date | null,
   metadata: Record<string, unknown>,
 ) {
   const [org] = await tx
     .select({ limit: organisations.softBounceLimit })
     .from(organisations)
     .where(eq(organisations.id, ctx.organisationId));
+  const r = campaignRecipients;
+  const sentBetween = sentAt
+    ? sql`exists (
+        select 1 from ${r}
+        where ${r.organisationId} = ${ctx.organisationId}
+          and ${r.contactId} = ${contactId}
+          and ${r.status} = 'sent'
+          and ${r.bouncedAt} is null
+          and ${r.sentAt} < ${sentAt}
+          and ${r.sentAt} > coalesce(${contacts.softBounceSentAt}, '-infinity'::timestamptz)
+          and ${r.sentAt} < now() - ${PRESUMED_DELIVERED_AFTER}::interval
+      )`
+    : sql`false`;
   const [counted] = await tx
     .update(contacts)
-    .set({ softBounces: sql`least(${contacts.softBounces} + 1, 100)` })
+    .set({
+      softBounces: sql`case when ${sentBetween} then 1 else least(${contacts.softBounces} + 1, 100) end`,
+      ...(sentAt
+        ? {
+            softBounceSentAt: sql`greatest(coalesce(${contacts.softBounceSentAt}, ${sentAt}), ${sentAt})`,
+          }
+        : {}),
+    })
     .where(and(eq(contacts.organisationId, ctx.organisationId), eq(contacts.id, contactId)))
     .returning({ softBounces: contacts.softBounces });
   const limit = org?.limit ?? null;
@@ -160,9 +207,17 @@ async function countSoftBounce(
   }
 }
 
-export async function applyProviderEvent(db: Database, event: SesEvent): Promise<EventOutcome> {
+export async function applyProviderEvent(
+  db: Database,
+  event: SesEvent,
+  /** The recipient row, when the event names it itself (a verified bounce address). */
+  recipientId?: number,
+): Promise<EventOutcome> {
   if (event.type === 'Other') return 'ignored';
-  const found = await findRecipient(db, event.messageIds);
+  const found =
+    recipientId === undefined
+      ? await findRecipient(db, event.messageIds)
+      : await findRecipientById(db, recipientId);
   // Platform email, another system's mail on the same topic, or a recipient
   // whose campaign was deleted.
   if (!found) {
@@ -270,7 +325,7 @@ export async function applyProviderEvent(db: Database, event: SesEvent): Promise
                   : sql`${r.bouncedAt} is null`,
               ),
             )
-            .returning({ contactId: r.contactId });
+            .returning({ contactId: r.contactId, sentAt: r.sentAt });
           if (!row) return 'duplicate';
           const afterSend = hard ? elsewhere(row.contactId) : null;
           if (afterSend && event.recipient) {
@@ -286,7 +341,7 @@ export async function applyProviderEvent(db: Database, event: SesEvent): Promise
             !elsewhere(row.contactId) &&
             countsAsSoftBounce(event.bounceSubType)
           ) {
-            await countSoftBounce(tx, ctx, row.contactId, {
+            await countSoftBounce(tx, ctx, row.contactId, row.sentAt, {
               campaignId: found.campaignId,
               bounceSubType: event.bounceSubType,
             });

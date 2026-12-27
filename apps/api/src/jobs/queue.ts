@@ -120,6 +120,18 @@ export const QUEUES = {
       deleteAfterSeconds: 7 * 24 * 3600,
     },
   },
+  bounceMailbox: {
+    name: 'delivery.bounce-mailbox',
+    options: {
+      // Bounce reports read from the bounce mailbox (ADR-0031), every 5
+      // minutes; one at a time. A report is deleted once applied, and applying
+      // one twice changes nothing.
+      policy: 'singleton',
+      retryLimit: 0,
+      expireInSeconds: 10 * 60,
+      deleteAfterSeconds: 24 * 3600,
+    },
+  },
   rssTick: {
     name: 'campaigns.rss-tick',
     options: {
@@ -279,6 +291,9 @@ export const STORAGE_CLEANUP_CRON = '* * * * *';
 /** Files with no image row looked for daily at 03:41 (ADR-0022). */
 export const STORAGE_SWEEP_CRON = '41 3 * * *';
 export const EXPORT_CLEANUP_CRON = '23 * * * *';
+
+/** The bounce mailbox read every 5 minutes, off the RSS tick's minute (ADR-0031). */
+export const BOUNCE_MAILBOX_CRON = '2-59/5 * * * *';
 
 /** RSS campaigns' feeds checked every 5 minutes (ADR-0029). */
 export const RSS_TICK_CRON = '*/5 * * * *';

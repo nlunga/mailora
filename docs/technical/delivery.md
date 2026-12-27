@@ -127,8 +127,16 @@ Soft bounces are counted in `contacts.soft_bounces`; at the organisation's `soft
 default 3, null for never) the address becomes `bounced`. A delivery to the address the contact
 still holds resets the count (`countSoftBounce` and the `Delivery` case in `delivery/events.ts`).
 
-Each change applies once, so repeated SNS deliveries add one history entry. With an SMTP relay,
-bounces are handled by the relay and "delivered" is unknown.
+Each change applies once, so repeated SNS deliveries add one history entry.
+
+With an SMTP relay, bounces come back to a bounce mailbox when `DELIVERY_BOUNCE_ADDRESS` and
+`DELIVERY_BOUNCE_IMAP_URL` are set (ADR-0031). Each message's envelope sender is a signed form of
+the bounce address (`delivery/bounce-address.ts`), and the worker's `delivery.bounce-mailbox` job
+reads the mailbox every 5 minutes (`jobs/bounce-mailbox.ts`). It parses delivery status reports
+(`delivery/dsn.ts`), verifies the signature against the failed address, and applies the bounce
+through `applyProviderEvent`, as for SES. A relay reports no deliveries, so for the soft-bounce
+count a message that drew no bounce within 3 days counts as delivered (`countSoftBounce`). Without a bounce mailbox, the relay keeps bounces to
+itself; "delivered" is unknown with any relay.
 
 ## Unsubscribes
 

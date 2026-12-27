@@ -39,6 +39,12 @@ export interface DeliveryMessage {
    * itself with the same key (registered as bring-your-own DKIM).
    */
   dkim?: { domainName: string; keySelector: string; privateKey: string };
+  /**
+   * The envelope sender (Return-Path): a signed bounce address, so bounce
+   * reports reach the bounce mailbox (ADR-0031). The SMTP adapter only; absent,
+   * the From address is used.
+   */
+  returnPath?: string;
 }
 
 export type SendOutcome =
@@ -217,9 +223,14 @@ function nodemailerProvider(
       try {
         // Only the relay needs Mailora's signature; SES signs with the same key.
         const dkim = name === 'smtp' && message.dkim ? { dkim: message.dkim } : {};
+        const envelope =
+          name === 'smtp' && message.returnPath
+            ? { envelope: { from: message.returnPath, to: message.to } }
+            : {};
         const info = (await transport.sendMail({
           ...mailOptions(message),
           ...dkim,
+          ...envelope,
           ...extra,
         })) as SentInfo;
         if (Array.isArray(info.rejected) && info.rejected.length > 0) {

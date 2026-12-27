@@ -627,3 +627,24 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
   `tenancy.test.ts` asserts the column grant. Mutation checks: 10 of 10 caught.
 - Web: `DeliverabilityPage.test.tsx` (the setting saved, read-only for analysts),
   `ContactDetailPage.test.tsx` (the note about temporary bounces).
+
+## Slice E2: bounce mailbox (2026-12-27)
+
+- Unit: `bounce-address.test.ts` (signed addresses: verified only for their row and address,
+  look-alike addresses ignored), `dsn.test.ts` (report fields, folded lines, delays, several
+  recipients, future dates, status codes mapped, the status part found only in a
+  multipart/report), `config.test.ts` (both settings together, SMTP only, TLS in production, the
+  mailbox address read), `providers.test.ts` (the envelope sender sent to the SMTP server).
+- API `delivery.test.ts` (bounce mailbox): signed envelope senders per recipient; a fake mailbox
+  with a hard bounce, a repeat, a soft bounce, a report that fails verification, an auto-reply, a
+  delay, an oversized message and a read failure, each applied, deleted or left as designed; a
+  changed address suppressed; the time budget.
+- After the independent review: the status-code table (sender, routing and protocol codes soft);
+  forwarded mail verified against its original recipient; unreadable reports kept; a failing
+  message retried once then kept; a report about an unsent recipient kept; presumed delivery
+  starting the soft-bounce count again (and not for a message too recent to judge); the shutdown
+  signal; config errors never repeating the password, upper-case `IMAP://` refused in production,
+  the local-part limit; the adapter's header and stream helpers. Mutation checks: see the review
+  log.
+- The IMAP adapter (`imapBounceMailbox`) was checked by hand against a local GreenMail server
+  (reading, keywords, deletion); it is not in the automated suite.

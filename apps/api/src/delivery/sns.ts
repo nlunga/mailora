@@ -164,7 +164,7 @@ export interface SesEvent {
 }
 
 /** A valid, normalised address (a `Name <address>` form is unwrapped), or null. */
-function address(value: unknown): string | null {
+export function address(value: unknown): string | null {
   const text = short(value, 400);
   if (!text) return null;
   const parsed = emailSchema.safeParse(/<([^<>]+)>\s*$/.exec(text)?.[1] ?? text);

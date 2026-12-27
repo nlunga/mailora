@@ -38,8 +38,10 @@ address that was emailed on your suppression list (as a one-way hash, never the 
 and if a contact has that address now, it is marked too. A contact that moved to a new address keeps
 it. Either way the address cannot be emailed again by mistake, for example after an import.
 
-With an SMTP relay, the relay handles bounces and keeps its own suppression list: check its
-dashboard, and suppress bad addresses in Mailora by hand.
+With an SMTP relay, bounces reach Mailora only if your administrator has set up a bounce mailbox
+([Sending setup](./sending-setup.md)). Mailora then reads the bounce reports every few minutes and
+handles them as above. Without one, the relay handles bounces and keeps its own suppression list:
+check its dashboard, and suppress bad addresses in Mailora by hand.
 
 Messages the provider itself refused (shown as **Not sent** with the reason) are not bounces and do
 not mark the address.

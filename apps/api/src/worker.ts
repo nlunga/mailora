@@ -1,3 +1,4 @@
+import { imapBounceMailbox } from './jobs/bounce-mailbox.js';
 import { createImageStore } from './lib/storage/index.js';
 import { pino } from 'pino';
 import { createBillingDeps } from './modules/billing/deps.js';
@@ -99,6 +100,20 @@ const worker = await startWorker({
     unsubscribeSecret: config.UNSUBSCRIBE_SECRET,
     settings: { batchSize: config.DELIVERY_BATCH_SIZE, concurrency: config.DELIVERY_CONCURRENCY },
     socialIconBaseUrl: config.EMAIL_SOCIAL_ICON_BASE_URL || undefined,
+    ...(config.DELIVERY_BOUNCE_ADDRESS && config.DELIVERY_BOUNCE_IMAP_URL
+      ? {
+          bounceMailbox: {
+            address: config.DELIVERY_BOUNCE_ADDRESS,
+            // Connection trouble outside a command: logged without the address or password.
+            open: imapBounceMailbox(config.DELIVERY_BOUNCE_IMAP_URL, (err) =>
+              logger.warn(
+                { error: err.name, code: (err as { code?: unknown }).code },
+                'bounce mailbox connection error',
+              ),
+            ),
+          },
+        }
+      : {}),
   },
   billing: createBillingDeps(
     { ...config, appOrigin: new URL(config.APP_ORIGIN).origin },
