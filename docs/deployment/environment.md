@@ -128,6 +128,23 @@ Verification, password reset, invitations and admin alerts.
 | `BILLING_VAT_RATE`                                         | 0                              | VAT included in prices (0.15 once VAT-registered in South Africa) |
 | `BILLING_SELLER_NAME`, `_ADDRESS`, `_VAT_NUMBER`, `_EMAIL` | `Mailora`, —                   | Seller details on invoices                                        |
 
+### Background exports (API and worker, ADR-0025)
+
+| Variable             | Default                                    | Meaning                                                                                       |
+| -------------------- | ------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| `EXPORT_STORAGE`     | `disk`                                     | `disk` (the `exports` volume, never served by Nginx) or `s3`                                  |
+| `EXPORT_STORAGE_DIR` | `.data/exports` (compose: the volume path) | Where `disk` keeps files; builds write their work files here (in `.work`) with either storage |
+| `EXPORT_S3_BUCKET`   | —                                          | Required for `s3`: a **private** bucket, not the image bucket                                 |
+
+With `s3`, the bucket uses the image library's region, endpoint and credentials (`IMAGE_S3_*`
+below); the key also needs `s3:GetObject` and `s3:ListBucket` on it. Mailora sets no ACL and
+downloads go through the API, so keep the bucket private. The configuration refuses the image
+bucket, which is public. Files are kept 7 days. Turn versioning off on the bucket (or add a
+lifecycle rule that expires non-current versions within a day), or deleted exports stay in it.
+
+Builds stop when the exports volume has less than 1 GB free, and each file is at most 512 MB; each
+member keeps at most 10 exports. In Compose the volume is on the host's disk, beside the database.
+
 ### Image library (API and worker, ADR-0022)
 
 | Variable                                               | Default                                   | Meaning                                                                                             |

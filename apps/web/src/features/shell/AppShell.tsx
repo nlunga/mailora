@@ -231,6 +231,21 @@ const NAV: NavItem[] = [
     ),
   },
   {
+    to: '/app/exports',
+    label: 'Exports',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path
+          d="M10 3v9M6.5 8.5 10 12l3.5-3.5M4 14.5v1.5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-1.5"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    ),
+  },
+  {
     to: '/app/settings/integrations',
     label: 'Integrations',
     icon: (

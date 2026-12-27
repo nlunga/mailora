@@ -447,6 +447,40 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
     failures of older runs;
   - `AppShell.test.tsx`: the Audit log link only for those who may read it.
 
+## Slice B: background exports (2026-12-27)
+
+- `exports.test.ts` (the real worker handler, a real store in a temporary folder):
+  - a contacts export asked for (202), built, listed with its rows and size, downloaded with its
+    headers, formula cells neutralised, files 0600 in 0700 folders, no work files left, the ready
+    email linking to **Exports** without the data, and both audit entries;
+  - other members of the organisation and other organisations see nothing, through the routes and
+    in the database (RLS with another person's id);
+  - permissions when asking, when building (a demoted member gets a failed export in words and no
+    file) and when downloading (403);
+  - foreign audiences, unknown campaigns, unknown filters and kinds refused; the fourth unfinished
+    export refused (429) and allowed again once built;
+  - the campaign activity file, and the audit file without staff reasons or addresses;
+  - not ready (409), past its time (410), expiry deleting the file, removal deleting it, strays and
+    crashed builds' work folders swept, old rows purged;
+  - an export deleted while it is built keeps no file;
+  - after the independent review: builds that fail for a locked account, a suspended
+    organisation or a missing two-factor sign-in; a three-page export checked again on each page
+    (demoted, deleted or aborted at page two: it stops there); a job run twice, also after its
+    export was built; too large, no free space, a work folder that cannot be made, and a store
+    that fails (failed, never left running, nothing left behind); the search text dropped after
+    the build; six asks at once letting exactly three through, and the cap of ten kept; no update
+    or delete through the database for another person; builds cut off by a crash failed by the
+    cleanup, a running one left alone; a 7.5-day-old file kept; no download recorded when the
+    file is gone.
+- `export-store.test.ts`: random keys of the checked shape and paths refused; the S3 store writes
+  without an ACL and reads back; the configuration refuses an S3 export store without a bucket or
+  with the image bucket.
+- `security-matrix.test.ts`: the new routes in every matrix (an export of the victim's in the
+  cross-organisation check; removing one's own export counted as self-service).
+- Web: `ExportsPage.test.tsx` (each state, download link, remove after confirming, empty state);
+  `ContactsPage.test.tsx` and `AuditLogPage.test.tsx` ask for exports with the filters shown.
+- E2E `exports.spec.ts`: export contacts, wait for the worker, download the file and read it.
+
 ## Email in tests (slice 5)
 
 - **API integration tests:**

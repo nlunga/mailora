@@ -1,3 +1,4 @@
+import { ExportButton } from '../exports/ExportButton';
 import {
   CLIENT_LABELS,
   DEVICE_LABELS,
@@ -41,9 +42,11 @@ export function ReportCard({ campaignId, live }: { campaignId: string; live: boo
                 Export report
               </a>
               {canExportActivity && (
-                <a href={exportUrls.activity(campaignId)} download className={exportLink}>
-                  Export recipient activity
-                </a>
+                <ExportButton
+                  key={campaignId}
+                  label="Export recipient activity"
+                  request={{ kind: 'campaign_activity', campaignId }}
+                />
               )}
             </div>
           )}

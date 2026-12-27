@@ -73,8 +73,13 @@ test('import contacts from CSV, download the problem rows, and export', async ({
   await expect(page.getByRole('link', { name: 'Ada Lovelace' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Grace Hopper' })).toBeVisible();
 
+  // Exports are built in the background (ADR-0025) and downloaded from Exports.
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  await page.getByRole('link', { name: 'Exports', exact: true }).first().click();
+  const list = page.getByRole('list', { name: 'Your exports' });
+  await expect(list.getByText('Ready')).toBeVisible({ timeout: 20_000 });
   const exportDownload = page.waitForEvent('download');
-  await page.getByRole('link', { name: 'Export' }).click();
+  await list.getByRole('link', { name: /Download/ }).click();
   const exported = (await readFile(await (await exportDownload).path())).toString('utf8');
   expect(exported.split('\r\n')[0]).toBe(
     '\uFEFFemail,first_name,last_name,email_status,tags,created_at,company',

@@ -34,6 +34,7 @@ import {
   AUDIENCE_COUNTS_CRON,
   STORAGE_CLEANUP_CRON,
   STORAGE_SWEEP_CRON,
+  EXPORT_CLEANUP_CRON,
   PLATFORM_MONITOR_CRON,
   createQueueClient,
   ensureQueues,
@@ -46,6 +47,7 @@ import {
   type PlatformEmailJob,
   type BillingEventJob,
   type JobSender,
+  type DataExportJob,
 } from './queue.js';
 import { foldAudienceCounts } from './audience-counts.js';
 import { cleanUpStorage, sweepOrphanFiles } from './storage-cleanup.js';
@@ -63,6 +65,8 @@ import {
 import { processBillingEvent, type BillingDeps } from '../modules/billing/service.js';
 import { handleCampaignDispatch, handleCampaignTestEmail } from './campaigns.js';
 import { processContactImport } from '../modules/imports/process.js';
+import { buildExport, expireExports } from '../modules/exports/service.js';
+import type { ExportStore } from '../lib/storage/exports.js';
 import {
   campaignsInDelivery,
   campaignsWithDeliveryJob,
@@ -117,6 +121,8 @@ export interface WorkerOptions {
   platform?: { provider: string; diskPath: string; version: string | null };
   /** Image storage (ADR-0022), for deleting files of deleted images. Tests may leave it out. */
   imageStore?: ImageStore;
+  /** Background exports (ADR-0025): builds files and deletes expired ones. Tests may leave it out. */
+  exportStore?: ExportStore;
   /** Campaign delivery (ADR-0010). Tests that do not deliver leave it out. */
   delivery?: {
     provider: DeliveryProvider;
@@ -443,6 +449,46 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     );
   }
 
+  const exportStore = options.exportStore;
+  if (exportStore) {
+    // One export at a time: each holds a short transaction per page, and the
+    // 2 GB target host has little headroom (docs/PERFORMANCE_STRATEGY.md).
+    await boss.work<DataExportJob>(
+      QUEUES.dataExport.name,
+      { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+      async ([job]) => {
+        if (!job) return;
+        const started = Date.now();
+        const outcome = await buildExport(
+          {
+            db: options.db,
+            store: exportStore,
+            jobs: boss as unknown as JobSender,
+            // Aborted at the job's expiry or on shutdown: the build stops at the next page.
+            signal: job.signal,
+          },
+          job.data,
+        );
+        // Ids and counts only: never what was exported.
+        logger.info(
+          { jobId: job.id, exportId: job.data.exportId, ms: Date.now() - started, ...outcome },
+          'export built',
+        );
+        return outcome;
+      },
+    );
+    await boss.work(
+      QUEUES.exportCleanup.name,
+      { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+      async ([job]) => {
+        if (!job) return;
+        const outcome = await expireExports(options.db, exportStore);
+        logger.info({ jobId: job.id, ...outcome }, 'exports expired');
+        return outcome;
+      },
+    );
+  }
+
   const automationTimer = options.automations
     ? await startAutomations(boss, options, options.automations, schedule)
     : null;
@@ -463,6 +509,7 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
       await boss.schedule(QUEUES.storageCleanup.name, STORAGE_CLEANUP_CRON);
       await boss.schedule(QUEUES.storageSweep.name, STORAGE_SWEEP_CRON);
     }
+    if (exportStore) await boss.schedule(QUEUES.exportCleanup.name, EXPORT_CLEANUP_CRON);
   }
 
   logger.info({ queues: Object.values(QUEUES).map((q) => q.name) }, 'worker started');

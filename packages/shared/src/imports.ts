@@ -273,7 +273,8 @@ const FIELD_HINTS: Record<CustomFieldType, string> = {
 export function csvCell(value: string | number | boolean | null | undefined): string {
   if (value === null || value === undefined) return '';
   let s = String(value);
-  if (typeof value === 'string' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  // Also after leading spaces, which some spreadsheet apps skip before a formula.
+  if (typeof value === 'string' && /^(?:\s*[=+\-@]|[\t\r])/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) || s !== s.trim() ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

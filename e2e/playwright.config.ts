@@ -52,6 +52,8 @@ export default defineConfig({
         // No real DNS for test domains: campaigns may send from unverified
         // domains, unsigned, to the local sink (ADR-0011; never in production).
         SENDING_DOMAIN_POLICY: 'warn',
+        // Its own export files, apart from a local dev server's (ADR-0025).
+        EXPORT_STORAGE_DIR: '.data/e2e-exports',
       },
     },
     {
@@ -84,6 +86,7 @@ export default defineConfig({
         WORKER_POLL_INTERVAL_SECONDS: '1',
         AUTOMATION_POLL_SECONDS: '2',
         SENDING_DOMAIN_POLICY: 'warn',
+        EXPORT_STORAGE_DIR: '.data/e2e-exports',
       },
     },
     {

@@ -98,6 +98,8 @@ const SELF_SERVICE = new Set([
   'POST /api/organisations/switch',
   'POST /api/invitations/accept',
   'DELETE /api/admin/session',
+  // One's own background export (slice B): each is its requester's alone.
+  'DELETE /api/exports/:id',
 ]);
 /** Reads that take a body, so POST. */
 const READS_BY_POST = new Set([
@@ -143,6 +145,7 @@ interface Ids {
   webhook: string;
   delivery: string;
   invoice: string;
+  dataExport: string;
   reference: string;
   userId: string;
   orgId: string;
@@ -172,6 +175,7 @@ const ID_BY_PREFIX: [string, keyof Ids][] = [
   ['/api/integrations/api-keys/', 'apiKey'],
   ['/api/integrations/webhooks/', 'webhook'],
   ['/api/billing/invoices/', 'invoice'],
+  ['/api/exports/', 'dataExport'],
 ];
 const PARAM_IDS: Record<string, keyof Ids> = {
   userId: 'member',
@@ -239,6 +243,7 @@ function bodyFor(k: string, ids: Ids): unknown {
     'PATCH /api/organisation/members/:userId': () => ({ role: 'admin' }),
     'POST /api/invitations/accept': () => ({ token: 'x'.repeat(43) }),
     'POST /api/audiences': () => ({ name: 'Stolen' }),
+    'POST /api/exports': () => ({ kind: 'contacts', filters: { audienceId: ids.audience } }),
     'PATCH /api/audiences/:id': () => ({ name: 'Renamed' }),
     'POST /api/tags': () => ({ name: 'Stolen' }),
     'PATCH /api/tags/:id': () => ({ name: 'Renamed' }),
@@ -438,6 +443,9 @@ async function resources(t: Tenant, memberUserId: string, name: string): Promise
   const email = await t.api('POST', `/api/automations/${automation}/emails`, {});
   expect(email.statusCode, email.body).toBeLessThan(300);
   const form = await created(t, '/api/forms', formInput(audience));
+  const asked = await t.api('POST', '/api/exports', { kind: 'contacts' });
+  expect(asked.statusCode, asked.body).toBe(202);
+  const dataExport = asked.json<{ id: string }>().id;
   const apiKey = (
     await t.api('POST', '/api/integrations/api-keys', { name: 'Shop', scopes: ['contacts:read'] })
   ).json<{ id: string }>().id;
@@ -500,6 +508,7 @@ async function resources(t: Tenant, memberUserId: string, name: string): Promise
        values ($1, $2, 'starter', 'Starter', 100, 'paid', '{}', '{}') returning id`,
       [t.orgId, `INV-TEST-${name}`],
     ),
+    dataExport,
     reference,
     userId: t.userId,
     orgId: t.orgId,

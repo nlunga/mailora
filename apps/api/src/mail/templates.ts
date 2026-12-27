@@ -395,3 +395,25 @@ export function mfaChangedTemplate(input: {
     }),
   };
 }
+
+export function exportReadyTemplate(input: {
+  name: string;
+  label: string;
+  url: string;
+  validDays: number;
+}): RenderedEmail {
+  const subject = `Your ${input.label.toLowerCase()} export is ready`;
+  const body = `The export you asked for (${input.label.toLowerCase()}) is ready to download in Mailora. It can be downloaded for ${input.validDays} days, and only by you, while you are signed in.`;
+  return {
+    subject,
+    text: `Hi ${input.name},\n\n${body}\n\nYour exports: ${input.url}\n`,
+    html: layout({
+      preheader: body,
+      heading: subject,
+      paragraphs: [`Hi ${escapeHtml(input.name)},`, escapeHtml(body)],
+      action: { label: 'Go to your exports', url: input.url },
+      footnote:
+        'The file itself is not attached: it may hold personal data, so it stays in Mailora.',
+    }),
+  };
+}

@@ -22,6 +22,7 @@ export const AUDIT_CATEGORIES = {
   integrations: ['api_key.', 'webhook.'],
   deliverability: ['sending_domain.'],
   billing: ['billing.'],
+  exports: ['export.', 'audit.', 'contacts.export', 'campaign.activity_export'],
   staff: ['admin.'],
 } as const satisfies Record<string, readonly string[]>;
 
@@ -36,6 +37,7 @@ export const AUDIT_CATEGORY_LABELS: Record<AuditCategory, string> = {
   integrations: 'Integrations',
   deliverability: 'Deliverability',
   billing: 'Billing',
+  exports: 'Exports',
   staff: 'Mailora staff',
 };
 
@@ -57,6 +59,8 @@ const LABELS: Record<string, string> = {
   'automation.published': 'Automation published',
   'automation.resumed': 'Automation resumed',
   'automation.webhook_secret_rotated': 'Automation webhook secret changed',
+  'audit.export_requested': 'Audit log export asked for',
+  'export.downloaded': 'Export downloaded',
   'billing.cancelled': 'Subscription cancelled',
   'billing.charge_unapplied': 'Payment received but not applied',
   'billing.checkout_failed': 'Checkout failed',
@@ -70,6 +74,7 @@ const LABELS: Record<string, string> = {
   'brand_kit.deleted': 'Brand kit deleted',
   'brand_kit.updated': 'Brand kit updated',
   'campaign.activity_exported': 'Campaign activity exported',
+  'campaign.activity_export_requested': 'Campaign activity export asked for',
   'campaign.archived': 'Campaign archived',
   'campaign.cancelled': 'Campaign cancelled',
   'campaign.completed': 'Campaign finished sending',
@@ -89,6 +94,7 @@ const LABELS: Record<string, string> = {
   'contact.bulk_deleted': 'Contacts deleted',
   'contact.deleted': 'Contact deleted',
   'contacts.exported': 'Contacts exported',
+  'contacts.export_requested': 'Contacts export asked for',
   'contacts.import_cancelled': 'Import cancelled',
   'contacts.import_discarded': 'Import discarded',
   'contacts.import_started': 'Import started',
@@ -158,28 +164,38 @@ const isoDay = z
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-12-31.')
   .refine(isRealIsoDay, 'Use a real date.');
 
+const auditFilterShape = {
+  category: z.enum(Object.keys(AUDIT_CATEGORIES) as [AuditCategory, ...AuditCategory[]]).optional(),
+  actorUserId: z.string().uuid().optional(),
+  from: isoDay.optional(),
+  to: isoDay.optional(),
+};
+
+type DatedFilters = { from?: string | undefined; to?: string | undefined };
+const datesInOrder = (q: DatedFilters) => !q.from || !q.to || q.from <= q.to;
+const datesNotTooFar = (q: DatedFilters) =>
+  !q.from ||
+  !q.to ||
+  (Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 < AUDIT_LIMITS.maxRangeDays;
+const ORDER = { message: 'The start date must not be after the end date.', path: ['from'] };
+const RANGE = { message: `Choose at most ${AUDIT_LIMITS.maxRangeDays} days.`, path: ['from'] };
+
 export const auditQuerySchema = z
   .object({
+    ...auditFilterShape,
     cursor: z.string().max(200).optional(),
     limit: z.coerce.number().int().min(1).max(AUDIT_LIMITS.maxPageSize).optional(),
-    category: z
-      .enum(Object.keys(AUDIT_CATEGORIES) as [AuditCategory, ...AuditCategory[]])
-      .optional(),
-    actorUserId: z.string().uuid().optional(),
-    from: isoDay.optional(),
-    to: isoDay.optional(),
   })
-  .refine((q) => !q.from || !q.to || q.from <= q.to, {
-    message: 'The start date must not be after the end date.',
-    path: ['from'],
-  })
-  .refine(
-    (q) =>
-      !q.from ||
-      !q.to ||
-      (Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 < AUDIT_LIMITS.maxRangeDays,
-    { message: `Choose at most ${AUDIT_LIMITS.maxRangeDays} days.`, path: ['from'] },
-  );
+  .refine(datesInOrder, ORDER)
+  .refine(datesNotTooFar, RANGE);
+
+/** The audit log's filters without paging, for an export (slice B). */
+export const auditFiltersSchema = z
+  .object(auditFilterShape)
+  .strict()
+  .refine(datesInOrder, ORDER)
+  .refine(datesNotTooFar, RANGE);
+export type AuditFilters = z.infer<typeof auditFiltersSchema>;
 
 export type AuditQuery = z.infer<typeof auditQuerySchema>;
 

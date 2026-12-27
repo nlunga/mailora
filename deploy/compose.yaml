@@ -109,8 +109,11 @@ services:
       NODE_OPTIONS: --max-old-space-size=192
       EMAIL_RENDER_MAX_HEAP_MB: '128'
       IMAGE_STORAGE_DIR: /var/lib/mailora/images
+      EXPORT_STORAGE_DIR: /var/lib/mailora/exports
     volumes:
       - images:/var/lib/mailora/images
+      # Background exports (ADR-0025): read here for downloads, never mounted in Nginx.
+      - exports:/var/lib/mailora/exports
     # Image optimisation (ADR-0022) runs in this process, one image at a time,
     # outside the JS heap: a 40-megapixel WebP with transparency needs about
     # 230 MB more, and up to four uploads (40 MiB) may wait their turn.
@@ -140,8 +143,11 @@ services:
       EMAIL_RENDER_MAX_HEAP_MB: '160'
       # Deletes the files of deleted images (ADR-0022).
       IMAGE_STORAGE_DIR: /var/lib/mailora/images
+      # Writes background exports (ADR-0025).
+      EXPORT_STORAGE_DIR: /var/lib/mailora/exports
     volumes:
       - images:/var/lib/mailora/images
+      - exports:/var/lib/mailora/exports
     # Running jobs get time to finish (WORKER_SHUTDOWN_TIMEOUT_SECONDS, 30 s) before Docker kills it.
     stop_grace_period: 40s
     mem_limit: 512m
@@ -218,3 +224,5 @@ volumes:
   pgdata:
   # Image-library files when IMAGE_STORAGE=disk (ADR-0022). Back it up with the database.
   images:
+  # Background export files when EXPORT_STORAGE=disk (ADR-0025): kept 7 days, no backup needed.
+  exports:

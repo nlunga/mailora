@@ -394,6 +394,11 @@ handlers re-read data under `withTenant`.
 - `app_admin_users` returns `mfa_enabled` as well.
 - Migration 0040: `app_mfa_clear_for_undo(user)` (`SECURITY DEFINER`) turns off two-factor sign-in turned on from 24 hours before the change being undone onwards. It works only in the transaction that has just used an undo link for that user (the link's `used_at` is that transaction's `now()`), so the application cannot call it to turn two-factor off at will. Undo links (`user_tokens`, purpose `email_change_undo`) are dated at their change (`created_at`), and links for earlier changes are kept when a later one is issued.
 
+### Background exports (migration 0042, ADR-0025)
+
+- `data_exports`: `requested_by` (the person; cascade), `kind` (`contacts`, `campaign_activity`, `audit`), `params` (jsonb: the filters or the campaign, nothing else), `status` (`queued`, `running`, `ready`, `failed`, `expired`), `file_name` (`^[a-z0-9-]{1,100}[.]csv$`), `storage_key` (unique; `xx/<32 base62>.csv`), `row_count`, `byte_size`, `error` (≤ 300), created, started, finished and expiry times. A ready row has a key and an expiry, and no other row has either (check). Indexes `(organisation_id, requested_by, created_at desc)` for the list and a partial index on `expires_at` where ready. Forced RLS with all four policies on `organisation_id = app_current_org_id() AND requested_by = app_current_user_id()`: an export is its requester's alone. The app may select, insert and delete, and update only the build columns (status, key, counts, error, times) and `params`, from which the worker removes the contacts search text once the build ends (leaving `searched: true`).
+- `app_expire_exports(limit)` (`SECURITY DEFINER`, hourly): ready exports past their expiry become `expired` with no key, and their keys are returned for the worker to delete the files. `app_purge_old_exports(days)` fails builds still running 75 minutes after they started and exports waiting a day (dropping their search text), and deletes failed and expired rows older than the given days (at least 7; the worker passes 30).
+
 ## Planned entities
 
 Provider configs. Each

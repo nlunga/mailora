@@ -45,6 +45,8 @@ flowchart LR
 | `billing.event`               | A Paystack webhook is stored                                        | —                     | 10, 60 s up to 4 h           | 5 min  |
 | `billing.tick`                | Every 5 minutes                                                     | stately               | none                         | 10 min |
 | `platform.monitor`            | Every 5 minutes                                                     | stately               | none                         | 2 min  |
+| `exports.build`               | A background export is asked for (ADR-0025); one at a time          | —                     | none (fails in words)        | 60 min |
+| `maintenance.export-cleanup`  | Hourly at :23: expiry, purge, strays, crashed builds' work folders  | singleton             | none (the next run retries)  | 30 min |
 
 `stately` keeps at most one waiting and one running job (per `singletonKey`), which is how one
 delivery job per campaign and one tick at a time are guaranteed.

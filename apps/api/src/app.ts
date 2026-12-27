@@ -32,6 +32,7 @@ import { invitationRoutes } from './modules/invitations/routes.js';
 import { organisationRoutes } from './modules/organisations/routes.js';
 import { teamRoutes } from './modules/organisations/team-routes.js';
 import { auditRoutes } from './modules/audit/routes.js';
+import { dataExportRoutes } from './modules/exports/routes.js';
 import { emailRoutes } from './modules/email/routes.js';
 import { designRoutes } from './modules/designs/routes.js';
 import { brandRoutes } from './modules/brand/routes.js';
@@ -59,6 +60,7 @@ import type { BillingDeps } from './modules/billing/service.js';
 import { imageRoutes } from './modules/images/routes.js';
 import type { Lookup } from './modules/automations/webhook.js';
 import { createImageStore, type ImageStore } from './lib/storage/index.js';
+import { createExportStore, type ExportStore } from './lib/storage/exports.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -76,6 +78,8 @@ declare module 'fastify' {
     routeList: RegisteredRoute[];
     /** Where image files are stored (ADR-0022). */
     imageStore: ImageStore;
+    /** Where background export files are kept, privately (ADR-0025). */
+    exportStore: ExportStore;
     /** DNS for "Import from address" (replaced in tests). */
     imageLookup: Lookup | null;
     /** Uploads and imports received or processed at once (IMAGE_LIMITS.concurrentPerProcess). */
@@ -96,6 +100,8 @@ export interface AppDependencies {
   jobs: JobSender;
   /** Outbound calls the SES webhook makes (replaced in tests). */
   webhooks?: WebhookDependencies;
+  /** Background export files (ADR-0025); built from the config when absent. */
+  exportStore?: ExportStore;
   /** Billing provider and settings (ADR-0016); built from the config when absent. */
   billing?: BillingDeps;
   /** Image storage and import DNS (ADR-0022); built from the config when absent. */
@@ -110,6 +116,7 @@ export async function buildApp({
   webhooks,
   billing,
   images,
+  exportStore,
 }: AppDependencies): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -142,6 +149,7 @@ export async function buildApp({
   });
   app.decorate('jobs', jobs);
   app.decorate('imageStore', images?.store ?? createImageStore(config, config.appOrigin));
+  app.decorate('exportStore', exportStore ?? createExportStore(config));
   app.decorate('imageLookup', images?.lookup ?? null);
   app.decorate('imageConcurrency', images?.concurrency ?? IMAGE_LIMITS.concurrentPerProcess);
   app.decorate('platformSettings', new SettingsCache(db));
@@ -222,6 +230,7 @@ export async function buildApp({
   await app.register(organisationRoutes);
   await app.register(teamRoutes);
   await app.register(auditRoutes);
+  await app.register(dataExportRoutes);
   await app.register(invitationRoutes);
   await app.register(taxonomyRoutes);
   await app.register(contactRoutes);

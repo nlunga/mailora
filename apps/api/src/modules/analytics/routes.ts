@@ -38,6 +38,7 @@ import { AppError, forbidden, notFound, parseInput } from '../../lib/errors.js';
 import { clientMeta, requireAuth, userRateLimitKey } from '../../lib/http.js';
 import { inActiveOrganisation } from '../../lib/organisation-scope.js';
 import { refreshCampaignStats } from './stats.js';
+import { campaignActivityCsv } from '../exports/sources.js';
 
 const idParams = z.object({ id: z.uuid() });
 /** A report with new activity is recomputed on view once its figures are this old. */
@@ -775,116 +776,29 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
   app.get('/api/campaigns/:id/activity.csv', exportLimit, async (request, reply) => {
     const auth = await requireAuth(request);
     const { id } = parseInput(idParams, request.params);
-    const PAGE = 1000;
-    type Row = {
-      id: number;
-      email: string | null;
-      status: string;
-      failure: string | null;
-      sent_at: Date | null;
-      delivered_at: Date | null;
-      bounced_at: Date | null;
-      bounce_type: string | null;
-      complained_at: Date | null;
-      unsubscribed_at: Date | null;
-      opened_at: Date | null;
-      human_opened_at: Date | null;
-      open_count: number;
-      clicked_at: Date | null;
-      human_clicked_at: Date | null;
-      click_count: number;
-    };
-    let first = true;
-    const page = (after: number) =>
-      inActiveOrganisation(
-        app.db,
-        auth,
-        'contacts:export',
-        async ({ tx, organisationId, role }) => {
-          if (!hasPermission(role, 'analytics:read')) throw forbidden();
-          if (first) {
-            const [c] = (
-              await tx.execute<{ id: string }>(
-                sql`select id from campaigns where organisation_id = ${organisationId} and id = ${id}`,
-              )
-            ).rows;
-            if (!c) throw notFound('Campaign not found.');
-            await recordAudit(tx, {
-              organisationId,
-              actorUserId: auth.user.id,
-              action: 'campaign.activity_exported',
-              targetType: 'campaign',
-              targetId: id,
-              metadata: {},
-              ipAddress: clientMeta(request).ipAddress,
-            });
-            first = false;
-          }
-          return (
-            await tx.execute<Row>(sql`
-            select r.id, c.email, r.status, r.failure, r.sent_at, r.delivered_at, r.bounced_at,
-              r.bounce_type, r.complained_at, r.unsubscribed_at, r.opened_at, r.human_opened_at,
-              r.open_count, r.clicked_at, r.human_clicked_at, r.click_count
-            from campaign_recipients r
-            left join contacts c on c.organisation_id = r.organisation_id and c.id = r.contact_id
-            where r.organisation_id = ${organisationId} and r.campaign_id = ${id} and r.id > ${after}
-            order by r.id
-            limit ${PAGE}`)
-          ).rows;
-        },
-      );
-    const iso = (d: Date | null) => (d ? new Date(d).toISOString() : '');
-    // The first page runs before any bytes are sent: refusals are normal errors.
-    const initial = await page(0);
-    async function* body() {
-      yield `\uFEFF${csvLine([
-        'email',
-        'status',
-        'failure',
-        'sent_at',
-        'delivered_at',
-        'bounced_at',
-        'bounce_type',
-        'complained_at',
-        'unsubscribed_at',
-        'first_opened_at',
-        'opened_by_person_estimated',
-        'opens',
-        'first_clicked_at',
-        'clicked_by_person_estimated',
-        'clicks',
-      ])}`;
-      let rows = initial;
-      for (;;) {
-        for (const r of rows) {
-          yield csvLine([
-            r.email ?? '(contact deleted)',
-            r.status,
-            r.failure,
-            iso(r.sent_at),
-            iso(r.delivered_at),
-            iso(r.bounced_at),
-            r.bounce_type,
-            iso(r.complained_at),
-            iso(r.unsubscribed_at),
-            iso(r.opened_at),
-            r.human_opened_at ? 'yes' : 'no',
-            r.open_count,
-            iso(r.clicked_at),
-            r.human_clicked_at ? 'yes' : 'no',
-            r.click_count,
-          ]);
-        }
-        const last = rows[rows.length - 1];
-        if (!last || rows.length < PAGE) return;
-        rows = await page(Number(last.id));
-      }
-    }
+    const lines = await campaignActivityCsv(
+      (fn) =>
+        inActiveOrganisation(app.db, auth, 'contacts:export', (scope) => {
+          if (!hasPermission(scope.role, 'analytics:read')) throw forbidden();
+          return fn(scope);
+        }),
+      id,
+      ({ tx, organisationId }) =>
+        recordAudit(tx, {
+          organisationId,
+          actorUserId: auth.user.id,
+          action: 'campaign.activity_exported',
+          targetType: 'campaign',
+          targetId: id,
+          metadata: {},
+          ipAddress: clientMeta(request).ipAddress,
+        }),
+    );
     return reply
       .header('content-disposition', `attachment; filename="campaign-activity-${id}.csv"`)
       .header('cache-control', 'no-store')
       .type('text/csv; charset=utf-8')
-      .send(Readable.from(body()));
+      .send(Readable.from(lines));
   });
 
   /** Campaign performance in a range as CSV. */

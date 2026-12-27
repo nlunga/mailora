@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { hasPermission, type OrganisationRole, type Permission } from '@mailora/shared';
 import type { Database, Transaction } from '../db/client.js';
-import { memberships, organisations } from '../db/schema/index.js';
+import { memberships, organisations, users } from '../db/schema/index.js';
 import { setTenantContext, withTenant } from '../db/tenant.js';
 import { AppError, forbidden } from './errors.js';
 import type { AuthContext } from '../modules/auth/sessions.js';
@@ -40,6 +40,33 @@ export async function inActiveOrganisation<T>(
     if (!hasPermission(role, permission)) throw forbidden();
     await setTenantContext(tx, { organisationId, userId: auth.user.id });
     return fn({ tx, organisationId, role, userId: auth.user.id });
+  });
+}
+
+/**
+ * Like `inActiveOrganisation`, for work done later on someone's behalf (the
+ * worker building their export): their membership, the organisation's
+ * two-factor requirement, a lock on their account and every permission are
+ * checked again, in the transaction that does the work.
+ */
+export async function asMember<T>(
+  db: Database,
+  who: { organisationId: string; userId: string },
+  permissions: readonly Permission[],
+  fn: (scope: OrganisationScope) => Promise<T>,
+): Promise<T> {
+  return withTenant(db, { organisationId: null, userId: who.userId }, async (tx) => {
+    const { role, requireMfa } = await membershipOf(tx, who.organisationId, who.userId);
+    const [user] = await tx
+      .select({ mfaEnabledAt: users.mfaEnabledAt, lockedAt: users.lockedAt })
+      .from(users)
+      .where(eq(users.id, who.userId))
+      .limit(1);
+    if (!user || user.lockedAt) throw forbidden('This account is locked.');
+    if (requireMfa && !user.mfaEnabledAt) throw mfaRequired();
+    if (!permissions.every((p) => hasPermission(role, p))) throw forbidden();
+    await setTenantContext(tx, who);
+    return fn({ tx, organisationId: who.organisationId, role, userId: who.userId });
   });
 }
 

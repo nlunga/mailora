@@ -46,6 +46,7 @@ export async function createTestContext(
     AUTH_RATE_LIMIT_PER_MINUTE: '10000',
     ...process.env,
     IMAGE_STORAGE_DIR: mkdtempSync(path.join(os.tmpdir(), 'mailora-images-')),
+    EXPORT_STORAGE_DIR: mkdtempSync(path.join(os.tmpdir(), 'mailora-exports-')),
     ...env,
   });
   const database = createDatabase({

@@ -46,8 +46,29 @@ What an import never does:
 _Analysts, marketing managers, administrators and owners._
 
 1. In **Contacts**, filter the list to the people you want (search, audience, status, tag or segment).
-2. Choose **Export**. You get a CSV file of the contacts matching the filters, with their fields,
-   tags and statuses.
+2. Choose **Export**. Mailora builds a CSV file of the contacts matching the filters, with their
+   fields, tags and statuses, in the background: you can leave the page.
+3. When it is ready, Mailora emails you. Download it from **Exports** in the menu.
 
-Exports contain personal data: store them securely and delete them when done. Each export is
-recorded in the organisation's audit log.
+## Your exports
+
+**Exports** lists the exports you asked for in the last 30 days: contacts, a campaign's recipient
+activity, or the audit log. Each shows whether it is **Waiting**, **Being built**, **Ready**,
+**Failed** (with the reason) or **Expired**, and for a ready one its rows and size.
+
+- **Download** gets the file. It can be downloaded for 7 days after it is built, then it expires
+  and the file is deleted.
+- **Remove** (choose it twice to confirm) deletes the export and its file now.
+- Only you can see and download your exports: other members, owners included, cannot. You need the
+  same permission to download it as to ask for it, so an export asked for before your role changed
+  may no longer be yours to download.
+- You can have up to 3 exports waiting or being built at a time, and up to 10 in all (waiting,
+  being built or ready): remove ones you have downloaded to make room.
+- An export larger than 512 MB fails: narrow it with filters and ask again.
+- The email only says the export is ready, with a link: the file is never attached.
+
+Exports contain personal data: store them securely and delete them when done. Asking for each
+export, and each download, is recorded in the organisation's audit log.
+
+Scripts and integrations can still download a CSV file directly from `/api/contacts/export.csv`
+(see the [API reference](../technical/api-reference.md)).

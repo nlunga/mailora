@@ -12,6 +12,8 @@ import { Spinner } from '../../components/ui/Spinner';
 import { TextField } from '../../components/ui/TextField';
 import { useDebounced } from '../../lib/use-debounced';
 import { useCan } from '../auth/session';
+import type { ContactExportFilters } from '@mailora/shared';
+import { ExportButton } from '../exports/ExportButton';
 import { useAudiences, useContacts, useTags, type ContactFilters } from './api';
 import { useSegments } from '../segments/api';
 import { BulkActionBar } from './BulkActionBar';
@@ -22,12 +24,15 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 const secondaryLink =
   'inline-flex h-10 items-center rounded-md border border-ink-200 bg-white px-4 text-sm font-medium text-ink-800 shadow-xs hover:bg-ink-50';
 
-/** The CSV export of exactly what the list is showing. */
-function exportHref(filters: ContactFilters): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
-  const qs = params.toString();
-  return `/api/contacts/export.csv${qs ? `?${qs}` : ''}`;
+/** The background export of exactly what the list is showing (slice B). */
+function exportFilters(filters: ContactFilters): ContactExportFilters {
+  const out: ContactExportFilters = {};
+  if (filters.search) out.search = filters.search;
+  if (filters.audienceId) out.audienceId = filters.audienceId;
+  if (filters.tagId) out.tagId = filters.tagId;
+  if (filters.segmentId) out.segmentId = filters.segmentId;
+  if (filters.state) out.state = filters.state;
+  return out;
 }
 
 export default function ContactsPage() {
@@ -96,9 +101,10 @@ export default function ContactsPage() {
               </Link>
             )}
             {canExport && (
-              <a href={exportHref(filters)} download className={secondaryLink}>
-                Export
-              </a>
+              <ExportButton
+                key={JSON.stringify(filters)}
+                request={{ kind: 'contacts', filters: exportFilters(filters) }}
+              />
             )}
             <Link to="/app/contacts/settings" className={secondaryLink}>
               Fields &amp; tags

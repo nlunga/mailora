@@ -58,6 +58,8 @@ import type {
   WebhookEndpointStatus,
   WebhookEvent,
   WebhookEventType,
+  ExportKind,
+  ExportStatus,
 } from '@mailora/shared';
 import {
   CAMPAIGN_STATUSES,
@@ -2354,4 +2356,63 @@ export const mfaChallenges = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('mfa_challenges_expires_idx').on(t.expiresAt)],
+);
+
+// ---- Background exports (slice B, ADR-0025) -------------------------------------
+
+/**
+ * A CSV built by the worker for the person who asked for it. Row-level
+ * security limits each row to its organisation *and* its requester; the file
+ * lives in the private export store under `storage_key` until `expires_at`.
+ */
+export const dataExports = pgTable(
+  'data_exports',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    requestedBy: uuid('requested_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    kind: text('kind').$type<ExportKind>().notNull(),
+    /** The validated request (filters or campaign), re-checked when the file is built. */
+    params: jsonb('params').$type<Record<string, unknown>>().notNull(),
+    status: text('status').$type<ExportStatus>().notNull().default('queued'),
+    fileName: text('file_name').notNull(),
+    storageKey: text('storage_key'),
+    rowCount: integer('row_count'),
+    byteSize: bigint('byte_size', { mode: 'number' }),
+    error: text('error'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('data_exports_requester_idx').on(
+      t.organisationId,
+      t.requestedBy,
+      t.createdAt.desc().nullsFirst(),
+    ),
+    index('data_exports_expiry_idx')
+      .on(t.expiresAt)
+      .where(sql`${t.status} = 'ready'`),
+    uniqueIndex('data_exports_storage_key_key').on(t.storageKey),
+    check('data_exports_kind', sql`${t.kind} in ('contacts', 'campaign_activity', 'audit')`),
+    check(
+      'data_exports_status',
+      sql`${t.status} in ('queued', 'running', 'ready', 'failed', 'expired')`,
+    ),
+    check(
+      'data_exports_storage_key_shape',
+      sql`${t.storageKey} ~ '^[a-z0-9]{2}/[A-Za-z0-9]{32}[.]csv$'`,
+    ),
+    check('data_exports_file_name', sql`${t.fileName} ~ '^[a-z0-9-]{1,100}[.]csv$'`),
+    check(
+      'data_exports_ready_has_file',
+      sql`(${t.status} = 'ready') = (${t.storageKey} is not null and ${t.expiresAt} is not null)`,
+    ),
+    check('data_exports_error_length', sql`char_length(${t.error}) <= 300`),
+  ],
 );

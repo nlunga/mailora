@@ -40,7 +40,12 @@ function open(role: OrganisationRole, extra: Parameters<typeof routeFetch>[0] = 
 
 describe('ContactsPage', () => {
   it('offers import and export by permission, exporting the current filters', async () => {
+    const asked: unknown[] = [];
     const fetch = open('owner', {
+      'POST /api/exports': (body) => {
+        asked.push(body);
+        return { status: 202, body: { id: 'e1', status: 'queued' } };
+      },
       [`GET /api/contacts?audienceId=${AUDIENCE_ID}`]: () => ({
         status: 200,
         body: { items: [contactSummary(1)], nextCursor: null },
@@ -51,24 +56,26 @@ describe('ContactsPage', () => {
       'href',
       '/app/contacts/imports',
     );
-    expect(screen.getByRole('link', { name: 'Export' })).toHaveAttribute(
-      'href',
-      '/api/contacts/export.csv',
-    );
     await fetch.router.navigate(`/contacts?audienceId=${AUDIENCE_ID}`);
     await waitFor(() =>
-      expect(screen.getByRole('link', { name: 'Export' })).toHaveAttribute(
-        'href',
-        `/api/contacts/export.csv?audienceId=${AUDIENCE_ID}`,
+      expect(fetch).toHaveBeenCalledWith(
+        `/api/contacts?audienceId=${AUDIENCE_ID}`,
+        expect.anything(),
       ),
     );
+    await screen.findByText('Person1');
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    // A background export of what the list shows (slice B), announced where it will be.
+    expect(await screen.findByText(/Your export is being built/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Exports' })).toHaveAttribute('href', '/app/exports');
+    expect(asked).toEqual([{ kind: 'contacts', filters: { audienceId: AUDIENCE_ID } }]);
   });
 
   it('lets analysts export but not import', async () => {
     open('analyst');
     expect(await screen.findByText('Person1')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Import' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Export' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export' })).toBeInTheDocument();
   });
 
   it('loads further pages with the cursor', async () => {
@@ -171,7 +178,12 @@ describe('ContactsPage', () => {
   });
 
   it('filters by segment and exports the same segment', async () => {
+    const asked: unknown[] = [];
     const fetch = open('owner', {
+      'POST /api/exports': (body) => {
+        asked.push(body);
+        return { status: 202, body: { id: 'e1', status: 'queued' } };
+      },
       [`GET /api/contacts?segmentId=${SEGMENT_ID}`]: () => ({
         status: 200,
         body: { items: [contactSummary(2)], nextCursor: null },
@@ -184,10 +196,9 @@ describe('ContactsPage', () => {
     expect(await screen.findByText('person2@example.com')).toBeInTheDocument();
     expect(screen.queryByText('person1@example.com')).not.toBeInTheDocument();
     expect(fetch.router.state.location.search).toBe(`?segmentId=${SEGMENT_ID}`);
-    expect(screen.getByRole('link', { name: 'Export' })).toHaveAttribute(
-      'href',
-      `/api/contacts/export.csv?segmentId=${SEGMENT_ID}`,
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await screen.findByText(/Your export is being built/);
+    expect(asked).toEqual([{ kind: 'contacts', filters: { segmentId: SEGMENT_ID } }]);
   });
 
   it('shows a deleted segment named in the address so it can be cleared', async () => {

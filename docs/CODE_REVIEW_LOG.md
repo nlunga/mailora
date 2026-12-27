@@ -1579,3 +1579,44 @@ Changes required: four P3s and six P4s, recorded as AUD-466 to AUD-475. No P1 or
 The reviewer judged showing former members' past actions acceptable, and their current details
 not. The fix follows that view. The fixes were verified by tests and mutation checks, but not
 re-reviewed.
+
+## 2026-12-27: Slice B, background exports (ADR-0025, migration 0042)
+
+Scope: `GET/POST /api/exports`, `GET /api/exports/:id/download`, `DELETE /api/exports/:id`; the
+`exports.build` and `maintenance.export-cleanup` jobs; the export store (disk or S3); the CSV
+sources shared with the streaming exports; the **Exports** page and the export buttons.
+
+### Self-review
+
+- **Privacy:** RLS on organisation and person, and the routes filter the same way. Tested through
+  the routes and in the database with another person's id.
+- **Authorisation:** every permission the kind needs, when asking, on every page of the build
+  (`asMember`) and when downloading. A role change before the build and before the download is
+  tested.
+- **Files:** random keys checked before use; 0600 files in 0700 folders (tested); work files on
+  the exports volume, because the containers' `/tmp` is a 64 MB tmpfs (found while writing the
+  docs, fixed before the review).
+- **Mutation checks, all caught (7):** the download permission check, the build permission
+  check, the unfinished limit, deletion of a file built for a removed export, deletion on expiry,
+  the not-ready check, the expiry-time check.
+
+### Independent review
+
+Changes required: one P2, two P3s and seven P4s, recorded as AUD-476 to AUD-485. No P1.
+
+- **AUD-476 (P2), fixed:** a write error could crash the worker. Writes go through a stream
+  pipeline; the work folder is made inside the error handling.
+- **AUD-477 (P3), fixed:** builds stop at the queue's abort and when the export is no longer
+  running; the cut-off counts from the start of the build.
+- **AUD-478 (P3), fixed:** 512 MB a file, 10 kept per person, 1 GB free space.
+- **AUD-479 to AUD-485 (P4):** download audited only once the file opens; "asked for" actions and
+  the Exports category; search text dropped after the build (other retention points documented);
+  S3 versioning documented; Exports page fixes; tests for each claim; formulas after leading
+  spaces.
+- **Mutation checks of the fixes, all caught (13):** the per-page status check, the abort check,
+  the claim's status filter, the advisory lock, the generic failure, the sweep's eighth day, the
+  kept cap, the search text kept, and the lock, two-factor and suspension checks in `asMember`.
+  Two mutations survived at first (the per-page status check and the claim's filter); the tests
+  were strengthened until they were caught.
+
+The fixes were verified by tests and mutation checks, but not re-reviewed.

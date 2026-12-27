@@ -12,6 +12,7 @@ import {
   relayProviderDomains,
 } from './delivery/provider-domains.js';
 import { createSecretBox } from './lib/secret-box.js';
+import { createExportStore } from './lib/storage/exports.js';
 import { deliveryProviderConfig, loadWorkerConfig, mailTransportConfig } from './jobs/config.js';
 import { createMailer } from './mail/mailer.js';
 import { startWorker } from './jobs/worker.js';
@@ -73,6 +74,7 @@ const worker = await startWorker({
   mailer,
   appOrigin: new URL(config.APP_ORIGIN).origin,
   imageStore: createImageStore(config, config.APP_ORIGIN),
+  exportStore: createExportStore(config),
   domains: {
     policy: config.SENDING_DOMAIN_POLICY,
     secretBox: createSecretBox(config.DATA_ENCRYPTION_KEY),

@@ -120,6 +120,14 @@ export const imageStorageEnvShape = {
   /** Empty: the default AWS credential chain (instance role, AWS_* variables). */
   IMAGE_S3_ACCESS_KEY_ID: optionalText(200),
   IMAGE_S3_SECRET_ACCESS_KEY: optionalText(200),
+  /**
+   * Background exports (ADR-0025): a private directory, or a private bucket
+   * that shares the image settings' region, endpoint and credentials. Never
+   * served directly: downloads go through the API.
+   */
+  EXPORT_STORAGE: z.enum(['disk', 's3']).default('disk'),
+  EXPORT_STORAGE_DIR: z.string().trim().min(1).default('.data/exports'),
+  EXPORT_S3_BUCKET: optionalText(255),
 };
 
 /** Image storage settings that cannot work. */
@@ -129,8 +137,18 @@ export function imageStorageProblems(config: {
   IMAGE_S3_BUCKET?: string | undefined;
   IMAGE_S3_ACCESS_KEY_ID?: string | undefined;
   IMAGE_S3_SECRET_ACCESS_KEY?: string | undefined;
+  EXPORT_STORAGE?: 'disk' | 's3';
+  EXPORT_S3_BUCKET?: string | undefined;
 }): string[] {
   const problems: string[] = [];
+  if (config.EXPORT_STORAGE === 's3') {
+    if (!config.EXPORT_S3_BUCKET) {
+      problems.push('EXPORT_S3_BUCKET must be set for EXPORT_STORAGE=s3');
+    } else if (config.EXPORT_S3_BUCKET === config.IMAGE_S3_BUCKET) {
+      // The image bucket is publicly readable; exports hold contact data.
+      problems.push('EXPORT_S3_BUCKET must be a private bucket, not IMAGE_S3_BUCKET');
+    }
+  }
   if (config.IMAGE_STORAGE === 's3') {
     if (!config.IMAGE_S3_BUCKET) problems.push('IMAGE_S3_BUCKET must be set for IMAGE_STORAGE=s3');
     if (!config.IMAGE_PUBLIC_BASE_URL) {

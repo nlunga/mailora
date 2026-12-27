@@ -5,6 +5,7 @@ import {
   AUDIT_CATEGORY_LABELS,
   type AuditCategory,
   type AuditEntry,
+  type AuditFilters as AuditExportFilters,
 } from '@mailora/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Badge } from '../../components/ui/Badge';
@@ -16,6 +17,7 @@ import { Spinner } from '../../components/ui/Spinner';
 import { TextField } from '../../components/ui/TextField';
 import { useCan, useSession } from '../auth/session';
 import { useMembers } from '../organisations/team-api';
+import { ExportButton } from '../exports/ExportButton';
 import { useAuditLog, type AuditFilters } from './api';
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -108,6 +110,15 @@ function Row({ entry }: { entry: AuditEntry }) {
   );
 }
 
+function auditExportFilters(filters: AuditFilters): AuditExportFilters {
+  const out: AuditExportFilters = {};
+  if (filters.category) out.category = filters.category;
+  if (filters.actorUserId) out.actorUserId = filters.actorUserId;
+  if (filters.from) out.from = filters.from;
+  if (filters.to) out.to = filters.to;
+  return out;
+}
+
 const CATEGORY_OPTIONS = [
   { value: '', label: 'All actions' },
   ...(Object.keys(AUDIT_CATEGORIES) as AuditCategory[]).map((c) => ({
@@ -165,6 +176,13 @@ export default function AuditLogPage() {
       <PageHeader
         title="Audit log"
         description="What members of this organisation did, and what Mailora did on its behalf, newest first."
+        actions={
+          <ExportButton
+            key={JSON.stringify(filters)}
+            label="Export CSV"
+            request={{ kind: 'audit', filters: auditExportFilters(filters) }}
+          />
+        }
       />
       <Card className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4">
         <SelectField

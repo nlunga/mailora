@@ -73,6 +73,9 @@ organisation, so they are not listed here.
   are whole days in UTC. The filters stay in the page address, so you can bookmark or share a
   filtered view with another admin.
 - **Older entries** loads the next 50.
+- **Export CSV** builds a file of the entries matching the filters, in the background, for you to
+  download from **Exports** (see [Imports and exports](./imports-and-exports.md#your-exports)).
+  Staff entries appear in it as on the page, without their details.
 - Entries marked **Mailora staff** were done by Mailora's own team, for example suspending the
   organisation or viewing it to help you. The staff member's name and notes are not shown.
 - **A former member** marks something done by someone who has since left. Their name and email

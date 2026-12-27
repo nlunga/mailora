@@ -39,6 +39,16 @@ export const QUEUES = {
       deleteAfterSeconds: 7 * 24 * 3600,
     },
   },
+  dataExport: {
+    name: 'exports.build',
+    options: {
+      // Not retried: a failure is recorded on the export, and its owner can ask again.
+      retryLimit: 0,
+      // A million contacts take minutes; the database stops builds stuck for 2 hours.
+      expireInSeconds: 60 * 60,
+      deleteAfterSeconds: 7 * 24 * 3600,
+    },
+  },
   campaignDispatch: {
     name: 'campaigns.dispatch',
     options: {
@@ -104,6 +114,16 @@ export const QUEUES = {
     name: 'maintenance.storage-sweep',
     options: {
       // Daily: files with no image row are queued for deletion (ADR-0022, AUD-426).
+      policy: 'singleton',
+      retryLimit: 0,
+      expireInSeconds: 30 * 60,
+      deleteAfterSeconds: 7 * 24 * 3600,
+    },
+  },
+  exportCleanup: {
+    name: 'maintenance.export-cleanup',
+    options: {
+      // Hourly: expired export files deleted, old rows purged, strays swept (ADR-0025).
       policy: 'singleton',
       retryLimit: 0,
       expireInSeconds: 30 * 60,
@@ -246,6 +266,7 @@ export const STORAGE_CLEANUP_CRON = '* * * * *';
 
 /** Files with no image row looked for daily at 03:41 (ADR-0022). */
 export const STORAGE_SWEEP_CRON = '41 3 * * *';
+export const EXPORT_CLEANUP_CRON = '23 * * * *';
 
 /** Audience count changes folded every minute (ADR-0021). */
 export const AUDIENCE_COUNTS_CRON = '* * * * *';
@@ -354,6 +375,8 @@ export type PlatformEmailJob =
       notice: BillingNotice;
       recipient?: BillingRecipient;
     }
+  /** A background export is ready (slice B): to the person who asked for it. */
+  | { kind: 'export-ready'; userId: string; organisationId: string; exportId: string }
   /**
    * Resource warnings (ADR-0017). Without `userId` it fans out to each active
    * administrator. The messages hold counts and queue names, nothing personal.
@@ -416,6 +439,13 @@ export async function enqueuePlatformEmailAfterCommit(
 }
 
 /** Contact import jobs carry ids only; the rows stay in the tenant's staging table. */
+/** Ids only: what to export is read from the row, under its requester's context. */
+export interface DataExportJob {
+  organisationId: string;
+  exportId: string;
+  userId: string;
+}
+
 export interface ContactImportJob {
   organisationId: string;
   importId: string;

@@ -15,6 +15,7 @@ they cannot.
 | TLS certificates                                                                  | No             | Re-issued by certbot on a new server                                                                                                          |
 | Image-library files (`IMAGE_STORAGE=disk`)                                        | Yes, beside it | `mailora-<time>.images.tar.gz`, taken just after the dump (which is copied off first) and copied after it (ADR-0022)                          |
 | Image-library files (`IMAGE_STORAGE=s3`)                                          | No             | The bucket's versioning or the provider's backups                                                                                             |
+| Background export files (ADR-0025)                                                | No             | Copies kept 7 days; members ask for them again                                                                                                |
 
 ## How backups are made
 

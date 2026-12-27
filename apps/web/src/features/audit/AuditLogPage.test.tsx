@@ -147,6 +147,32 @@ describe('audit log page', () => {
     expect(screen.getByLabelText('Member')).toHaveDisplayValue('A former member');
   });
 
+  it('exports the log with the filters shown', async () => {
+    const asked: unknown[] = [];
+    routeFetch({
+      'GET /api/organisation/audit?category=billing&from=2026-12-01': () => ({
+        status: 200,
+        body: { items: [], nextCursor: null },
+      }),
+      'GET /api/organisation/members': () => members,
+      'POST /api/exports': (body) => {
+        asked.push(body);
+        return { status: 202, body: { id: 'e1' } };
+      },
+    });
+    renderRoutes(
+      [{ path: '/', element: <AuditLogPage /> }],
+      '/?category=billing&from=2026-12-01',
+      (c) => c.setQueryData(['me'], meAs('owner')),
+    );
+    await screen.findByText('Nothing matches these filters.');
+    fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+    expect(await screen.findByText(/Your export is being built/)).toBeInTheDocument();
+    expect(asked).toEqual([
+      { kind: 'audit', filters: { category: 'billing', from: '2026-12-01' } },
+    ]);
+  });
+
   it('filters by category, member and dates through the address', async () => {
     const fetch = routeFetch({
       'GET /api/organisation/audit': () => ({ status: 200, body: { items: [], nextCursor: null } }),

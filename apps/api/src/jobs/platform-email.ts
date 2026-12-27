@@ -1,7 +1,13 @@
 import { and, eq, gt, isNull, ne, sql } from 'drizzle-orm';
-import { FORM_LIMITS, ROLE_LABELS, formatRand } from '@mailora/shared';
+import {
+  EXPORT_KIND_LABELS,
+  EXPORT_LIMITS,
+  FORM_LIMITS,
+  ROLE_LABELS,
+  formatRand,
+} from '@mailora/shared';
 import type { Database } from '../db/client.js';
-import { invitations, organisations, userTokens, users } from '../db/schema/index.js';
+import { dataExports, invitations, organisations, userTokens, users } from '../db/schema/index.js';
 import { withTenant } from '../db/tenant.js';
 import type { Mailer } from '../mail/mailer.js';
 import {
@@ -11,6 +17,7 @@ import {
   emailChangeTakenTemplate,
   emailChangeTemplate,
   emailChangedTemplate,
+  exportReadyTemplate,
   mfaChangedTemplate,
   formConfirmationTemplate,
   invitationTemplate,
@@ -266,6 +273,35 @@ export async function handlePlatformEmail(
           newEmail: user.email,
           undoUrl: link('/undo-email-change', token),
           validDays: TOKEN_TTL_MS.email_change_undo / (24 * 3600 * 1000),
+        }),
+      );
+    }
+    case 'export-ready': {
+      // Read under the requester's own context: the row is theirs alone.
+      const [row] = await withTenant(
+        deps.db,
+        { organisationId: job.organisationId, userId: user.id },
+        (tx) =>
+          tx
+            .select({ kind: dataExports.kind, status: dataExports.status })
+            .from(dataExports)
+            .where(
+              and(
+                eq(dataExports.id, job.exportId),
+                eq(dataExports.organisationId, job.organisationId),
+              ),
+            )
+            .limit(1),
+      );
+      if (!row || row.status !== 'ready') return { status: 'skipped', reason: 'export not ready' };
+      return send(
+        deps,
+        user.email,
+        exportReadyTemplate({
+          name: user.name,
+          label: EXPORT_KIND_LABELS[row.kind],
+          url: `${deps.appOrigin}/app/exports`,
+          validDays: EXPORT_LIMITS.keepDays,
         }),
       );
     }

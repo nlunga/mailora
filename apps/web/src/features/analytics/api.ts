@@ -71,5 +71,4 @@ export function useCampaignReport(id: string, enabled: boolean, live: boolean) {
 export const exportUrls = {
   campaigns: (r: DateRange) => `/api/analytics/campaigns.csv?${qs(r)}`,
   report: (id: string) => `/api/campaigns/${id}/report.csv`,
-  activity: (id: string) => `/api/campaigns/${id}/activity.csv`,
 };

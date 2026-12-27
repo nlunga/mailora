@@ -144,7 +144,8 @@ describe('csvCell', () => {
     expect(csvCell('say "hi"')).toBe('"say ""hi"""');
     expect(csvCell('two\nlines')).toBe('"two\nlines"');
     expect(csvCell(' padded')).toBe('" padded"');
-    for (const f of ['=1+1', '+1', '-1', '@SUM(A1)', '\tx', '\rx'])
+    expect(csvCell('  =HYPERLINK("x")')).toBe(`"'  =HYPERLINK(""x"")"`);
+    for (const f of ['=1+1', '+1', '-1', '@SUM(A1)', '\tx', '\rx', ' =1', '\n+1'])
       expect(csvCell(f).includes(`'`), f).toBe(true);
     expect(csvCell(-5)).toBe('-5');
     expect(csvCell(null)).toBe('');

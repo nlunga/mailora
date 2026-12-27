@@ -59,8 +59,9 @@ The campaign page then shows:
 - **Delivery**: progress, and each recipient with their status (sent, skipped, not sent, bounced,
   unsubscribed) and the reason;
 - **Report**: opens, clicks, bounces, complaints and unsubscribes, a chart of engagement over time,
-  clicks per link, and devices and mail apps. **Export report** and **Export recipient activity**
-  download them as CSV.
+  clicks per link, and devices and mail apps. **Export report** downloads the figures as CSV;
+  **Export recipient activity** builds a file of each recipient's activity in the background, for
+  you to download from **Exports** (see [Imports and exports](./imports-and-exports.md#your-exports)).
 
 ![A sent campaign](../screenshots/campaigns/campaign-sent.png)
 
