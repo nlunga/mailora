@@ -25,7 +25,7 @@ import {
   users,
 } from '../../db/schema/index.js';
 import { recordAudit } from '../../lib/audit.js';
-import { emitWebhookEvents } from '../webhooks/emit.js';
+import { emitWebhookEvents, eraseContactWebhookData } from '../webhooks/emit.js';
 import { findPgError, parseInput } from '../../lib/errors.js';
 import { clientMeta, requireAuth, userRateLimitKey } from '../../lib/http.js';
 import { inActiveOrganisation } from '../../lib/organisation-scope.js';
@@ -670,6 +670,7 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
                 )
                 .returning({ id: contacts.id, email: contacts.email });
               affected = deleted.map((r) => r.id);
+              await eraseContactWebhookData(tx, organisationId, affected);
               // Connected systems hear about bulk erasure too (AUD-243).
               await emitWebhookEvents(
                 tx,

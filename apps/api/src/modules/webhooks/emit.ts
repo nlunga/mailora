@@ -74,26 +74,69 @@ export async function emitWebhookEvents(
   if (events.length === 0) return 0;
   const targets = endpoints ?? (await activeEndpoints(tx, organisationId));
   if (targets.length === 0) return 0;
-  const rows: Array<{ endpointId: string; payload: WebhookPayload }> = [];
+  const rows: Array<{ endpointId: string; payload: WebhookPayload; contactId: string | null }> = [];
   for (const event of events) {
     const wanting = targets.filter((e) => e.events.includes(event.type));
     if (wanting.length === 0) continue;
     const payload = webhookPayload(organisationId, event);
-    for (const e of wanting) rows.push({ endpointId: e.id, payload });
+    const contactId = payloadContactId(event.data);
+    for (const e of wanting) rows.push({ endpointId: e.id, payload, contactId });
   }
   if (rows.length === 0) return 0;
   await tx.execute(sql`
-    insert into webhook_deliveries (organisation_id, endpoint_id, event_id, event_type, payload)
-    select ${organisationId}, r.endpoint_id, r.event_id, r.event_type, r.payload
+    insert into webhook_deliveries
+      (organisation_id, endpoint_id, event_id, event_type, payload, contact_id)
+    select ${organisationId}, r.endpoint_id, r.event_id, r.event_type, r.payload, r.contact_id
     from jsonb_to_recordset(${JSON.stringify(
       rows.map((r) => ({
         endpoint_id: r.endpointId,
         event_id: r.payload.id,
         event_type: r.payload.type,
         payload: r.payload,
+        contact_id: r.contactId,
       })),
-    )}::jsonb) as r(endpoint_id uuid, event_id uuid, event_type text, payload jsonb)`);
+    )}::jsonb) as r(endpoint_id uuid, event_id uuid, event_type text, payload jsonb, contact_id uuid)`);
   return rows.length;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The contact a payload describes (`data.contact.id`), if any. */
+function payloadContactId(data: Record<string, unknown>): string | null {
+  const contact = data.contact;
+  if (!contact || typeof contact !== 'object') return null;
+  const id = (contact as Record<string, unknown>).id;
+  return typeof id === 'string' && UUID.test(id) ? id : null;
+}
+
+/**
+ * Deleting contacts erases what earlier webhook deliveries hold about them
+ * (AUD-234): `data.contact` keeps only the id and `data.erased` is set; the
+ * event's other details (an order's items, the form) stay. This applies
+ * whether a delivery was sent or is still waiting (it then goes out erased,
+ * unless the worker is already sending it). The
+ * `contact.deleted` event keeps the address until it is delivered or given
+ * up on (a database trigger erases it then), so the receiver can act on it.
+ */
+export async function eraseContactWebhookData(
+  tx: Transaction,
+  organisationId: string,
+  contactIds: readonly string[],
+): Promise<number> {
+  if (contactIds.length === 0) return 0;
+  const result = await tx.execute(sql`
+    update webhook_deliveries d
+    set payload = app_erased_webhook_payload(d.payload, d.contact_id)
+    where d.id in (
+      -- Locked in id order, like the worker's own updates, so the two never deadlock.
+      select id from webhook_deliveries
+      where organisation_id = ${organisationId}
+        and contact_id = any(${`{${contactIds.join(',')}}`}::uuid[])
+        and event_type <> 'contact.deleted'
+        and not coalesce((payload->'data'->>'erased')::boolean, false)
+      order by id
+      for update)`);
+  return result.rowCount ?? 0;
 }
 
 /** Contact history events that produce webhooks, and what they become. */

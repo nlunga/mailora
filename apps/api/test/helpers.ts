@@ -95,7 +95,7 @@ export async function createTestContext(
 
 export async function resetDatabase(owner: pg.Pool): Promise<void> {
   await owner.query(
-    'TRUNCATE audit_logs, sessions, memberships, organisations, users, form_confirmation_limits, billing_events, storage_deletions RESTART IDENTITY CASCADE',
+    'TRUNCATE audit_logs, sessions, memberships, organisations, users, form_confirmation_limits, billing_events, storage_deletions, automation_step_retention RESTART IDENTITY CASCADE',
   );
   // Queued jobs from earlier tests (pgboss.job is partitioned per queue; TRUNCATE covers all).
   await owner.query('TRUNCATE pgboss.job');

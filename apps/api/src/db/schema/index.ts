@@ -1516,6 +1516,10 @@ export const automationRuns = pgTable(
     // Re-entry checks: has this contact been through the automation (recently)?
     index('automation_runs_automation_contact_idx').on(t.automationId, t.contactId, t.enteredAt),
     index('automation_runs_contact_idx').on(t.organisationId, t.contactId),
+    // Step retention walks finished runs in order (AUD-202).
+    index('automation_runs_finished_idx')
+      .on(t.finishedAt, t.id)
+      .where(sql`${t.finishedAt} is not null`),
     check(
       'automation_runs_status',
       sql`${t.status} in ('active', 'waiting', 'completed', 'exited', 'failed', 'cancelled')`,
@@ -1536,6 +1540,21 @@ export const automationRuns = pgTable(
       foreignColumns: [contacts.organisationId, contacts.id],
     }).onDelete('cascade'),
   ],
+);
+
+/**
+ * How far step retention has got (AUD-202): one row, the last finished run
+ * (by `finished_at`, then id) whose steps were removed. Only the purge
+ * function (`SECURITY DEFINER`) reads and writes it.
+ */
+export const automationStepRetention = pgTable(
+  'automation_step_retention',
+  {
+    id: smallint('id').primaryKey(),
+    throughFinishedAt: timestamp('through_finished_at', { withTimezone: true }).notNull(),
+    throughRunId: bigint('through_run_id', { mode: 'number' }).notNull(),
+  },
+  (t) => [check('automation_step_retention_single', sql`${t.id} = 1`)],
 );
 
 /** Execution history: what each step did for a run. */
@@ -1862,6 +1881,12 @@ export const webhookDeliveries = pgTable(
     eventId: uuid('event_id').notNull(),
     eventType: text('event_type').$type<WebhookEventType>().notNull(),
     payload: jsonb('payload').notNull(),
+    /**
+     * The contact the payload describes (`data.contact.id`), so deleting the
+     * contact can erase its data from earlier deliveries (AUD-234). No foreign
+     * key: the delivery stays, erased, after the contact is gone.
+     */
+    contactId: uuid('contact_id'),
     status: text('status').$type<WebhookDeliveryStatus>().notNull().default('pending'),
     attempts: smallint('attempts').notNull().default(0),
     nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).defaultNow(),
@@ -1882,6 +1907,9 @@ export const webhookDeliveries = pgTable(
       .where(sql`${t.status} = 'pending'`),
     index('webhook_deliveries_endpoint_idx').on(t.endpointId, t.id.desc().nullsFirst()),
     index('webhook_deliveries_created_idx').on(t.createdAt),
+    index('webhook_deliveries_contact_idx')
+      .on(t.organisationId, t.contactId)
+      .where(sql`${t.contactId} is not null`),
     // Endpoint list: the last 24 hours' counts, a bounded range scan (AUD-248).
     index('webhook_deliveries_endpoint_created_idx').on(t.endpointId, t.createdAt),
     check('webhook_deliveries_status', sql`${t.status} in ('pending', 'succeeded', 'failed')`),

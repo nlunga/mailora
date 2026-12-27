@@ -295,8 +295,13 @@ export async function webhookEndpointRoutes(app: FastifyInstance): Promise<void>
               update webhook_deliveries
               set status = 'failed', next_attempt_at = null,
                   error = 'Not sent: the endpoint was turned off.'
-              where organisation_id = ${s.organisationId} and endpoint_id = ${id}
-                and status = 'pending'`);
+              where id in (
+                -- In id order, like contact erasure, so the two never deadlock.
+                select id from webhook_deliveries
+                where organisation_id = ${s.organisationId} and endpoint_id = ${id}
+                  and status = 'pending'
+                order by id
+                for update)`);
           }
           await audit(s.tx, request, s, `webhook.${action}d`, id);
           const [row] = await loadEndpoints(s.tx, s.organisationId, id);
@@ -410,8 +415,9 @@ export async function webhookEndpointRoutes(app: FastifyInstance): Promise<void>
         const [row] = (
           await s.tx.execute<DeliveryRow>(sql`
             insert into webhook_deliveries
-              (organisation_id, endpoint_id, event_id, event_type, payload)
-            select organisation_id, endpoint_id, event_id, event_type, payload
+              (organisation_id, endpoint_id, event_id, event_type, payload, contact_id)
+            -- The contact goes with the copy, so deleting it erases the copy too (AUD-234).
+            select organisation_id, endpoint_id, event_id, event_type, payload, contact_id
             from webhook_deliveries
             where organisation_id = ${s.organisationId} and endpoint_id = ${id}
               and id = ${deliveryId} and status <> 'pending'

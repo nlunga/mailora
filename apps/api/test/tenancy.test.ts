@@ -234,6 +234,8 @@ describe('schema guards', () => {
       // the file-deletion queue is reached only through functions.
       images: ['DELETE', 'INSERT', 'SELECT'],
       storage_deletions: [],
+      // Step retention's position: the purge function only (AUD-202).
+      automation_step_retention: [],
       user_recovery_codes: [],
       billing_events: [],
       form_confirmation_limits: [],

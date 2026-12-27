@@ -69,6 +69,7 @@ Changes are saved with **Save** (or thrown away with **Discard**). Nothing reach
 
 The **History** tab lists everyone who went through the automation, with their status (**In
 progress**, **Waiting**, **Completed**, **Left early**, **Failed**, **Cancelled**). **Show** filters it.
-**Steps** shows each step a contact took and when; **Stop** takes one contact out.
+**Steps** shows each step a contact took and when; **Stop** takes one contact out. Step details are
+kept for 90 days after a contact finishes; the totals on each step stay.
 
 ![An automation's history](../screenshots/automations/automation-history.png)

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { INTEGRATION_LIMITS } from '@mailora/shared';
+import { AUTOMATION_LIMITS, INTEGRATION_LIMITS } from '@mailora/shared';
 import type { Database } from '../db/client.js';
 import { QUEUES } from './queue.js';
 
@@ -144,6 +144,29 @@ export async function purgeIntegrationLogs(db: Database, batchSize = 5_000): Pro
     sql`select app_purge_integration_logs(${INTEGRATION_LIMITS.logRetentionDays}, ${batchSize}) as n`,
   );
   return Number(result.rows[0]?.n ?? 0);
+}
+
+/**
+ * Delete step details of automation runs that finished more than
+ * `AUTOMATION_LIMITS.stepHistoryDays` ago (AUD-202): finished runs are walked
+ * in order from where the last call stopped, `batchSize` runs at a time, so
+ * old runs are never looked at again. The per-step totals are not lowered.
+ * Returns how many runs were covered.
+ */
+export async function purgeOldAutomationSteps(
+  db: Database,
+  { batchSize = 2_000, maxBatches = 50 }: { batchSize?: number; maxBatches?: number } = {},
+): Promise<number> {
+  let runs = 0;
+  for (let i = 0; i < maxBatches; i += 1) {
+    const result = await db.execute<{ n: number }>(
+      sql`select app_purge_automation_steps(${AUTOMATION_LIMITS.stepHistoryDays}, ${batchSize}) as n`,
+    );
+    const n = Number(result.rows[0]?.n ?? 0);
+    runs += n;
+    if (n < batchSize) break;
+  }
+  return runs;
 }
 
 /** Campaigns waiting for or in delivery (ids only), across organisations. */

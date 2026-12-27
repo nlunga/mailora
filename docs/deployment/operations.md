@@ -149,6 +149,12 @@ written expand-then-contract: a release only adds (columns, tables, functions) o
 the previous release still works with; removing what the old code used waits for a later release.
 That is what makes rollback without a database restore safe.
 
+Migration 0038 (step-history retention and webhook erasure) builds an index on
+`automation_runs` and rewrites the webhook deliveries of the last 30 days to record their contact.
+On a large installation that takes a while and holds up automation runs and webhook sending until
+it ends, so run that update at a quiet time. The first hourly cleanups afterwards clear the backlog
+of old step details, up to 100,000 runs an hour.
+
 ## Rollbacks
 
 _Verified._ After an update, `deploy/scripts/rollback.sh` puts the `:previous` images back into
@@ -237,7 +243,8 @@ docker compose exec postgres psql -U postgres -d mailora -c "
 ```
 
 `campaign_recipients`, `contact_events` and `automation_run_steps` grow with sending; old request
-logs, sessions, platform errors and finished webhook deliveries are purged by the hourly cleanup.
+logs, sessions, platform errors and finished webhook deliveries are purged by the hourly cleanup,
+as are the step details of automation runs that finished more than 90 days ago.
 
 ### Audience counts
 

@@ -1392,3 +1392,67 @@ required, for one P2. All addressed:
   cross-organisation test. The test fixture now takes the message's destination.
 - Mutation checks, each caught and restored byte for byte: the named list ignored, the changed
   address ignored, the active-only guard removed, several destinations accepted.
+
+## 2026-12-27: AUD-202 and AUD-234, step history retention and webhook payload erasure
+
+Decisions (the owner's): step details kept for 90 days after a run finishes; deleting a contact
+erases its data from earlier webhook deliveries.
+
+- **AUD-202:** `AUTOMATION_LIMITS.stepHistoryDays = 90`. The hourly cleanup calls
+  `app_purge_automation_steps(90, 5000)` (migration 0038, `SECURITY DEFINER`, up to 20 batches),
+  which deletes steps older than 90 days of runs that finished over 90 days ago (index
+  `automation_run_steps_occurred_idx`, oldest first). It sets a transaction-local
+  `mailora.step_retention`, and the count trigger skips its decrement then, so the per-step totals
+  are not lowered; a contact deletion still lowers them by the steps still kept (AUD-213). The
+  History tab explains an old run with no steps.
+- **AUD-234:** `webhook_deliveries.contact_id` records the contact in `data.contact.id` (set on
+  insert, backfilled by the migration; index on organisation and contact). Deleting contacts (single
+  or bulk) replaces the data of their earlier deliveries, sent or waiting, with
+  `{ contact: { id }, erased: true }` through `app_erased_webhook_payload`. The `contact.deleted`
+  event keeps the address until it leaves `pending` (delivered or given up on, by any path), when the
+  trigger `webhook_deliveries_erase_contact_deleted` erases it. The migration also erases
+  deliveries already held for contacts deleted earlier.
+- **Tests:** `webhooks.test.ts` (sent and waiting deliveries erased, waiting ones go out erased, the
+  deletion event delivered with the address and erased after, bulk deletion, failure for good,
+  another contact and another organisation untouched) and the new `automation-retention.test.ts`
+  (old run's steps removed, recent and still-waiting runs kept, totals unchanged, run as the app
+  role, a later contact deletion still lowers totals). Mutation checks, all caught: the purge
+  lowering totals, steps of unfinished runs purged, the trigger dropped, no erasure on single
+  deletion, contact id not recorded. The migration's backfill of existing rows is not covered by a
+  test (the development database had no deliveries).
+- **Docs:** ADR-0013, ADR-0015, technical webhooks, database design, operations, user manual
+  (automations, integrations), security strategy, audit, project status.
+
+### Independent review
+
+Approve with follow-ups. Recorded as AUD-442 to AUD-452 and handled:
+
+- **AUD-442 (P2), fixed:** "Send again" copied a delivery without `contact_id`, so the copy escaped
+  erasure. The resend copies it; a test resends, deletes the contact through the API and checks the
+  copy is erased.
+- **AUD-443 (P3), fixed:** the purge re-read every old step of runs not yet purgeable on each batch
+  (1.9 s a batch on 10 million steps). Reworked within the unreleased migration 0038: the steps
+  index on `occurred_at` is replaced by `automation_runs_finished_idx (finished_at, id)`, and the
+  purge walks finished runs from a stored position (`automation_step_retention`, no access for the
+  app role), deleting through the run index; 2,000 runs a batch, up to 50 batches an hour. It now
+  returns runs covered. A test checks batches resume where they stopped. Plans checked with
+  EXPLAIN: both statements use the indexes.
+- **AUD-444 (P3), fixed:** the purge runs last in the hourly cleanup, and its failure is logged.
+- **AUD-445 (P3), mitigated:** the operations guide says to run the 0038 update at a quiet time.
+- **AUD-446 (P4), accepted:** a delivery already picked up by the worker goes out unerased; ADR-0015
+  and the webhooks guide say so.
+- **AUD-447 (P4), mitigated:** erasure and both ways of turning an endpoint off lock deliveries in id
+  order; one rare ordering remains, where PostgreSQL aborts one side.
+- **AUD-448 (P4), fixed:** the purge never uses less than 90 days; tested.
+- **AUD-449 (P4), accepted:** any role can set the retention flag; only its own totals could be
+  overstated. Noted in ADR-0013.
+- **AUD-450 (P4), fixed:** the setting test now calls the purge and reads the setting on the same
+  connection.
+- **AUD-451 (P4), partly fixed:** resend, API deletion and order payloads tested; the migration's
+  backfill and one-off erasure are not.
+- **AUD-452 (P4), fixed (owner's decision):** erasure keeps the event's own details (an order's id,
+  total and items, the form, which fields changed) and reduces `data.contact` to its id; tested.
+
+Migration 0038 had not left this machine, so it was rewritten rather than followed by another; it
+was undone on the local development and test databases and applied again. Mutation checks on the
+new protections, both caught: the resend without `contact_id`, the purge without its 90-day floor.

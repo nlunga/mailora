@@ -11,7 +11,7 @@ import type { Transaction } from '../../db/client.js';
 import { audienceMemberships, contacts, contactTags, tags } from '../../db/schema/index.js';
 import { recordAudit } from '../../lib/audit.js';
 import { AppError, isUniqueViolation, notFound } from '../../lib/errors.js';
-import { emitWebhookEvents } from '../webhooks/emit.js';
+import { emitWebhookEvents, eraseContactWebhookData } from '../webhooks/emit.js';
 import { loadApiContacts } from './public-shape.js';
 import {
   isOnSuppressionList,
@@ -330,6 +330,7 @@ export async function deleteContact(
     .where(and(eq(contacts.id, id), eq(contacts.organisationId, organisationId)))
     .returning({ id: contacts.id });
   if (!row) throw contactNotFound();
+  await eraseContactWebhookData(tx, organisationId, [id]);
   await recordAudit(tx, {
     organisationId,
     actorUserId: ctx.actorUserId,

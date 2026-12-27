@@ -56,7 +56,7 @@ What exists already:
 - **Delivery:** by the worker, which claims due rows with `SKIP LOCKED` (at most a few per organisation per round, so one organisation's backlog cannot hold up others), sends with the automation webhook sender, and records the status code, a short error code and the duration. A 2xx response is success. Other responses, timeouts and network errors are retried after 1 minute, 5 minutes, 30 minutes, 2 hours, 6 hours and 24 hours (7 attempts over about 33 hours), then the delivery is failed. Delivery is at least once, and order is not guaranteed.
 - **Failing endpoints:** after 50 consecutive failed attempts with no success in between, an endpoint is disabled with a reason and its pending deliveries are failed; an admin can enable it again. Disabling is audited.
 - **Turning off by hand** fails the endpoint's pending deliveries too; nothing is queued (test or resend) while it is off.
-- **Log:** each endpoint shows its recent deliveries (time, event, status, attempts, response code, error) and can resend one. Delivery rows, with their payloads, are kept 30 days.
+- **Log:** each endpoint shows its recent deliveries (time, event, status, attempts, response code, error) and can resend one. Delivery rows, with their payloads, are kept 30 days. Each row records the contact its payload describes (`contact_id`, from `data.contact.id`; a resend copies it). Deleting a contact erases its earlier deliveries, sent or waiting: `data.contact` keeps only the id and `data.erased` is set, while the event's own details (an order's id, total and items, the form, which fields changed) stay. Waiting deliveries go out erased, except one the worker has already picked up, which goes out as it was (accepted: the window is the length of one request). The `contact.deleted` event keeps the address until it is delivered or given up on, then a trigger erases it too (AUD-234, 2026-12-27).
 
 ### E-commerce events and conversions
 
@@ -76,6 +76,6 @@ Shopify, WooCommerce, WordPress and Zapier are reached through this API and webh
 
 - API keys are long-lived bearer secrets: anyone who has one acts as the organisation within its scopes. Hashing at rest, scopes, expiry, one-click revocation, the request log and `last_used_at` limit the damage of a leak; there is no IP allow-list yet.
 - Webhooks make the **worker** call customer-chosen addresses, as automation webhooks already do; the same firewall advice applies (ADR-0013).
-- Payloads in the delivery log hold personal data (emails and names) for 30 days.
+- Payloads in the delivery log hold personal data (emails and names) for up to 30 days, until the contact is deleted (then erased, AUD-234).
 - Rate limits are per API process (as AUD-228).
 - New tables: `api_keys`, `api_request_logs`, `webhook_endpoints`, `webhook_deliveries`, `commerce_events`.

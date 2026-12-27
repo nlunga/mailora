@@ -24,6 +24,8 @@ export const AUTOMATION_LIMITS = {
   stepsPerTurn: 100,
   /** Webhook attempts before the contact's run fails. */
   webhookAttempts: 5,
+  /** Days a finished run's step details are kept (the per-step totals stay) (AUD-202). */
+  stepHistoryDays: 90,
   /** With re-entry allowed, a contact starts again at most once in this many hours. */
   reentryHours: 24,
   /**

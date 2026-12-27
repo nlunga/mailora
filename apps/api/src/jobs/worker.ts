@@ -71,6 +71,7 @@ import {
   purgeOldCampaignTestSends,
   purgeOldFormConfirmations,
   purgeIntegrationLogs,
+  purgeOldAutomationSteps,
   purgeExpiredImportRows,
   purgeExpiredSessions,
   purgeStaleUserTokens,
@@ -191,6 +192,15 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
         const data: DomainCheckJob = { organisationId: d.organisationId, domainId: d.domainId };
         await boss.send(QUEUES.domainCheck.name, data, { singletonKey: d.domainId });
       }
+      // Last, and on its own: the heaviest purge must never cost the recovery
+      // steps above their hourly turn (AUD-202 review).
+      let automationSteps: number | 'failed' = 0;
+      try {
+        automationSteps = await purgeOldAutomationSteps(options.db);
+      } catch (err) {
+        automationSteps = 'failed';
+        logger.error({ jobId: job.id, err }, 'automation step retention failed');
+      }
       logger.info(
         {
           jobId: job.id,
@@ -201,6 +211,7 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
           testSends,
           formConfirmations,
           integrationLogs,
+          automationSteps,
           stalledCampaigns,
           inDelivery: inDelivery.length,
           deliveryJobsRestored: lost.length,

@@ -123,8 +123,13 @@ async function record(
           update webhook_deliveries
           set status = 'failed', next_attempt_at = null,
               error = 'Not sent: the endpoint was turned off.'
-          where organisation_id = ${organisationId} and endpoint_id = ${c.endpoint_id}
-            and status = 'pending'`);
+          where id in (
+            -- In id order, like contact erasure (AUD-234 review).
+            select id from webhook_deliveries
+            where organisation_id = ${organisationId} and endpoint_id = ${c.endpoint_id}
+              and status = 'pending'
+            order by id
+            for update)`);
         await recordAudit(tx, {
           organisationId,
           actorUserId: null,

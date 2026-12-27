@@ -349,6 +349,156 @@ describe('delivery', () => {
   });
 });
 
+describe('erasure when a contact is deleted (AUD-234)', () => {
+  const payloads = async (orgId: string) =>
+    (
+      await ctx.owner.query<{
+        event_type: string;
+        status: string;
+        contact_id: string | null;
+        payload: { data: Record<string, unknown> };
+      }>(
+        `select event_type, status, contact_id, payload from webhook_deliveries
+         where organisation_id = $1 order by id`,
+        [orgId],
+      )
+    ).rows;
+
+  it("erases the contact's data from sent and waiting deliveries; the deletion event keeps the address until sent", async () => {
+    const t = await tenant(ctx);
+    await endpoint(t, ['contact.created', 'contact.updated', 'contact.deleted', 'form.submitted']);
+    const ann = await created(t, '/api/contacts', { email: 'ann@example.org', firstName: 'Ann' });
+    const bob = await created(t, '/api/contacts', { email: 'bob@example.org' });
+    const r = receiver();
+    await r.tick(); // both contact.created sent
+    await t.api('PATCH', `/api/contacts/${ann}`, { lastName: 'Example' }); // waiting
+    const before = await payloads(t.orgId);
+    expect(before.every((d) => d.contact_id !== null)).toBe(true);
+
+    expect((await t.api('DELETE', `/api/contacts/${ann}`)).statusCode).toBe(204);
+    const after = await payloads(t.orgId);
+    const annRows = after.filter((d) => d.contact_id === ann);
+    expect(annRows.map((d) => [d.event_type, d.status])).toEqual([
+      ['contact.created', 'succeeded'],
+      ['contact.updated', 'pending'],
+      ['contact.deleted', 'pending'],
+    ]);
+    for (const d of annRows.slice(0, 2)) {
+      expect(d.payload.data).toMatchObject({ contact: { id: ann }, erased: true });
+      expect(d.payload.data.contact).toEqual({ id: ann });
+    }
+    // An update keeps which fields changed, not their values.
+    expect(annRows[1]!.payload.data.changed).toEqual(['lastName']);
+    expect(JSON.stringify(annRows.slice(0, 2))).not.toContain('ann@example.org');
+    // The deletion event carries the address to the receiver...
+    expect(annRows[2]!.payload.data).toEqual({ contact: { id: ann, email: 'ann@example.org' } });
+    // ...and Bob's deliveries are untouched.
+    expect(JSON.stringify(after.filter((d) => d.contact_id === bob))).toContain('bob@example.org');
+
+    const r2 = receiver();
+    await r2.tick();
+    const sent = r2.sent.map((x) => JSON.parse(x.body) as { type: string; data: unknown });
+    // The waiting update goes out erased; the deletion goes out with the address.
+    expect(sent).toEqual([
+      expect.objectContaining({
+        type: 'contact.updated',
+        data: { contact: { id: ann }, changed: ['lastName'], erased: true },
+      }),
+      expect.objectContaining({
+        type: 'contact.deleted',
+        data: { contact: { id: ann, email: 'ann@example.org' } },
+      }),
+    ]);
+    // Once delivered, the deletion event is erased too.
+    const final = (await payloads(t.orgId)).filter((d) => d.contact_id === ann);
+    expect(JSON.stringify(final)).not.toContain('ann@example.org');
+  });
+
+  it('erases on bulk deletion, and when a deletion event is given up on', async () => {
+    const t = await tenant(ctx);
+    await endpoint(t, ['contact.created', 'contact.deleted']);
+    const a = await created(t, '/api/contacts', { email: 'a@example.org' });
+    const b = await created(t, '/api/contacts', { email: 'b@example.org' });
+    const other = await tenant(ctx, 'Other');
+    await endpoint(other, ['contact.created']);
+    await created(other, '/api/contacts', { email: 'a@example.org' });
+    expect(
+      (await t.api('POST', '/api/contacts/bulk', { action: 'delete', contactIds: [a, b] }))
+        .statusCode,
+    ).toBe(200);
+    const created_ = (await payloads(t.orgId)).filter((d) => d.event_type === 'contact.created');
+    expect(created_.map((d) => d.payload.data.erased)).toEqual([true, true]);
+    // Another organisation's delivery for the same address is untouched.
+    expect(JSON.stringify(await payloads(other.orgId))).toContain('a@example.org');
+
+    // A receiver that never accepts: the deletion events fail for good, and are erased.
+    const r = receiver(() => ({ ok: false, retry: false, detail: 'Gone.' }));
+    await r.tick();
+    const deletions = (await payloads(t.orgId)).filter((d) => d.event_type === 'contact.deleted');
+    expect(deletions.map((d) => d.status)).toEqual(['failed', 'failed']);
+    expect(JSON.stringify(deletions)).not.toContain('@example.org');
+  });
+
+  it('erases resent copies and API deletions, keeping an order’s own details (review)', async () => {
+    const t = await tenant(ctx);
+    const { endpoint: e } = await endpoint(t, [
+      'contact.created',
+      'contact.deleted',
+      'order.placed',
+    ]);
+    const key = (
+      await t.api('POST', '/api/integrations/api-keys', {
+        name: 'Shop',
+        scopes: ['events:write', 'contacts:write', 'contacts:read'],
+      })
+    ).json<ApiKeyCreated>().key;
+    const v1 = (method: 'POST' | 'DELETE', url: string, payload?: Record<string, unknown>) =>
+      ctx.app.inject({ method, url, headers: { authorization: `Bearer ${key}` }, payload });
+    const ann = await created(t, '/api/contacts', { email: 'ann@example.org' });
+    const order = await v1('POST', '/api/v1/events', {
+      type: 'order_placed',
+      email: 'ann@example.org',
+      externalId: 'ORD-9',
+      currency: 'zar',
+      total: 500,
+      items: [{ name: 'Mug', quantity: 1, unitPrice: 500 }],
+    });
+    expect(order.statusCode, order.body).toBe(201);
+    const r0 = receiver();
+    await r0.tick();
+    expect(r0.sent).toHaveLength(2);
+    const list = await t.api('GET', `/api/integrations/webhooks/${e.id}/deliveries`);
+    expect(list.statusCode, list.body).toBe(200);
+    // "Send again" on the contact.created: the copy belongs to Ann too.
+    const first = (await t.api('GET', `/api/integrations/webhooks/${e.id}/deliveries`))
+      .json<Page<WebhookDeliverySummary>>()
+      .items.find((d) => d.eventType === 'contact.created');
+    expect(
+      (await t.api('POST', `/api/integrations/webhooks/${e.id}/deliveries/${first!.id}/resend`))
+        .statusCode,
+    ).toBe(202);
+
+    expect((await v1('DELETE', `/api/v1/contacts/${ann}`)).statusCode).toBe(204);
+    const rows = await payloads(t.orgId);
+    expect(rows.map((d) => [d.event_type, d.contact_id])).toEqual([
+      ['contact.created', ann],
+      ['order.placed', ann],
+      ['contact.created', ann],
+      ['contact.deleted', ann],
+    ]);
+    expect(JSON.stringify(rows.slice(0, 3))).not.toContain('ann@example.org');
+    // The order keeps its own details; only the person is gone.
+    expect(rows[1]!.payload.data).toMatchObject({
+      contact: { id: ann },
+      erased: true,
+      externalId: 'ORD-9',
+      total: 500,
+      items: [{ name: 'Mug', quantity: 1, unitPrice: 500 }],
+    });
+    expect(rows[1]!.payload.data.contact).toEqual({ id: ann });
+  });
+});
+
 describe('retention', () => {
   it('purges request logs and deliveries after 30 days, recent pending ones kept (AUD-241)', async () => {
     const t = await tenant(ctx);

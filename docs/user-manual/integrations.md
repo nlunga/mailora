@@ -44,7 +44,10 @@ A webhook sends a message to your system's address when something happens in Mai
 2. Copy the **Signing secret**, shown once. Your system uses it to check each message really came from
    Mailora (see [Webhooks](../technical/webhooks.md)).
 
-Open a webhook to see its recent **Delivery** attempts, with the response your system gave. Failed
+Open a webhook to see its recent **Delivery** attempts (kept for 30 days), with the response your
+system gave. When you delete a contact, their details are erased from earlier deliveries (an
+order's items and total stay); the **contact deleted** event itself still tells your system the
+address, then is erased once delivered. Failed
 deliveries are retried six times over about a day and a half. **Send test** sends a `ping` event; **Make a new secret**
 replaces the secret (the old one stops working); **Delete webhook** removes it.
 

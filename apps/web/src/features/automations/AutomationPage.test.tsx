@@ -56,10 +56,23 @@ function open(role: OrganisationRole, initial: AutomationDetail = detail()) {
             reason: 'Webhook: The address replied HTTP 503.',
             attempts: 5,
           },
+          {
+            id: 10,
+            contact: { id: 'c2', email: 'bob@example.org', name: 'Bob' },
+            status: 'completed',
+            nodeId: null,
+            wakeAt: null,
+            enteredAt: '2026-01-05T10:00:00Z',
+            finishedAt: '2026-01-06T10:00:00Z',
+            reason: null,
+            attempts: 0,
+          },
         ],
         next: null,
       },
     }),
+    [`GET /api/automations/${AUTOMATION_ID}/runs/9/steps`]: () => ({ status: 200, body: [] }),
+    [`GET /api/automations/${AUTOMATION_ID}/runs/10/steps`]: () => ({ status: 200, body: [] }),
     [`POST /api/automations/${AUTOMATION_ID}/runs/9/retry`]: () => {
       actions.push('retry');
       return { status: 204 };
@@ -240,6 +253,20 @@ describe('AutomationPage', () => {
     expect(screen.getByText('Webhook: The address replied HTTP 503.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(actions).toEqual(['retry']));
+  });
+
+  it('says why a run finished long ago shows no steps (AUD-202)', async () => {
+    open('marketing_manager', detail({ status: 'active' }));
+    await screen.findByText('Wait 2 days');
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    await screen.findByRole('link', { name: 'Bob' });
+    const [recent, old] = screen.getAllByRole('button', { name: /^Steps/ });
+    fireEvent.click(recent!);
+    expect(await screen.findByText('No steps yet.')).toBeInTheDocument();
+    fireEvent.click(old!);
+    expect(
+      await screen.findByText('Step details are kept for 90 days after a run finishes.'),
+    ).toBeInTheDocument();
   });
 
   it('offers no editing to read-only roles', async () => {

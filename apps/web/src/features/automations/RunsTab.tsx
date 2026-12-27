@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import {
+  AUTOMATION_LIMITS,
   AUTOMATION_RUN_STATUS_LABELS,
   AUTOMATION_RUN_STATUSES,
   NODE_LABELS,
@@ -121,6 +122,12 @@ function RunRow({
 }) {
   const canWrite = useCan('automations:write');
   const [open, setOpen] = useState(false);
+  // Taken once: whether a finished run is past the step-history period (AUD-202).
+  const [now] = useState(() => Date.now());
+  const stepsRemoved =
+    run.finishedAt !== null &&
+    now - new Date(run.finishedAt).getTime() >
+      AUTOMATION_LIMITS.stepHistoryDays * 24 * 60 * 60 * 1000;
   const steps = useRunSteps(automationId, open ? run.id : null);
   const action = useRunAction(automationId);
   const node = graph?.nodes.find((n) => n.id === run.nodeId);
@@ -192,7 +199,11 @@ function RunRow({
         <div className="mt-3">
           {steps.isPending && <Spinner className="size-4" label="Loading steps" />}
           {steps.data && steps.data.length === 0 && (
-            <p className="text-sm text-ink-500">No steps yet.</p>
+            <p className="text-sm text-ink-500">
+              {stepsRemoved
+                ? `Step details are kept for ${AUTOMATION_LIMITS.stepHistoryDays} days after a run finishes.`
+                : 'No steps yet.'}
+            </p>
           )}
           {steps.data && steps.data.length > 0 && (
             <ol className="flex flex-col gap-1 border-l-2 border-ink-100 pl-3 text-sm">

@@ -50,7 +50,12 @@ sequenceDiagram
 - **Failing endpoints:** after 50 consecutive failures with no success, the endpoint is disabled with
   a reason and its pending deliveries fail; an admin can enable it again.
 - **Log:** each endpoint lists recent deliveries (event, status, attempts, response code) and can
-  resend one. Delivery rows, with their payloads, are kept 30 days.
+  resend one. Delivery rows, with their payloads, are kept 30 days. Deleting a contact erases
+  its data from earlier deliveries, resent copies included: `data.contact` becomes
+  `{ "id": "…" }` and `data.erased` is `true`; the rest of `data` (an order's id, total and items,
+  the form, which fields changed) is kept. Deliveries still waiting are sent in that form, unless
+  one was already being sent. `contact.deleted` carries the address until it has been delivered
+  (or given up on), then it is erased too; a resend sends the erased form.
 
 ### Verifying a signature
 
