@@ -105,6 +105,10 @@ sequenceDiagram
 - **`SENDING_DOMAIN_POLICY=require`** (the only value production accepts): campaigns can only send from
   a ready domain (or a subdomain of one), and each delivery run checks again, pausing the campaign if
   the domain stopped being ready. `warn` is for development, where mail goes unsigned.
+- **MAIL FROM (SES, ADR-0032):** each identity's MAIL FROM domain is set to `bounce.<domain>`, falling
+  back to SES's own while its MX and SPF records are missing. SES's status covers the MX; Mailora
+  looks up the SPF record itself. Both are stored on the domain (`mail_from_*`) and never gate
+  sending; an SES error setting it is logged by name (`mailFromError`).
 
 Step-by-step DNS set-up: [Campaign guide](../campaign-guide/index.md) and
 [Email and DNS](../deployment/email-and-dns.md).

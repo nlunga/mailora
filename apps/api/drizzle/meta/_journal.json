@@ -351,6 +351,13 @@
       "when": 1798402610732,
       "tag": "0049_bounce_mailbox",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798406487991,
+      "tag": "0050_ses_mail_from",
+      "breakpoints": true
     }
   ]
 }

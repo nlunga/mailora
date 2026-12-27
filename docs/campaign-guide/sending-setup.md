@@ -29,8 +29,10 @@ DELIVERY_RATE_PER_SECOND=14      # within your SES sending rate
 1. Request production access in SES (new accounts start in the sandbox and can only send to
    verified addresses).
 2. Give the worker an AWS identity allowed `ses:SendEmail`, `ses:SendRawEmail`,
-   `ses:GetEmailIdentity`, `ses:CreateEmailIdentity` and `ses:DeleteEmailIdentity`. You do not create
-   domain identities by hand: Mailora registers each organisation's domain when it is verified.
+   `ses:GetEmailIdentity`, `ses:CreateEmailIdentity`, `ses:DeleteEmailIdentity`,
+   `ses:PutEmailIdentityDkimSigningAttributes` and `ses:PutEmailIdentityMailFromAttributes`. You do
+   not create domain identities by hand: Mailora registers each organisation's domain when it is
+   verified, and sets its MAIL FROM domain to `bounce.<domain>` (ADR-0032).
 3. Set up bounce and complaint reporting (step 4 below).
 
 **SMTP relay**

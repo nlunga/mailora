@@ -23,6 +23,14 @@ const PURPOSE: Record<DnsRecordInstruction['purpose'], { title: string; why: str
     title: 'SPF',
     why: 'Lists the servers allowed to send for your domain. If you already have an SPF record, add the include to it: a domain must have only one.',
   },
+  mail_from_mx: {
+    title: 'MAIL FROM (MX)',
+    why: 'Lets your emails carry your own domain as their return address, so SPF matches your domain as well as DKIM. Recommended. If your DNS host has no Priority field, put the priority and a space before the value.',
+  },
+  mail_from_spf: {
+    title: 'MAIL FROM (SPF)',
+    why: 'Allows the email provider to send with that return address. Publish it with the MX record above; Mailora checks it for you.',
+  },
   dmarc: {
     title: 'DMARC',
     why: 'Tells receivers what to do with mail that fails the checks. Gmail and Yahoo expect one from bulk senders. This starting policy only monitors.',
@@ -58,6 +66,9 @@ function RecordRow({ record }: { record: DnsRecordInstruction }) {
           [
             ['Type', record.type, false],
             ['Name', record.name, true],
+            ...(record.priority === undefined
+              ? []
+              : ([['Priority', String(record.priority), false]] as const)),
             ['Value', record.value, true],
           ] as const
         ).map(([label, value, copy]) => (
@@ -199,8 +210,8 @@ export default function DomainPage() {
         <div className="border-b border-ink-100 px-5 py-4">
           <h2 className="text-base font-semibold text-ink-900">DNS records</h2>
           <p className="mt-0.5 text-sm text-ink-500">
-            Add these as TXT records. Some DNS hosts want only the part of the name before{' '}
-            <span className="font-mono text-xs">.{d.domain}</span>.
+            Add each record with the type shown. Some DNS hosts want only the part of the name
+            before <span className="font-mono text-xs">.{d.domain}</span>.
           </p>
         </div>
         <ul className="divide-y divide-ink-100">

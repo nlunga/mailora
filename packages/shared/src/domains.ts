@@ -65,6 +65,22 @@ export const PROVIDER_DOMAIN_STATUSES = [
 ] as const;
 export type ProviderDomainStatus = (typeof PROVIDER_DOMAIN_STATUSES)[number];
 
+/**
+ * A custom MAIL FROM domain (ADR-0032), Amazon SES only: `bounce.<domain>`
+ * becomes the envelope sender, so SPF aligns with the From domain too.
+ * SES falls back to its own MAIL FROM while the records are missing, so it
+ * never stops a domain from sending.
+ */
+export const MAIL_FROM_LABEL = 'bounce';
+/** SES's own answer about the MX record: `pending` until SES finds it (ADR-0032). */
+export const MAIL_FROM_STATUSES = ['pending', 'verified'] as const;
+export type MailFromStatus = (typeof MAIL_FROM_STATUSES)[number];
+/** The MAIL FROM domain, or null when the name would be too long for DNS. */
+export const mailFromDomainFor = (domain: string): string | null => {
+  const name = `${MAIL_FROM_LABEL}.${domain}`;
+  return name.length <= 253 ? name : null;
+};
+
 /** Codes the checks record next to a status. Never DNS text from the record itself. */
 export const DOMAIN_CHECK_DETAILS = [
   'multiple_records',

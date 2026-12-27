@@ -372,6 +372,7 @@ describe('domain checks', () => {
       const calls: string[] = [];
       let identity = existing;
       const created: Array<{ selector: string; privateKeyBase64: string }> = [];
+      let mailFromFails: string | null = null;
       const api: SesIdentityApi = {
         getEmailIdentity: async (domain) => {
           calls.push(`get:${domain}`);
@@ -385,6 +386,9 @@ describe('domain checks', () => {
             dkimStatus: 'PENDING',
             signingOrigin: 'EXTERNAL',
             tokens: [input.selector],
+            mailFromDomain: null,
+            mailFromStatus: null,
+            mailFromBehavior: null,
           };
           return identity;
         },
@@ -396,6 +400,16 @@ describe('domain checks', () => {
           calls.push(`put:${input.domain}`);
           identity = { ...identity!, dkimStatus: 'PENDING' };
         },
+        putMailFromAttributes: async (input) => {
+          calls.push(`mail-from:${input.mailFromDomain}`);
+          if (mailFromFails) throw Object.assign(new Error('x'), { name: mailFromFails });
+          identity = {
+            ...identity!,
+            mailFromDomain: input.mailFromDomain,
+            mailFromStatus: 'PENDING',
+            mailFromBehavior: 'USE_DEFAULT_VALUE',
+          };
+        },
       };
       return {
         api,
@@ -406,6 +420,13 @@ describe('domain checks', () => {
         },
         fail: () => {
           identity = { ...identity!, verifiedForSending: false, dkimStatus: 'FAILED' };
+        },
+        mailFrom: (mailFromStatus: string, mailFromBehavior: string | null = null) => {
+          identity = { ...identity!, mailFromStatus, mailFromBehavior };
+        },
+        behaviour: () => identity?.mailFromBehavior,
+        failMailFrom: (name = 'TooManyRequestsException') => {
+          mailFromFails = name;
         },
       };
     }
@@ -518,6 +539,162 @@ describe('domain checks', () => {
       expect(ses.calls.at(-1)).toBe('delete:alice.example');
     });
 
+    it('sets the MAIL FROM domain and shows its records, never gating sending (ADR-0032)', async () => {
+      const t = await tenant(ctx);
+      const { d, dkim } = await published(t, 'alice.example');
+      const job = { organisationId: t.orgId, domainId: d.id };
+      const ses = fakeSes();
+      const records: Record<string, string[]> = { ...dkim };
+      const providerDomains = createSesProviderDomains(ses.api, { region: 'eu-west-1' });
+      const deps = checkDeps(fakeDns(records), { providerDomains });
+      await handleDomainCheck(deps, job);
+      expect(ses.calls).toContain('mail-from:bounce.alice.example');
+      expect(await row(d.id)).toMatchObject({
+        mail_from_domain: 'bounce.alice.example',
+        mail_from_mx: 'feedback-smtp.eu-west-1.amazonses.com',
+        mail_from_status: 'pending',
+        mail_from_spf_found: false,
+      });
+      // Ready once SES verifies the identity, whatever the MAIL FROM records.
+      ses.verify();
+      expect(await handleDomainCheck(deps, job)).toMatchObject({ ready: true });
+      const view = (await t.api('GET', `/api/sending-domains/${d.id}`)).json<SendingDomain>();
+      expect(view.mailFrom).toEqual({
+        domain: 'bounce.alice.example',
+        status: 'pending',
+        spfPublished: false,
+      });
+      expect(view.records.filter((r) => r.purpose.startsWith('mail_from'))).toEqual([
+        {
+          purpose: 'mail_from_mx',
+          type: 'MX',
+          name: 'bounce.alice.example',
+          value: 'feedback-smtp.eu-west-1.amazonses.com',
+          priority: 10,
+          required: false,
+          done: false,
+        },
+        {
+          purpose: 'mail_from_spf',
+          type: 'TXT',
+          name: 'bounce.alice.example',
+          value: 'v=spf1 include:amazonses.com ~all',
+          required: false,
+          done: false,
+        },
+      ]);
+      expect(view.issues.map((i) => i.code)).toContain('MAIL_FROM_PENDING');
+      // SES finds the MX: verified, and not set again. The TXT record is
+      // Mailora's own lookup, so it is still missing, and the note stays.
+      ses.mailFrom('SUCCESS', 'USE_DEFAULT_VALUE');
+      const puts = () => ses.calls.filter((c) => c.startsWith('mail-from')).length;
+      const before = puts();
+      await handleDomainCheck(deps, job);
+      expect(puts()).toBe(before);
+      expect(await row(d.id)).toMatchObject({
+        mail_from_status: 'verified',
+        mail_from_spf_found: false,
+      });
+      let now = (await t.api('GET', `/api/sending-domains/${d.id}`)).json<SendingDomain>();
+      expect(now.records.find((r) => r.purpose === 'mail_from_mx')?.done).toBe(true);
+      expect(now.records.find((r) => r.purpose === 'mail_from_spf')?.done).toBe(false);
+      expect(now.issues.map((i) => i.code)).toContain('MAIL_FROM_PENDING');
+      // A record that does not allow SES does not count; one that does, does.
+      records['bounce.alice.example'] = ['v=spf1 include:_spf.example.net ~all'];
+      await handleDomainCheck(deps, job);
+      expect((await row(d.id)).mail_from_spf_found).toBe(false);
+      records['bounce.alice.example'] = ['v=spf1 include:amazonses.com ~all'];
+      await handleDomainCheck(deps, job);
+      now = (await t.api('GET', `/api/sending-domains/${d.id}`)).json<SendingDomain>();
+      expect(now.mailFrom?.spfPublished).toBe(true);
+      expect(now.records.find((r) => r.purpose === 'mail_from_spf')?.done).toBe(true);
+      expect(now.issues.map((i) => i.code)).not.toContain('MAIL_FROM_PENDING');
+      // A failed lookup keeps what was found.
+      await handleDomainCheck(
+        checkDeps(fakeDns(records, ['bounce.alice.example']), { providerDomains }),
+        job,
+      );
+      expect((await row(d.id)).mail_from_spf_found).toBe(true);
+      // SES gave up looking: set again, so it looks again.
+      ses.mailFrom('FAILED', 'USE_DEFAULT_VALUE');
+      await handleDomainCheck(deps, job);
+      expect(puts()).toBe(before + 1);
+      expect((await row(d.id)).mail_from_status).toBe('pending');
+      // Someone set SES to refuse mail while the MX is missing: set back.
+      ses.mailFrom('SUCCESS', 'REJECT_MESSAGE');
+      await handleDomainCheck(deps, job);
+      expect(puts()).toBe(before + 2);
+      expect(ses.behaviour()).toBe('USE_DEFAULT_VALUE');
+    });
+
+    it('keeps the stored MAIL FROM state when SES refuses, logs the error name, and sends on', async () => {
+      const t = await tenant(ctx);
+      const { d, dkim } = await published(t, 'alice.example');
+      const job = { organisationId: t.orgId, domainId: d.id };
+      const ses = fakeSes();
+      const deps = checkDeps(fakeDns(dkim), {
+        providerDomains: createSesProviderDomains(ses.api, { region: 'eu-west-1' }),
+      });
+      await handleDomainCheck(deps, job);
+      ses.verify();
+      ses.mailFrom('SUCCESS', 'USE_DEFAULT_VALUE');
+      await handleDomainCheck(deps, job);
+      expect((await row(d.id)).mail_from_status).toBe('verified');
+      // SES gives up, and setting it again is refused (a missing permission).
+      ses.mailFrom('FAILED', 'USE_DEFAULT_VALUE');
+      ses.failMailFrom('AccessDeniedException');
+      const outcome = await handleDomainCheck(deps, job);
+      expect(outcome).toMatchObject({ ready: true, mailFromError: 'AccessDeniedException' });
+      expect(await row(d.id)).toMatchObject({
+        mail_from_status: 'verified',
+        mail_from_domain: 'bounce.alice.example',
+        provider_status: 'verified',
+        provider_detail: null,
+      });
+    });
+
+    it('skips MAIL FROM for a domain too long for the label', async () => {
+      const ses = fakeSes({
+        verifiedForSending: true,
+        dkimStatus: 'SUCCESS',
+        signingOrigin: 'EXTERNAL',
+        tokens: ['mailora-1'],
+        mailFromDomain: null,
+        mailFromStatus: null,
+        mailFromBehavior: null,
+      });
+      const long = `${'a'.repeat(60)}.${'b'.repeat(60)}.${'c'.repeat(60)}.${'d'.repeat(60)}.example`;
+      const result = await createSesProviderDomains(ses.api, { region: 'eu-west-1' }).sync({
+        domain: long,
+        selector: 'mailora-1',
+        privateKeyPem: 'unused',
+      });
+      expect(result).toMatchObject({ status: 'verified', mailFrom: null });
+      expect(ses.calls.some((c) => c.startsWith('mail-from'))).toBe(false);
+    });
+
+    it('has no MAIL FROM with an SMTP relay', async () => {
+      const t = await tenant(ctx);
+      const { d, dkim } = await published(t, 'alice.example');
+      // Left over from a time with SES: cleared.
+      await ctx.owner.query(
+        `update sending_domains set mail_from_domain = 'bounce.alice.example', mail_from_mx = 'x', mail_from_status = 'verified', mail_from_spf_found = true where id = $1`,
+        [d.id],
+      );
+      await handleDomainCheck(checkDeps(fakeDns(dkim)), {
+        organisationId: t.orgId,
+        domainId: d.id,
+      });
+      expect(await row(d.id)).toMatchObject({
+        mail_from_domain: null,
+        mail_from_status: null,
+        mail_from_spf_found: null,
+      });
+      const view = (await t.api('GET', `/api/sending-domains/${d.id}`)).json<SendingDomain>();
+      expect(view.mailFrom).toBeNull();
+      expect(view.records.some((r) => r.purpose.startsWith('mail_from'))).toBe(false);
+    });
+
     it('never takes over or removes an identity it did not create', async () => {
       const t = await tenant(ctx);
       const { d, dkim } = await published(t, 'alice.example');
@@ -526,8 +703,17 @@ describe('domain checks', () => {
         dkimStatus: 'SUCCESS',
         signingOrigin: 'AWS_SES',
         tokens: ['abc', 'def', 'ghi'],
+        mailFromDomain: null,
+        mailFromStatus: null,
+        mailFromBehavior: null,
       });
-      const providerDomains = createSesProviderDomains(ses.api);
+      // With MAIL FROM switched on: it is never set on someone else's identity.
+      const providerDomains = createSesProviderDomains(ses.api, { region: 'eu-west-1' });
+      // Records left from a time the identity was Mailora's are no longer shown.
+      await ctx.owner.query(
+        `update sending_domains set mail_from_domain = 'bounce.alice.example', mail_from_mx = 'x', mail_from_status = 'verified' where id = $1`,
+        [d.id],
+      );
       const outcome = await handleDomainCheck(checkDeps(fakeDns(dkim), { providerDomains }), {
         organisationId: t.orgId,
         domainId: d.id,
@@ -541,7 +727,12 @@ describe('domain checks', () => {
         { providerDomains },
         { domain: 'alice.example', selector: d.dkim.selector },
       );
-      expect(ses.calls.some((c) => c.startsWith('create') || c.startsWith('delete'))).toBe(false);
+      expect(
+        ses.calls.some(
+          (c) => c.startsWith('create') || c.startsWith('delete') || c.startsWith('mail-from'),
+        ),
+      ).toBe(false);
+      expect((await row(d.id)).mail_from_domain).toBeNull();
     });
 
     it('treats refusals as failures and outages as pending, keeping a known answer', async () => {
@@ -557,6 +748,7 @@ describe('domain checks', () => {
         },
         deleteEmailIdentity: async () => {},
         putDkimSigningAttributes: async () => {},
+        putMailFromAttributes: async () => {},
       });
       await handleDomainCheck(
         checkDeps(fakeDns(dkim), {

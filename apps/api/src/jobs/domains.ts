@@ -12,8 +12,8 @@ import type { Database } from '../db/client.js';
 import { sendingDomains } from '../db/schema/index.js';
 import { withTenant } from '../db/tenant.js';
 import { dkimKeyContext } from '../delivery/dkim.js';
-import { checkDomainDns, type TxtResolver } from '../delivery/dns-check.js';
-import type { ProviderDomains } from '../delivery/provider-domains.js';
+import { checkDomainDns, checkMailFromSpf, type TxtResolver } from '../delivery/dns-check.js';
+import type { ProviderDomainResult, ProviderDomains } from '../delivery/provider-domains.js';
 import { recordAudit } from '../lib/audit.js';
 import type { SecretBox } from '../lib/secret-box.js';
 import type { DomainCheckJob, DomainRemoveJob } from './queue.js';
@@ -28,7 +28,15 @@ export interface DomainCheckDeps {
 
 export type DomainCheckOutcome =
   | { status: 'skipped'; reason: string }
-  | { status: 'checked'; ready: boolean; dkim: DkimStatus; spf: SpfStatus; dmarc: DmarcStatus };
+  | {
+      status: 'checked';
+      ready: boolean;
+      dkim: DkimStatus;
+      spf: SpfStatus;
+      dmarc: DmarcStatus;
+      /** An SES error name from setting MAIL FROM (ADR-0032), for the log. */
+      mailFromError?: string;
+    };
 
 const keep = <T extends string>(next: T, previous: T): T =>
   next === 'error' && previous !== 'unchecked' ? previous : next;
@@ -50,6 +58,8 @@ export async function handleDomainCheck(
   const dns = await checkDomainDns(deps.resolver, row, { spfInclude: deps.spfInclude });
   const dkim = keep(dns.dkim, row.dkimStatus);
   let provider = { status: row.providerStatus, detail: row.providerDetail };
+  let mailFrom: ProviderDomainResult['mailFrom'];
+  let mailFromError: string | undefined;
   // Only a domain whose DKIM record proves control is registered with the provider.
   if (dkim === 'verified') {
     // Registered under a share lock on a fresh read of the row: deleting the
@@ -70,11 +80,22 @@ export async function handleDomainCheck(
       });
     });
     if (!synced) return { status: 'skipped', reason: 'domain deleted' };
+    mailFrom = synced.mailFrom;
+    mailFromError = synced.mailFromError;
     // A provider outage keeps the last known registration status, as a failed
     // DNS lookup does: a brief SES error must not pause working campaigns.
     if (!(synced.detail === 'provider_error' && row.providerStatus !== 'pending')) {
-      provider = synced;
+      provider = { status: synced.status, detail: synced.detail };
     }
+  }
+
+  // The MAIL FROM SPF record is looked up here: SES checks only the MX.
+  const mailFromDomain = mailFrom === undefined ? row.mailFromDomain : (mailFrom?.domain ?? null);
+  let mailFromSpfFound: boolean | null = null;
+  if (mailFromDomain) {
+    const found = await checkMailFromSpf(deps.resolver, mailFromDomain);
+    mailFromSpfFound =
+      found ?? (mailFromDomain === row.mailFromDomain ? row.mailFromSpfFound : null);
   }
 
   const spfError = dns.spf.status === 'error' && row.spfStatus !== 'unchecked';
@@ -88,6 +109,15 @@ export async function handleDomainCheck(
     dmarcDetail: dmarcError ? row.dmarcDetail : dns.dmarc.detail,
     providerStatus: provider.status,
     providerDetail: provider.detail,
+    // Absent: not learnt this time, so what is stored stays (ADR-0032).
+    ...(mailFrom === undefined
+      ? {}
+      : {
+          mailFromDomain: mailFrom?.domain ?? null,
+          mailFromMx: mailFrom?.mx ?? null,
+          mailFromStatus: mailFrom?.status ?? null,
+        }),
+    mailFromSpfFound,
   };
   const wasReady = isDomainReady(row);
   const ready = isDomainReady(next);
@@ -120,6 +150,7 @@ export async function handleDomainCheck(
     dkim,
     spf: next.spfStatus,
     dmarc: next.dmarcStatus,
+    ...(mailFromError ? { mailFromError } : {}),
   };
 }
 

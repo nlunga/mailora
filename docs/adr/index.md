@@ -37,3 +37,4 @@ a later decision that changes one says so.
 | [0029](./0029-rss-campaigns)                            | RSS campaigns: a feed checked on a schedule; new posts become an issue sent through the normal dispatch path                    |
 | [0030](./0030-soft-bounce-limit)                        | Soft bounces counted per contact; an organisation's limit of soft bounces in a row marks an address bounced                     |
 | [0031](./0031-bounce-mailbox)                           | Bounces through an SMTP relay: signed envelope senders, reports read from a mailbox over IMAP                                   |
+| [0032](./0032-ses-mail-from)                            | With SES, each domain's MAIL FROM is set to `bounce.<domain>`, falling back to SES's own until its records are published        |

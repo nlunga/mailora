@@ -19,6 +19,11 @@ receivers can tell the mail is really yours.
    domain**.
 2. Open the domain. It lists the DNS records to publish at your DNS host: the DKIM record (required),
    the recommended DMARC record, and an SPF record when the server's email provider needs one.
+   With Amazon SES there are two more, recommended: an **MX** and a **TXT** record for
+   `bounce.<your domain>` (**MAIL FROM**). They put your own domain in your emails' return address,
+   so the SPF check matches your domain too. Each shows **Published** once found. Until both are,
+   your emails still send, with the provider's own return address. If your DNS host has a
+   **Priority** field, put the priority shown there and only the host in the value.
 3. Publish them, then choose **Check now**. DNS changes can take from a few minutes to a few hours.
 
 If your DMARC record asks for **strict alignment** (`adkim=s`), Mailora says so on the domain page,

@@ -11,6 +11,7 @@ export function domain(overrides: Partial<SendingDomain> = {}): SendingDomain {
     spf: { status: 'missing', detail: null, lookups: null },
     dmarc: { status: 'missing', detail: null },
     provider: { status: 'pending', detail: null },
+    mailFrom: null,
     checking: false,
     lastCheckedAt: new Date().toISOString(),
     verifiedAt: null,

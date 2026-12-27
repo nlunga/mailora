@@ -56,14 +56,20 @@ domains** (ADR-0011). Campaigns can send only from a verified domain (`SENDING_D
    matches, the domain is verified and campaigns from it are DKIM-signed with that key.
 3. **SPF** is informational: Mailora counts DNS lookups (limit 10) and, if `SENDING_SPF_INCLUDE` is
    set, checks that the provider's include is present. With SES, DKIM alignment alone satisfies
-   DMARC (a custom MAIL FROM domain for SPF alignment is not supported yet).
+   DMARC; for SPF alignment too, Mailora sets a custom MAIL FROM domain (below).
 4. **DMARC** is looked up at `_dmarc.<domain>` and its parents. If there is none, Mailora suggests
    `v=DMARC1; p=none; adkim=r; aspf=r`.
 
 With SES, the worker registers each verified domain as an SES identity using the domain's own key
-(no SES records needed), and removes identities it created when a domain is deleted. The worker's
-AWS identity needs `ses:SendEmail`, `ses:SendRawEmail`, `ses:GetEmailIdentity`,
-`ses:CreateEmailIdentity` and `ses:DeleteEmailIdentity`.
+(no SES records needed), and removes identities it created when a domain is deleted. It also sets
+each identity's MAIL FROM domain to `bounce.<domain>` (ADR-0032): the domain page then shows a
+recommended MX record (`feedback-smtp.<region>.amazonses.com`, priority 10) and TXT record
+(`v=spf1 include:amazonses.com ~all`) for it. SES falls back to its own MAIL FROM until they are
+found, so sending never waits for them. The worker's AWS identity needs `ses:SendEmail`,
+`ses:SendRawEmail`, `ses:GetEmailIdentity`, `ses:CreateEmailIdentity`, `ses:DeleteEmailIdentity`,
+`ses:PutEmailIdentityDkimSigningAttributes` and `ses:PutEmailIdentityMailFromAttributes`. A missing
+permission for MAIL FROM leaves it unset and logs the error's name (`mailFromError`) with each
+domain check.
 
 Gmail and Yahoo require bulk senders to authenticate (aligned SPF or DKIM), publish DMARC, offer
 one-click unsubscribe and keep complaints under 0.3%. Mailora signs with the sending domain's DKIM

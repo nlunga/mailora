@@ -37,6 +37,22 @@ async function txt(resolver: TxtResolver, name: string): Promise<Lookup> {
   }
 }
 
+/**
+ * Whether the MAIL FROM domain has an SPF record that allows SES (ADR-0032);
+ * null when the lookup failed (keep what is stored).
+ */
+export async function checkMailFromSpf(
+  resolver: TxtResolver,
+  name: string,
+): Promise<boolean | null> {
+  const lookup = await txt(resolver, name);
+  if ('error' in lookup) return null;
+  return lookup.records.some((record) => {
+    const terms = record.trim().toLowerCase().split(/\s+/);
+    return terms[0] === 'v=spf1' && terms.some((t) => /^[+]?include:amazonses\.com$/.test(t));
+  });
+}
+
 /** `k=v; k=v` tag lists (DKIM, DMARC). */
 function tags(record: string): Map<string, string> {
   const map = new Map<string, string>();

@@ -1654,6 +1654,35 @@ balanced HTML (Outlook comments included) in every layout tried.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
 
+## 2026-12-27: Slice E3, SES MAIL FROM (ADR-0032, migration 0050)
+
+### Self-review
+
+- **Never gating sending:** `BehaviorOnMxFailure: USE_DEFAULT_VALUE`, readiness ignores the
+  MAIL FROM columns, and an SES error setting it is kept apart from the identity's status.
+- **Ownership:** MAIL FROM is set only after the ownership check, so another account's identity is
+  never changed.
+- **Mutation checks before the review:** 8 of 8 caught, after one test was strengthened.
+
+### Independent review
+
+No P1 or P2. Six P3s and six P4s, recorded as AUD-543 to AUD-554. The reviewer checked the SES v2
+field names and statuses, the record values against AWS's documentation, the ownership order,
+churn and rate limits, readiness, moving between SES and a relay, other users of the record type,
+and database permissions, and found them sound.
+
+- **AUD-543 (P3), fixed:** the TXT record is looked up by Mailora itself; SES checks only the MX.
+- **AUD-544 to AUD-548 (P3), fixed:** the card's wording; SES errors logged by name; two tests
+  that could not fail or did not run the path; the deployment docs and the domain guide.
+- **AUD-549 to AUD-554 (P4), fixed:** the unused `failed` status removed; SES's behaviour on a
+  missing MX set back; stale records cleared for an identity no longer Mailora's; the priority in
+  its own row; the note's way out; no MAIL FROM for over-long domains.
+- **Migration 0050** was rolled back on the dev and test databases (it was not committed) and
+  generated again with the new column and the narrower check.
+- **Mutation checks of the fixes:** 17 of 17 caught, after unit tests of the SPF lookup were added.
+
+The fixes were verified by tests and mutation checks, but not re-reviewed.
+
 ## 2026-12-27: Slice E2, bounce mailbox (ADR-0031, migration 0049)
 
 ### Self-review

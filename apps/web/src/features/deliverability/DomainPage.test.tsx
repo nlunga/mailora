@@ -1,4 +1,4 @@
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OrganisationRole } from '@mailora/shared';
 import { renderRoutes, routeFetch } from '../../test-utils';
@@ -53,6 +53,55 @@ describe('DomainPage', () => {
     expect(await screen.findByRole('button', { name: 'Copy DKIM record value' })).toHaveTextContent(
       'Copied',
     );
+  });
+
+  it('shows the MAIL FROM records with SES (ADR-0032)', async () => {
+    const mx = {
+      purpose: 'mail_from_mx' as const,
+      type: 'MX' as const,
+      name: 'bounce.example.com',
+      value: 'feedback-smtp.eu-west-1.amazonses.com',
+      priority: 10,
+      required: false,
+      done: true,
+    };
+    const spf = {
+      ...mx,
+      purpose: 'mail_from_spf' as const,
+      type: 'TXT' as const,
+      priority: undefined,
+      done: false,
+      value: 'v=spf1 include:amazonses.com ~all',
+    };
+    open('owner', {
+      [`GET /api/sending-domains/${DOMAIN_ID}`]: () => ({
+        status: 200,
+        body: domain({
+          mailFrom: { domain: 'bounce.example.com', status: 'verified', spfPublished: false },
+          records: [...domain().records, mx, spf],
+        }),
+      }),
+    });
+    expect(await screen.findByRole('heading', { name: 'MAIL FROM (MX)' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'MAIL FROM (SPF)' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Add each record with the type shown.', { exact: false }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('MX')).toBeInTheDocument();
+    expect(screen.getByText('Priority')).toBeInTheDocument();
+    expect(screen.getByText('10')).toBeInTheDocument();
+    // The host alone is copied, without the priority.
+    const writeText = vi.fn(async () => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    fireEvent.click(screen.getByRole('button', { name: 'Copy MAIL FROM (MX) record value' }));
+    expect(writeText).toHaveBeenCalledWith('feedback-smtp.eu-west-1.amazonses.com');
+    expect(
+      screen.queryByRole('button', { name: 'Copy MAIL FROM (MX) record priority' }),
+    ).toBeNull();
+    // Published only where it was found: the MX by SES, the TXT not yet.
+    const item = (name: string) => within(screen.getByRole('heading', { name }).closest('li')!);
+    expect(item('MAIL FROM (MX)').getByText('Published')).toBeInTheDocument();
+    expect(item('MAIL FROM (SPF)').getByText('Recommended')).toBeInTheDocument();
   });
 
   it('checks again on request and shows the result', async () => {

@@ -63,6 +63,7 @@ const providerDomains =
   config.DELIVERY_PROVIDER === 'ses' && config.SES_REGION
     ? createSesProviderDomains(await createSesIdentityApi(config.SES_REGION), {
         configurationSet: config.SES_CONFIGURATION_SET,
+        region: config.SES_REGION,
       })
     : relayProviderDomains;
 

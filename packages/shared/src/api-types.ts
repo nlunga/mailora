@@ -20,6 +20,7 @@ import type {
   DkimStatus,
   DmarcStatus,
   DomainCheckDetail,
+  MailFromStatus,
   ProviderDomainStatus,
   SpfStatus,
 } from './domains.js';
@@ -582,11 +583,13 @@ export interface CampaignTestSent {
 
 export interface DnsRecordInstruction {
   /** What the record is for. */
-  purpose: 'dkim' | 'spf' | 'dmarc';
-  type: 'TXT';
+  purpose: 'dkim' | 'spf' | 'dmarc' | 'mail_from_mx' | 'mail_from_spf';
+  type: 'TXT' | 'MX';
   /** Full name (for DNS hosts that want the bare host part, strip the domain). */
   name: string;
   value: string;
+  /** MX only: the priority, which many DNS hosts ask for in a field of its own. */
+  priority?: number;
   /** Whether the domain cannot send without it. */
   required: boolean;
   /** Already published correctly. */
@@ -608,6 +611,12 @@ export interface SendingDomain {
   spf: { status: SpfStatus; detail: DomainCheckDetail | null; lookups: number | null };
   dmarc: { status: DmarcStatus; detail: DomainCheckDetail | null };
   provider: { status: ProviderDomainStatus; detail: DomainCheckDetail | null };
+  /** The custom MAIL FROM domain (ADR-0032); null when the provider uses none (an SMTP relay). */
+  /**
+   * The custom MAIL FROM domain (SES only, ADR-0032): `status` is SES's answer
+   * about the MX record, `spfPublished` Mailora's own lookup of the TXT record.
+   */
+  mailFrom: { domain: string; status: MailFromStatus; spfPublished: boolean } | null;
   /** A check is waiting to run (the page refreshes until it has). */
   checking: boolean;
   lastCheckedAt: string | null;

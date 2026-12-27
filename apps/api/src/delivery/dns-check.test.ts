@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { checkDkim, checkDmarc, checkDomainDns, checkSpf, type TxtResolver } from './dns-check.js';
+import {
+  checkDkim,
+  checkDmarc,
+  checkDomainDns,
+  checkMailFromSpf,
+  checkSpf,
+  type TxtResolver,
+} from './dns-check.js';
 
 /** TXT answers by name; `error` names fail like a timeout. */
 function fakeDns(zone: Record<string, string[] | 'error'>): TxtResolver & { asked: string[] } {
@@ -186,5 +193,31 @@ describe('DMARC check', () => {
       spf: { status: 'ok', detail: null, lookups: 0 },
       dmarc: { status: 'missing', detail: null },
     });
+  });
+});
+
+describe('MAIL FROM SPF check (ADR-0032)', () => {
+  const name = 'bounce.example.com';
+  it('finds an SPF record that allows SES, whatever its case and other terms', async () => {
+    for (const record of [
+      'v=spf1 include:amazonses.com ~all',
+      'V=SPF1 ip4:192.0.2.1 +include:AmazonSES.com -all',
+    ]) {
+      expect(await checkMailFromSpf(fakeDns({ [name]: ['other', record] }), name)).toBe(true);
+    }
+  });
+  it('does not count other records, or SES named outside an SPF record', async () => {
+    for (const record of [
+      'v=spf1 include:_spf.example.net ~all',
+      'include:amazonses.com',
+      'v=spf1 include:amazonses.com.evil.example ~all',
+      'v=spf1 -include:amazonses.com ~all',
+    ]) {
+      expect(await checkMailFromSpf(fakeDns({ [name]: [record] }), name)).toBe(false);
+    }
+    expect(await checkMailFromSpf(fakeDns({}), name)).toBe(false);
+  });
+  it('is unknown when the lookup fails', async () => {
+    expect(await checkMailFromSpf(fakeDns({ [name]: 'error' }), name)).toBeNull();
   });
 });

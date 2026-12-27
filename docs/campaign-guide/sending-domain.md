@@ -59,6 +59,23 @@ example.com.  TXT  "v=spf1 include:_spf.your-provider.example ~all"
 A domain has **one** SPF record: add the include to your existing record rather than creating a
 second one. With DKIM in place, SPF is not required for DMARC to pass.
 
+### MAIL FROM records (Amazon SES only)
+
+With Amazon SES the page also lists two records for `bounce.<your domain>`: an **MX** record and a
+**TXT** record. They put your own domain in your emails' return address, so SPF passes for your
+domain as well as DKIM.
+
+```text
+bounce.example.com.  MX   10 feedback-smtp.eu-west-1.amazonses.com.
+bounce.example.com.  TXT  "v=spf1 include:amazonses.com ~all"
+```
+
+Copy the exact values from the page (the region in the MX host is your server's). If your DNS host
+has a **Priority** field, put `10` there and only the host name in the value. Amazon SES confirms
+the MX record and Mailora checks the TXT record; each shows **Published** once found. Until both
+are, your emails still send, with the provider's own return address. If `bounce.<your domain>` is
+already used for something else, leave these records out.
+
 ## 5. DMARC (recommended, and expected by Gmail and Yahoo)
 
 DMARC tells mailbox providers what to do with mail that fails authentication, and sends you reports.

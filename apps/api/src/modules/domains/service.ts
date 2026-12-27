@@ -51,6 +51,30 @@ export function domainRecords(
       done: row.spfStatus === 'ok',
     });
   }
+  // The custom MAIL FROM domain's records (ADR-0032): recommended, never required.
+  if (row.mailFromDomain && row.mailFromMx) {
+    records.push(
+      {
+        purpose: 'mail_from_mx',
+        type: 'MX',
+        name: row.mailFromDomain,
+        value: row.mailFromMx,
+        priority: 10,
+        required: false,
+        // SES's answer: it looks up only the MX record.
+        done: row.mailFromStatus === 'verified',
+      },
+      {
+        purpose: 'mail_from_spf',
+        type: 'TXT',
+        name: row.mailFromDomain,
+        value: 'v=spf1 include:amazonses.com ~all',
+        required: false,
+        // Mailora's own lookup.
+        done: row.mailFromSpfFound === true,
+      },
+    );
+  }
   records.push({
     purpose: 'dmarc',
     type: 'TXT',
@@ -98,6 +122,17 @@ export function domainIssues(row: SendingDomainRow, options: DomainViewOptions):
   }
 
   if (row.dkimStatus === 'verified') {
+    if (
+      row.mailFromDomain &&
+      (row.mailFromStatus === 'pending' || row.mailFromSpfFound !== true) &&
+      row.providerStatus === 'verified'
+    ) {
+      add(
+        'info',
+        'MAIL_FROM_PENDING',
+        `Publish the MX and TXT records for ${row.mailFromDomain} so your emails' SPF check matches your domain too. Until both are found your emails still send, with the email provider's own return address. If ${row.mailFromDomain} is already used for something else, leave these records out.`,
+      );
+    }
     if (row.providerStatus === 'pending') {
       add(
         'info',
@@ -199,6 +234,14 @@ export function domainView(row: SendingDomainRow, options: DomainViewOptions): S
     spf: { status: row.spfStatus, detail: row.spfDetail, lookups: row.spfLookups },
     dmarc: { status: row.dmarcStatus, detail: row.dmarcDetail },
     provider: { status: row.providerStatus, detail: row.providerDetail },
+    mailFrom:
+      row.mailFromDomain && row.mailFromStatus
+        ? {
+            domain: row.mailFromDomain,
+            status: row.mailFromStatus,
+            spfPublished: row.mailFromSpfFound === true,
+          }
+        : null,
     // A check that has not run within 10 minutes failed: stop showing (and
     // polling for) it, so "Check now" can be pressed again.
     checking:

@@ -36,6 +36,7 @@ import type {
   DkimStatus,
   DmarcStatus,
   DomainCheckDetail,
+  MailFromStatus,
   ProviderDomainStatus,
   SpfStatus,
   MergeFields,
@@ -1344,6 +1345,15 @@ export const sendingDomains = pgTable(
       .notNull()
       .default('pending'),
     providerDetail: text('provider_detail').$type<DomainCheckDetail>(),
+    /**
+     * The custom MAIL FROM domain the provider was given (ADR-0032), the MX
+     * host its records point at, and the provider's status. Null with a relay.
+     */
+    mailFromDomain: text('mail_from_domain'),
+    mailFromMx: text('mail_from_mx'),
+    mailFromStatus: text('mail_from_status').$type<MailFromStatus>(),
+    /** Mailora's own lookup of the MAIL FROM SPF record; null until looked up. */
+    mailFromSpfFound: boolean('mail_from_spf_found'),
     /** First time it became ready to send from. */
     verifiedAt: timestamp('verified_at', { withTimezone: true }),
     lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
@@ -1359,6 +1369,10 @@ export const sendingDomains = pgTable(
     index('sending_domains_domain_idx').on(t.domain),
     check('sending_domains_domain_format', sql`${t.domain} ~ '^[a-z0-9.-]{3,253}$'`),
     check('sending_domains_selector_format', sql`${t.dkimSelector} ~ '^[a-z0-9-]{1,63}$'`),
+    check(
+      'sending_domains_mail_from_status',
+      sql`${t.mailFromStatus} is null or ${t.mailFromStatus} in ('pending', 'verified')`,
+    ),
     check(
       'sending_domains_dkim_status',
       sql`${t.dkimStatus} in ('unchecked', 'not_found', 'mismatch', 'verified', 'error')`,

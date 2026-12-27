@@ -648,3 +648,18 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
   log.
 - The IMAP adapter (`imapBounceMailbox`) was checked by hand against a local GreenMail server
   (reading, keywords, deletion); it is not in the automated suite.
+
+## Slice E3: SES MAIL FROM (2026-12-27)
+
+- API `domains.test.ts` (with Amazon SES): the MAIL FROM domain set and stored, its records (MX
+  with its priority apart) and note shown, readiness unaffected; the MX marked by SES's answer and
+  the TXT by Mailora's own lookup (a record not allowing SES does not count, a failed lookup keeps
+  the answer); not set again once verified; set again once SES has given up, or when its behaviour
+  on a missing MX was changed; an SES refusal keeping a verified state and the domain's own status,
+  with the error's name in the outcome; never set on, and no records shown for, an identity
+  Mailora did not create; none for a domain too long for the label; none with an SMTP relay (left
+  values cleared).
+- API `dns-check.test.ts`: the MAIL FROM SPF lookup (case, other terms, look-alike domains, a
+  `-include`, no record, a failed lookup).
+- Web `DomainPage.test.tsx`: the MX and TXT records, the Priority row, only the host copied, the
+  Published state per record, and the card's wording.
