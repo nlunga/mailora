@@ -1,3 +1,4 @@
+import { createImageStore } from './lib/storage/index.js';
 import { pino } from 'pino';
 import { createBillingDeps } from './modules/billing/deps.js';
 import { createDatabase } from './db/client.js';
@@ -71,6 +72,7 @@ const worker = await startWorker({
   logger,
   mailer,
   appOrigin: new URL(config.APP_ORIGIN).origin,
+  imageStore: createImageStore(config, config.APP_ORIGIN),
   domains: {
     policy: config.SENDING_DOMAIN_POLICY,
     secretBox: createSecretBox(config.DATA_ENCRYPTION_KEY),

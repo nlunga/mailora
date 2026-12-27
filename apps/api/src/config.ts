@@ -91,6 +91,58 @@ export const spfIncludeSchema = z.preprocess(
 const optionalText = (max: number) =>
   z.preprocess((v) => (v === '' ? undefined : v), z.string().trim().max(max).optional());
 
+/**
+ * Image storage (ADR-0022); the API and the worker read the same variables.
+ * `disk`: files under IMAGE_STORAGE_DIR, served at APP_ORIGIN/i/ (by Nginx in
+ * production, by the API otherwise). `s3`: an S3-compatible bucket, served at
+ * IMAGE_PUBLIC_BASE_URL (the bucket's public address or a CDN in front of it).
+ */
+export const imageStorageEnvShape = {
+  IMAGE_STORAGE: z.enum(['disk', 's3']).default('disk'),
+  IMAGE_STORAGE_DIR: z.string().trim().min(1).default('.data/images'),
+  /** The public base address of stored images, without a trailing slash. */
+  IMAGE_PUBLIC_BASE_URL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .string()
+      .trim()
+      .regex(/^https?:\/\/[^\s"'<>]+[^/]$/, 'Use an http(s):// address without a trailing slash')
+      .optional(),
+  ),
+  IMAGE_S3_BUCKET: optionalText(255),
+  IMAGE_S3_REGION: z.string().trim().min(1).default('us-east-1'),
+  /** For S3-compatible services (MinIO, Backblaze B2, Cloudflare R2…); empty for AWS. */
+  IMAGE_S3_ENDPOINT: z.preprocess((v) => (v === '' ? undefined : v), z.url().optional()),
+  IMAGE_S3_FORCE_PATH_STYLE: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  /** Empty: the default AWS credential chain (instance role, AWS_* variables). */
+  IMAGE_S3_ACCESS_KEY_ID: optionalText(200),
+  IMAGE_S3_SECRET_ACCESS_KEY: optionalText(200),
+};
+
+/** Image storage settings that cannot work. */
+export function imageStorageProblems(config: {
+  IMAGE_STORAGE: 'disk' | 's3';
+  IMAGE_PUBLIC_BASE_URL?: string | undefined;
+  IMAGE_S3_BUCKET?: string | undefined;
+  IMAGE_S3_ACCESS_KEY_ID?: string | undefined;
+  IMAGE_S3_SECRET_ACCESS_KEY?: string | undefined;
+}): string[] {
+  const problems: string[] = [];
+  if (config.IMAGE_STORAGE === 's3') {
+    if (!config.IMAGE_S3_BUCKET) problems.push('IMAGE_S3_BUCKET must be set for IMAGE_STORAGE=s3');
+    if (!config.IMAGE_PUBLIC_BASE_URL) {
+      problems.push('IMAGE_PUBLIC_BASE_URL must be set for IMAGE_STORAGE=s3');
+    }
+  }
+  if (Boolean(config.IMAGE_S3_ACCESS_KEY_ID) !== Boolean(config.IMAGE_S3_SECRET_ACCESS_KEY)) {
+    problems.push('Set both IMAGE_S3_ACCESS_KEY_ID and IMAGE_S3_SECRET_ACCESS_KEY, or neither');
+  }
+  return problems;
+}
+
 /** Billing (ADR-0016); the API and the worker read the same variables. */
 export const billingEnvShape = {
   /** `paystack` charges cards; `fake` approves on a page in the app (refused in production). */
@@ -204,6 +256,7 @@ const envSchema = z.object({
   /** The file system the resource monitor reports on (ADR-0017). */
   MONITOR_DISK_PATH: z.string().min(1).default('/'),
   ...billingEnvShape,
+  ...imageStorageEnvShape,
 });
 
 export type AppConfig = z.infer<typeof envSchema> & { appOrigin: string };
@@ -219,6 +272,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error(
       'Invalid environment configuration:\n  SESSION_ABSOLUTE_TTL_DAYS must be >= SESSION_TTL_DAYS',
     );
+  }
+  const storageProblems = imageStorageProblems(parsed.data);
+  if (storageProblems.length > 0) {
+    throw new Error(`Invalid environment configuration:\n  ${storageProblems.join('\n  ')}`);
   }
   if (parsed.data.NODE_ENV === 'production') {
     const problems = [...productionSecretProblems(parsed.data), ...billingProblems(parsed.data)];

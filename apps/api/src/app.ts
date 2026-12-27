@@ -3,7 +3,7 @@ import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import type pg from 'pg';
-import type { ApiErrorBody } from '@mailora/shared';
+import { IMAGE_LIMITS, type ApiErrorBody } from '@mailora/shared';
 import type { AppConfig } from './config.js';
 import type { Database } from './db/client.js';
 import type { JobSender } from './jobs/queue.js';
@@ -55,6 +55,9 @@ import { createRenderPool, type RenderPool } from '@mailora/email';
 import { createBillingDeps } from './modules/billing/deps.js';
 import { billingRoutes, billingWebhookRoutes } from './modules/billing/routes.js';
 import type { BillingDeps } from './modules/billing/service.js';
+import { imageRoutes } from './modules/images/routes.js';
+import type { Lookup } from './modules/automations/webhook.js';
+import { createImageStore, type ImageStore } from './lib/storage/index.js';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -70,6 +73,12 @@ declare module 'fastify' {
     platformSettings: SettingsCache;
     /** Every route as registered, for the generated API reference (slice 21c). */
     routeList: RegisteredRoute[];
+    /** Where image files are stored (ADR-0022). */
+    imageStore: ImageStore;
+    /** DNS for "Import from address" (replaced in tests). */
+    imageLookup: Lookup | null;
+    /** Uploads and imports received or processed at once (IMAGE_LIMITS.concurrentPerProcess). */
+    imageConcurrency: number;
   }
 }
 
@@ -88,6 +97,8 @@ export interface AppDependencies {
   webhooks?: WebhookDependencies;
   /** Billing provider and settings (ADR-0016); built from the config when absent. */
   billing?: BillingDeps;
+  /** Image storage and import DNS (ADR-0022); built from the config when absent. */
+  images?: { store?: ImageStore; lookup?: Lookup; concurrency?: number };
 }
 
 export async function buildApp({
@@ -97,6 +108,7 @@ export async function buildApp({
   jobs,
   webhooks,
   billing,
+  images,
 }: AppDependencies): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -128,6 +140,9 @@ export async function buildApp({
     perAccount: new LoginThrottle(10, 60 * 60 * 1000),
   });
   app.decorate('jobs', jobs);
+  app.decorate('imageStore', images?.store ?? createImageStore(config, config.appOrigin));
+  app.decorate('imageLookup', images?.lookup ?? null);
+  app.decorate('imageConcurrency', images?.concurrency ?? IMAGE_LIMITS.concurrentPerProcess);
   app.decorate('platformSettings', new SettingsCache(db));
   app.decorate(
     'renderer',
@@ -216,6 +231,7 @@ export async function buildApp({
   await app.register(templateRoutes);
   await app.register(sectionRoutes);
   await app.register(brandRoutes);
+  await app.register(imageRoutes);
   await app.register(campaignRoutes);
   await app.register(sendingDomainRoutes);
   await app.register(deliverabilityRoutes);

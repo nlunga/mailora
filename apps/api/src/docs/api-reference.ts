@@ -59,8 +59,10 @@ function typeOf(schema: OpenApiSchema | undefined): string {
 /** Areas of the app's own API, by the path's first segment after /api. */
 function areaOf(url: string): string {
   if (url.startsWith('/f/') || url === '/f') return 'Hosted form pages';
+  if (url.startsWith('/i/')) return 'Image files (no session)';
   const segment = url.split('/')[2] ?? '';
   const names: Record<string, string> = {
+    account: 'Account settings',
     admin: 'Super-admin portal',
     analytics: 'Analytics',
     audiences: 'Audiences',
@@ -77,6 +79,7 @@ function areaOf(url: string): string {
     f: 'Public forms (no session)',
     forms: 'Forms',
     health: 'Health checks',
+    images: 'Image library',
     imports: 'Imports',
     integrations: 'Integrations (API keys, webhooks)',
     invitations: 'Invitations',

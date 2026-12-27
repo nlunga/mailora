@@ -28,7 +28,7 @@ sequenceDiagram
   carry one organisation's context into the next request. A test checks this.
 - With **no context**, the policies match nothing: a forgotten `withTenant` returns empty results
   rather than everyone's data.
-- RLS is **forced** on all 51 tenant tables (it applies to the table owner too), and the
+- RLS is **forced** on all 54 tenant tables (it applies to the table owner too), and the
   application connects as `mailora_app`, which cannot bypass it. The API refuses to start in
   production if its role could (`db/role-check.ts`).
 - **Composite foreign keys** `(organisation_id, id)` mean a row cannot reference another

@@ -6,8 +6,12 @@
 #   deploy/scripts/backup.sh                 # from anywhere; writes deploy/backups/
 #   MAILORA_BACKUP_DIR=/srv/backups deploy/scripts/backup.sh
 #
-# Optional: MAILORA_BACKUP_COPY_CMD runs after a good backup with the file path
-# as $1, to copy it off the server (e.g. rclone, aws s3 cp, scp).
+# Image-library files (ADR-0022) on the images volume go in a second file,
+# mailora-<time>.images.tar.gz, taken just after the dump. With IMAGE_STORAGE=s3
+# it is empty: back up the bucket with the provider's own tools.
+#
+# Optional: MAILORA_BACKUP_COPY_CMD runs after a good backup with each file's
+# path as $1, to copy it off the server (e.g. rclone, aws s3 cp, scp).
 # The dump does not contain deploy/.env or deploy/mailora.env: keep a copy of
 # DATA_ENCRYPTION_KEY and UNSUBSCRIBE_SECRET somewhere safe as well, or the
 # restored DKIM keys and webhook secrets cannot be opened.
@@ -25,7 +29,9 @@ chmod 700 "$dir"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 file="$dir/mailora-$stamp.dump"
 tmp="$file.partial"
-trap 'rm -f "$tmp"' EXIT
+images="$dir/mailora-$stamp.images.tar.gz"
+images_tmp="$images.partial"
+trap 'rm -f "$tmp" "$images_tmp"' EXIT
 
 umask 077
 compose exec -T postgres pg_dump -U mailora_owner -d mailora --format=custom --compress=6 > "$tmp"
@@ -33,13 +39,38 @@ compose exec -T postgres pg_dump -U mailora_owner -d mailora --format=custom --c
 # of contents also catches an empty file and most truncation.
 compose exec -T postgres pg_restore --list < "$tmp" > /dev/null
 mv "$tmp" "$file"
-trap - EXIT
 echo "backup: $file ($(du -h "$file" | cut -f1))"
 
-find "$dir" -name 'mailora-*.dump' -type f -mtime +"$keep" -print -delete | sed 's/^/backup: removed old /'
+copy_off() {
+  if [[ -n "${MAILORA_BACKUP_COPY_CMD:-}" ]]; then
+    # shellcheck disable=SC2086
+    $MAILORA_BACKUP_COPY_CMD "$1"
+    echo "backup: copied $1 off the server"
+  fi
+}
+# The dump goes off the server before anything else can fail (AUD-424).
+copy_off "$file"
 
-if [[ -n "${MAILORA_BACKUP_COPY_CMD:-}" ]]; then
-  # shellcheck disable=SC2086
-  $MAILORA_BACKUP_COPY_CMD "$file"
-  echo "backup: copied off the server"
+find "$dir" \( -name 'mailora-*.dump' -o -name 'mailora-*.images.tar.gz' \) -type f -mtime +"$keep" -print -delete | sed 's/^/backup: removed old /'
+
+# Files are written before their rows and deleted (by the worker) after them, so
+# an archive taken after the dump has a file for every row in it, except an image
+# deleted and cleaned up in the seconds between the two. The archive is made in
+# a one-off container (the API need not be running); files being written (*.tmp)
+# are left out, and a file deleted or changed while it is read is a warning, not
+# a failure (GNU tar exit 1).
+set +e
+compose run --rm --no-deps -T --entrypoint tar api \
+  --exclude='*.tmp' --ignore-failed-read --warning=no-file-changed --warning=no-file-removed \
+  -C /var/lib/mailora/images -czf - . > "$images_tmp"
+status=$?
+set -e
+if (( status > 1 )); then
+  echo "backup: FAILED to archive the image files (tar exit $status); the database dump above is good" >&2
+  exit 1
 fi
+tar -tzf "$images_tmp" > /dev/null
+mv "$images_tmp" "$images"
+trap - EXIT
+echo "backup: $images ($(du -h "$images" | cut -f1))"
+copy_off "$images"

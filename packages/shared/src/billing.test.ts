@@ -86,6 +86,7 @@ describe('usage', () => {
     automations: 5,
     integrations: 2,
     monthlyApiRequests: null,
+    imageStorageMb: 100,
   };
   const usage = {
     contacts: 80,
@@ -95,6 +96,7 @@ describe('usage', () => {
     automations: 0,
     integrations: 2,
     monthlyApiRequests: 7,
+    imageStorageMb: 25,
   };
 
   it('describes each limit as a meter, capped at full', () => {
@@ -132,6 +134,7 @@ describe('schemas', () => {
       automations: 1,
       integrations: 0,
       monthlyApiRequests: 0,
+      imageStorageMb: 100,
     };
     expect(planLimitsSchema.safeParse(ok).success).toBe(true);
     expect(planLimitsSchema.safeParse({ ...ok, contacts: -1 }).success).toBe(false);

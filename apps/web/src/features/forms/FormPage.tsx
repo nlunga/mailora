@@ -29,6 +29,7 @@ import { useCan, useSession } from '../auth/session';
 import { useAudiences, useCustomFields, useTags } from '../contacts/api';
 import { useDeleteForm, useForm, useFormAction, useFormStats, useSaveForm } from './api';
 import { conversion } from './FormsPage';
+import { ChooseImageButton } from '../images/ImagePickerDialog';
 
 const number = new Intl.NumberFormat();
 
@@ -245,7 +246,13 @@ function FormEditor({ detail }: { detail: FormDetail }) {
                 placeholder="https://"
                 onChange={(e) => setContent({ imageUrl: e.target.value })}
                 error={errorAt('content.imageUrl')}
-                hint="Shown above the heading on the landing page."
+                hint="Shown above the heading on the landing page. Use an https:// address (http images do not show on the live page), or choose one from the library."
+              />
+            )}
+            {draft.kind === 'landing' && (
+              <ChooseImageButton
+                disabled={disabled}
+                onPick={(image) => setContent({ imageUrl: image.url })}
               />
             )}
           </Section>

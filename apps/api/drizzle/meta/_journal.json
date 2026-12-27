@@ -253,6 +253,20 @@
       "when": 1798359705580,
       "tag": "0035_audience_counts",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798362257699,
+      "tag": "0036_images",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798367306761,
+      "tag": "0037_image_orphans",
+      "breakpoints": true
     }
   ]
 }

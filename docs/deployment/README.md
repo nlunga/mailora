@@ -37,7 +37,7 @@ flowchart LR
 | ---------- | -------------------- | ------------------------------------------ | ------------ |
 | `postgres` | `postgres:18-alpine` | The database (data in the `pgdata` volume) | 512 MB       |
 | `migrate`  | `mailora-app`        | `node dist/db/migrate.js`, then exits      | 256 MB       |
-| `api`      | `mailora-app`        | `node dist/server.js`                      | 448 MB       |
+| `api`      | `mailora-app`        | `node dist/server.js`                      | 576 MB       |
 | `worker`   | `mailora-app`        | `node dist/worker.js`                      | 512 MB       |
 | `nginx`    | `mailora-web`        | Nginx with the built web app               | 64 MB        |
 

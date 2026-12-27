@@ -18,6 +18,7 @@ export const LIMIT_KEYS = [
   'automations',
   'integrations',
   'monthlyApiRequests',
+  'imageStorageMb',
 ] as const;
 export type LimitKey = (typeof LIMIT_KEYS)[number];
 export type PlanLimits = Record<LimitKey, number | null>;
@@ -30,6 +31,7 @@ export const LIMIT_LABELS: Record<LimitKey, string> = {
   automations: 'Automations',
   integrations: 'Integrations (API keys and webhooks)',
   monthlyApiRequests: 'API requests this month',
+  imageStorageMb: 'Image storage (MB)',
 };
 
 export const planLimitsSchema = z.object(

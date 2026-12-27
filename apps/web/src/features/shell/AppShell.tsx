@@ -198,6 +198,22 @@ const NAV: NavItem[] = [
     ),
   },
   {
+    to: '/app/images',
+    label: 'Images',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <rect x="3" y="4" width="14" height="12" rx="2" stroke="currentColor" strokeWidth="1.6" />
+        <circle cx="7.5" cy="8.5" r="1.5" stroke="currentColor" strokeWidth="1.4" />
+        <path
+          d="m3.5 14.5 4-4 3 3 2-2 4 4"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinejoin="round"
+        />
+      </svg>
+    ),
+  },
+  {
     to: '/app/brand',
     label: 'Brand kits',
     icon: (

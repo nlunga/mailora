@@ -10,6 +10,7 @@ import {
   sectionCreateSchema,
   sectionPublishSchema,
   sectionUpdateSchema,
+  type SavedSection,
   type SavedSectionSummary,
 } from '@mailora/shared';
 import { emailSectionVersions, emailSections, users } from '../../db/schema/index.js';
@@ -22,8 +23,33 @@ import { parseDesign } from '../designs/service.js';
 
 const idParams = z.object({ id: z.uuid() });
 
+function toSummary(r: {
+  id: string;
+  name: string;
+  category: SavedSectionSummary['category'];
+  version: number;
+  updatedAt: Date;
+  updatedById: string | null;
+  updatedByName: string | null;
+}): SavedSectionSummary {
+  return {
+    id: r.id,
+    name: r.name,
+    category: r.category,
+    version: r.version,
+    updatedAt: r.updatedAt.toISOString(),
+    updatedBy:
+      r.updatedById && r.updatedByName !== null
+        ? { id: r.updatedById, name: r.updatedByName }
+        : null,
+  };
+}
+
 export async function sectionRoutes(app: FastifyInstance): Promise<void> {
-  /** Every section with its latest row (bounded: 100 sections × 50 KB). */
+  /**
+   * Every section without its row (AUD-126): the builder lists up to 100, and
+   * fetches a row only when one is inserted.
+   */
   app.get('/api/sections', async (request) => {
     const auth = await requireAuth(request);
     const sections = await inActiveOrganisation(
@@ -32,6 +58,36 @@ export async function sectionRoutes(app: FastifyInstance): Promise<void> {
       'templates:read',
       async ({ tx, organisationId }): Promise<SavedSectionSummary[]> => {
         const rows = await tx
+          .select({
+            id: emailSections.id,
+            name: emailSections.name,
+            category: emailSections.category,
+            version: emailSections.version,
+            updatedAt: emailSections.updatedAt,
+            updatedById: users.id,
+            updatedByName: users.name,
+          })
+          .from(emailSections)
+          .leftJoin(users, eq(users.id, emailSections.updatedByUserId))
+          .where(eq(emailSections.organisationId, organisationId))
+          .orderBy(asc(emailSections.name), asc(emailSections.id))
+          .limit(SECTION_LIMITS.sections);
+        return rows.map(toSummary);
+      },
+    );
+    return { sections };
+  });
+
+  /** One section with its latest version's row. */
+  app.get('/api/sections/:id', async (request) => {
+    const auth = await requireAuth(request);
+    const { id } = parseInput(idParams, request.params);
+    const section = await inActiveOrganisation(
+      app.db,
+      auth,
+      'templates:read',
+      async ({ tx, organisationId }): Promise<SavedSection> => {
+        const [r] = await tx
           .select({
             id: emailSections.id,
             name: emailSections.name,
@@ -52,24 +108,12 @@ export async function sectionRoutes(app: FastifyInstance): Promise<void> {
             ),
           )
           .leftJoin(users, eq(users.id, emailSections.updatedByUserId))
-          .where(eq(emailSections.organisationId, organisationId))
-          .orderBy(asc(emailSections.name), asc(emailSections.id))
-          .limit(SECTION_LIMITS.sections);
-        return rows.map((r) => ({
-          id: r.id,
-          name: r.name,
-          category: r.category,
-          version: r.version,
-          row: r.row,
-          updatedAt: r.updatedAt.toISOString(),
-          updatedBy:
-            r.updatedById && r.updatedByName !== null
-              ? { id: r.updatedById, name: r.updatedByName }
-              : null,
-        }));
+          .where(and(eq(emailSections.organisationId, organisationId), eq(emailSections.id, id)));
+        if (!r) throw notFound('Section not found.');
+        return { ...toSummary(r), row: r.row };
       },
     );
-    return { sections };
+    return { section };
   });
 
   app.post('/api/sections', async (request, reply) => {

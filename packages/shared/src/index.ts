@@ -17,3 +17,4 @@ export * from './forms.js';
 export * from './integrations.js';
 export * from './billing.js';
 export * from './admin.js';
+export * from './images.js';

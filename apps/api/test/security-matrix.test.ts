@@ -58,6 +58,7 @@ const PUBLIC = new Map<string, string>([
   ['GET /api/t/o/:file', 'open-tracking pixel'],
   ['GET /api/t/c/:token/:idx', 'signed click-tracking link'],
   ['GET /api/f/embed.js', 'form embed script'],
+  ['GET /i/:shard/:file', 'image files, shown in sent emails and hosted forms (ADR-0022)'],
   ['OPTIONS /api/f/:publicId', 'CORS preflight for embedded forms'],
   ['POST /api/f/:publicId/view', 'embedded form view count'],
   ['GET /api/f/:publicId', 'published form for embedding'],
@@ -129,6 +130,7 @@ interface Ids {
   design: string;
   version: string;
   section: string;
+  image: string;
   brandKit: string;
   campaign: string;
   domain: string;
@@ -160,6 +162,7 @@ const ID_BY_PREFIX: [string, keyof Ids][] = [
   ['/api/segments/', 'segment'],
   ['/api/designs/', 'design'],
   ['/api/sections/', 'section'],
+  ['/api/images/', 'image'],
   ['/api/brand-kits/', 'brandKit'],
   ['/api/campaigns/', 'campaign'],
   ['/api/sending-domains/', 'domain'],
@@ -268,6 +271,8 @@ function bodyFor(k: string, ids: Ids): unknown {
       row: starterDocument().rows[1],
     }),
     'PATCH /api/sections/:id': () => ({ name: 'Renamed' }),
+    'PATCH /api/images/:id': () => ({ name: 'Renamed' }),
+    'POST /api/images/import': () => ({ url: 'https://127.0.0.1/stolen.png' }),
     'POST /api/sections/:id/versions': () => ({ basedOn: 1, row: starterDocument().rows[1] }),
     'POST /api/brand-kits': () => ({ name: 'Stolen', kit: defaultBrandKit() }),
     'PATCH /api/brand-kits/:id': () => ({ name: 'Renamed' }),
@@ -460,6 +465,15 @@ async function resources(t: Tenant, memberUserId: string, name: string): Promise
       [design],
     ),
     section,
+    image: await one(
+      `insert into images (organisation_id, storage_key, name, content_type, width, height, bytes, sha256, source)
+       values ($1, $2, 'Logo', 'image/png', 10, 10, 100, $3, 'upload') returning id`,
+      [
+        t.orgId,
+        `${name.slice(0, 2).toLowerCase().padEnd(2, 'x')}/${name.padEnd(32, 'A').slice(0, 32)}.png`,
+        name,
+      ],
+    ),
     brandKit,
     campaign,
     domain,

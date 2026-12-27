@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import pg from 'pg';
 import { createBillingDeps } from '../src/modules/billing/deps.js';
 import { FakeBillingProvider, type BillingProvider } from '../src/modules/billing/provider.js';
@@ -35,10 +38,16 @@ export interface TestContext {
 
 export async function createTestContext(
   env: Record<string, string> = {},
-  deps: Pick<AppDependencies, 'webhooks'> & { billingProvider?: BillingProvider } = {},
+  deps: Pick<AppDependencies, 'webhooks' | 'images'> & { billingProvider?: BillingProvider } = {},
 ): Promise<TestContext> {
   // High default so suites are not throttled; the rate-limit test lowers it explicitly.
-  const config = loadConfig({ AUTH_RATE_LIMIT_PER_MINUTE: '10000', ...process.env, ...env });
+  // Image files go to a fresh temporary directory per context (ADR-0022).
+  const config = loadConfig({
+    AUTH_RATE_LIMIT_PER_MINUTE: '10000',
+    ...process.env,
+    IMAGE_STORAGE_DIR: mkdtempSync(path.join(os.tmpdir(), 'mailora-images-')),
+    ...env,
+  });
   const database = createDatabase({
     connectionString: config.DATABASE_URL,
     max: 4,
@@ -66,6 +75,7 @@ export async function createTestContext(
     jobs,
     webhooks: deps.webhooks,
     billing,
+    images: deps.images,
   });
   const owner = new pg.Pool({ connectionString: process.env.DATABASE_MIGRATION_URL, max: 2 });
   return {
@@ -85,7 +95,7 @@ export async function createTestContext(
 
 export async function resetDatabase(owner: pg.Pool): Promise<void> {
   await owner.query(
-    'TRUNCATE audit_logs, sessions, memberships, organisations, users, form_confirmation_limits, billing_events RESTART IDENTITY CASCADE',
+    'TRUNCATE audit_logs, sessions, memberships, organisations, users, form_confirmation_limits, billing_events, storage_deletions RESTART IDENTITY CASCADE',
   );
   // Queued jobs from earlier tests (pgboss.job is partitioned per queue; TRUNCATE covers all).
   await owner.query('TRUNCATE pgboss.job');

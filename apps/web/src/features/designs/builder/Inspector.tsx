@@ -8,11 +8,14 @@ import {
   type EmailFont,
   type EmailRow,
   type EmailSettings,
+  type ImageSummary,
   type SocialNetwork,
 } from '@mailora/shared';
+import { Button } from '../../../components/ui/Button';
+import { ImagePickerDialog } from '../../images/ImagePickerDialog';
 import { cn } from '../../../lib/cn';
 import { BLOCK_LABELS, LAYOUTS } from './blocks';
-import { useBuilder } from './context';
+import { useBuilder, useStable } from './context';
 import {
   ALIGN_OPTIONS,
   BoxInput,
@@ -367,6 +370,16 @@ function BlockPanel({ block }: { block: EmailBlock }) {
             label="Image address"
             value={block.src}
             onChange={(src) => edit.block(id, { src }, 'src')}
+            onPick={(image) =>
+              // The library's alt text fills an empty one; a written one is kept.
+              edit.block(
+                id,
+                block.alt.trim() || !image.alt
+                  ? { src: image.url }
+                  : { src: image.url, alt: image.alt },
+                'src',
+              )
+            }
           />
           <TextInput
             label="Alternative text"
@@ -796,11 +809,16 @@ function ImageAddress({
   label,
   value,
   onChange,
+  onPick,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
+  /** An image chosen from the library; defaults to using its address. */
+  onPick?: (image: ImageSummary) => void;
 }) {
+  const { readOnly } = useStable();
+  const [picking, setPicking] = useState(false);
   const [draft, setDraft] = useState(value);
   const [seen, setSeen] = useState(value);
   if (seen !== value) {
@@ -835,10 +853,21 @@ function ImageAddress({
       </label>
       {valid ? (
         <p className="text-xs text-ink-500">
-          A public https:// address. Image uploads come with the image library.
+          Choose from your image library, or enter a public https:// address.
         </p>
       ) : (
         <p className="text-xs text-danger-700">Use an image address starting with https://</p>
+      )}
+      {!readOnly && (
+        <Button size="sm" variant="secondary" onClick={() => setPicking(true)}>
+          Choose from library
+        </Button>
+      )}
+      {picking && (
+        <ImagePickerDialog
+          onClose={() => setPicking(false)}
+          onPick={(image) => (onPick ? onPick(image) : onChange(image.url))}
+        />
       )}
     </div>
   );

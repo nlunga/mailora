@@ -15,6 +15,7 @@ import type {
   EmailDocument,
   EmailPreview,
   LibraryTemplate,
+  SavedSection,
   SavedSectionSummary,
   SectionCreateInput,
   SectionPublishInput,
@@ -169,6 +170,32 @@ export function useSections() {
       api<{ sections: SavedSectionSummary[] }>('/api/sections').then((r) => r.sections),
     enabled: Boolean(orgId),
   });
+}
+
+/**
+ * A section's row, fetched when it is inserted (AUD-126: the list leaves rows
+ * out). A version never changes, so it is cached for the session.
+ */
+export function useSectionLoader() {
+  const queryClient = useQueryClient();
+  const orgId = useOrgKey();
+  const key = (s: Pick<SavedSectionSummary, 'id' | 'version'>) =>
+    ['organisation', orgId, 'sections', 'row', s.id, s.version] as const;
+  const load = (s: Pick<SavedSectionSummary, 'id' | 'version'>) =>
+    queryClient.fetchQuery({
+      queryKey: key(s),
+      queryFn: () => api<{ section: SavedSection }>(`/api/sections/${s.id}`).then((r) => r.section),
+      staleTime: Infinity,
+    });
+  return {
+    load,
+    /** Already fetched (so a drag can carry it). */
+    cached: (s: Pick<SavedSectionSummary, 'id' | 'version'>) =>
+      queryClient.getQueryData<SavedSection>(key(s)),
+    prefetch: (s: Pick<SavedSectionSummary, 'id' | 'version'>) => {
+      void load(s).catch(() => undefined);
+    },
+  };
 }
 
 function useSectionMutation<TInput, TResult = unknown>(fn: (input: TInput) => Promise<TResult>) {

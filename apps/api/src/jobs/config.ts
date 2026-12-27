@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   dataEncryptionKeySchema,
   billingEnvShape,
+  imageStorageEnvShape,
+  imageStorageProblems,
   billingProblems,
   productionSecretProblems,
   sendingDomainPolicySchema,
@@ -88,6 +90,8 @@ const workerEnvSchema = z.object({
   SENDING_DOMAIN_POLICY: sendingDomainPolicySchema,
   SENDING_SPF_INCLUDE: spfIncludeSchema,
   ...billingEnvShape,
+  // ---- Image storage (ADR-0022): same settings as the API's ----
+  ...imageStorageEnvShape,
 });
 
 export type WorkerConfig = z.infer<typeof workerEnvSchema>;
@@ -97,6 +101,10 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
   if (!parsed.success) {
     const problems = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
     throw new Error(`Invalid worker configuration:\n  ${problems.join('\n  ')}`);
+  }
+  const storageProblems = imageStorageProblems(parsed.data);
+  if (storageProblems.length > 0) {
+    throw new Error(`Invalid worker configuration:\n  ${storageProblems.join('\n  ')}`);
   }
   if (parsed.data.NODE_ENV === 'production') {
     const problems: string[] = [];

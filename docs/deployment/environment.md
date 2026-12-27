@@ -128,6 +128,26 @@ Verification, password reset, invitations and admin alerts.
 | `BILLING_VAT_RATE`                                         | 0                              | VAT included in prices (0.15 once VAT-registered in South Africa) |
 | `BILLING_SELLER_NAME`, `_ADDRESS`, `_VAT_NUMBER`, `_EMAIL` | `Mailora`, —                   | Seller details on invoices                                        |
 
+### Image library (API and worker, ADR-0022)
+
+| Variable                                               | Default                                   | Meaning                                                                                             |
+| ------------------------------------------------------ | ----------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `IMAGE_STORAGE`                                        | `disk`                                    | `disk` (the `images` volume, served by Nginx at `/i/`) or `s3`                                      |
+| `IMAGE_STORAGE_DIR`                                    | `.data/images` (compose: the volume path) | Where `disk` keeps files                                                                            |
+| `IMAGE_PUBLIC_BASE_URL`                                | `APP_ORIGIN` + `/i`                       | Address images are linked at, without a trailing slash; required for `s3` (the bucket's or a CDN's) |
+| `IMAGE_S3_BUCKET`                                      | —                                         | Required for `s3`                                                                                   |
+| `IMAGE_S3_REGION`                                      | `us-east-1`                               | The bucket's region (`auto` for Cloudflare R2)                                                      |
+| `IMAGE_S3_ENDPOINT`                                    | AWS                                       | Another provider's S3 endpoint, e.g. `https://<account>.r2.cloudflarestorage.com`                   |
+| `IMAGE_S3_FORCE_PATH_STYLE`                            | `false`                                   | `true` for MinIO and others without bucket subdomains                                               |
+| `IMAGE_S3_ACCESS_KEY_ID`, `IMAGE_S3_SECRET_ACCESS_KEY` | — (the SDK's own credentials chain)       | Both or neither; the key needs `s3:PutObject` and `s3:DeleteObject` on the bucket only              |
+
+With `s3`, the bucket must serve its objects publicly (a public-read bucket policy on `GetObject`,
+or a CDN in front of it); Mailora sets no ACL. Switching from `disk` to `s3` later does not move
+files: copy the volume into the bucket with the same keys first (`aws s3 sync
+/var/lib/mailora/images s3://<bucket>/`, or `rclone`), because the library links every image at the
+new address. Emails already sent keep linking `APP_ORIGIN/i/…`, so keep the volume mounted in Nginx
+as well.
+
 ## Changing a setting
 
 Edit `deploy/mailora.env`, then recreate the two containers (a restart does not reread an env file):

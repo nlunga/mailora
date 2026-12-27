@@ -108,7 +108,13 @@ services:
       TRUST_PROXY: '1'
       NODE_OPTIONS: --max-old-space-size=192
       EMAIL_RENDER_MAX_HEAP_MB: '128'
-    mem_limit: 448m
+      IMAGE_STORAGE_DIR: /var/lib/mailora/images
+    volumes:
+      - images:/var/lib/mailora/images
+    # Image optimisation (ADR-0022) runs in this process, one image at a time,
+    # outside the JS heap: a 40-megapixel WebP with transparency needs about
+    # 230 MB more, and up to four uploads (40 MiB) may wait their turn.
+    mem_limit: 576m
     cpus: 1.0
     networks: [frontend, backend]
     # The API drains requests for up to 10 s on shutdown; Docker waits longer.
@@ -132,6 +138,10 @@ services:
       DATABASE_URL: postgres://mailora_app:${MAILORA_APP_PASSWORD}@postgres:5432/mailora
       NODE_OPTIONS: --max-old-space-size=224
       EMAIL_RENDER_MAX_HEAP_MB: '160'
+      # Deletes the files of deleted images (ADR-0022).
+      IMAGE_STORAGE_DIR: /var/lib/mailora/images
+    volumes:
+      - images:/var/lib/mailora/images
     # Running jobs get time to finish (WORKER_SHUTDOWN_TIMEOUT_SECONDS, 30 s) before Docker kills it.
     stop_grace_period: 40s
     mem_limit: 512m
@@ -163,6 +173,8 @@ services:
     volumes:
       - ./certbot/conf:/etc/letsencrypt:ro
       - ./certbot/www:/var/www/certbot:ro
+      # Serves image-library files at /i/ (ADR-0022); read only.
+      - images:/var/lib/mailora/images:ro
     mem_limit: 64m
     cpus: 0.5
     pids_limit: 64
@@ -204,3 +216,5 @@ networks:
 
 volumes:
   pgdata:
+  # Image-library files when IMAGE_STORAGE=disk (ADR-0022). Back it up with the database.
+  images:

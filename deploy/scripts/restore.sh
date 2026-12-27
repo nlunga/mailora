@@ -13,6 +13,10 @@
 #    automations and webhook deliveries that would run again, and you start the
 #    worker once you have dealt with them (docs/deployment/operations.md#restore).
 #
+# Image files (ADR-0022): when mailora-<time>.images.tar.gz sits beside the
+# dump, its files are added to the images volume while the site is stopped.
+# Files already there are kept (an image file is never changed in place).
+#
 # Disk: needs room for a second copy of the database while it runs.
 # Restore into a fresh stack (new server): start postgres only
 # (docker compose up -d postgres), then run this. The roles must exist: the
@@ -41,6 +45,7 @@ compose exec -T postgres pg_restore --list < "$file" > /dev/null
 echo "restore: backup's table of contents reads correctly"
 
 # --- 1. Restore beside the live database --------------------------------------
+images="${file%.dump}.images.tar.gz"
 stage="staging"
 on_exit() {
   status=$?
@@ -55,6 +60,13 @@ on_exit() {
       echo "restore: FAILED while swapping databases. Nginx, the API and the worker are stopped." >&2
       echo "restore: see which databases exist:  docker compose exec postgres psql -U postgres -l" >&2
       echo "restore: the old data is in mailora (not yet renamed) or mailora_previous." >&2
+      ;;
+    images)
+      echo "restore: FAILED while adding the image files. The restored data is live in mailora;" >&2
+      echo "restore: the data from before is in mailora_previous. Nginx, the API and the worker are stopped." >&2
+      echo "restore: files already extracted are kept. Fix the problem and re-run only the extraction:" >&2
+      echo "  docker compose run --rm --no-deps -T --entrypoint tar api -xzf - -C /var/lib/mailora/images < $images" >&2
+      echo "restore: then: docker compose run --rm -T migrate && docker compose up -d nginx api" >&2
       ;;
     migrating)
       echo "restore: FAILED after the swap (migrations or start-up). The restored data is in mailora;" >&2
@@ -91,6 +103,17 @@ if [[ "$has_live" == "1" ]]; then
 fi
 psql_su -d postgres -c 'ALTER DATABASE mailora_restore RENAME TO mailora;'
 echo "restore: restored data is now live; the data from before is kept as mailora_previous"
+
+stage="images"
+if [[ -f "$images" ]]; then
+  # As the API's own (non-root) user: owners and modes in the archive are not
+  # applied, and nothing is written outside the volume.
+  compose run --rm --no-deps -T --entrypoint tar api \
+    --no-same-owner --no-same-permissions -xzf - -C /var/lib/mailora/images < "$images"
+  echo "restore: image files added from $images"
+else
+  echo "restore: no $images beside the dump; image files left as they are"
+fi
 
 # --- 3. Migrate and start the site, not the worker --------------------------------
 stage="migrating"

@@ -41,9 +41,23 @@ permission on every organisation route; the web app only hides what a role canno
 
 ## Application API
 
-The 216 routes the web app and the super-admin portal use (session cookie, origin
+The 224 routes the web app and the super-admin portal use (session cookie, origin
 check on changes), plus the public endpoints marked "no session". Paths are as registered;
 `:name` is a path parameter.
+
+### Account settings
+
+| Method | Path |
+| ------ | ---- |
+| POST | `/api/account/email` |
+| DELETE | `/api/account/email` |
+| GET | `/api/account/mfa` |
+| POST | `/api/account/mfa/disable` |
+| POST | `/api/account/mfa/enable` |
+| POST | `/api/account/mfa/recovery-codes` |
+| POST | `/api/account/mfa/setup` |
+| POST | `/api/account/password` |
+| PATCH | `/api/account/profile` |
 
 ### Analytics
 
@@ -236,6 +250,23 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 | GET | `/f/confirm/:token` |
 | POST | `/f/confirm/:token` |
 
+### Image files (no session)
+
+| Method | Path |
+| ------ | ---- |
+| GET | `/i/:shard/:file` |
+
+### Image library
+
+| Method | Path |
+| ------ | ---- |
+| GET | `/api/images` |
+| POST | `/api/images` |
+| PATCH | `/api/images/:id` |
+| DELETE | `/api/images/:id` |
+| GET | `/api/images/:id/usage` |
+| POST | `/api/images/import` |
+
 ### Imports
 
 | Method | Path |
@@ -321,6 +352,7 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 | ------ | ---- |
 | GET | `/api/sections` |
 | POST | `/api/sections` |
+| GET | `/api/sections/:id` |
 | PATCH | `/api/sections/:id` |
 | DELETE | `/api/sections/:id` |
 | POST | `/api/sections/:id/versions` |
@@ -401,20 +433,6 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 | ------ | ---- |
 | GET | `/api/unsubscribe/:token` |
 | POST | `/api/unsubscribe/:token` |
-
-### account
-
-| Method | Path |
-| ------ | ---- |
-| POST | `/api/account/email` |
-| DELETE | `/api/account/email` |
-| GET | `/api/account/mfa` |
-| POST | `/api/account/mfa/disable` |
-| POST | `/api/account/mfa/enable` |
-| POST | `/api/account/mfa/recovery-codes` |
-| POST | `/api/account/mfa/setup` |
-| POST | `/api/account/password` |
-| PATCH | `/api/account/profile` |
 
 ## Public API (v1)
 

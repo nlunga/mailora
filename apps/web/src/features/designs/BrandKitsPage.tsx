@@ -22,6 +22,7 @@ import { Dialog } from '../../components/ui/Dialog';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
 import { useCan } from '../auth/session';
+import { ChooseImageButton } from '../images/ImagePickerDialog';
 import { useBrandKits, useCreateBrandKit, useDeleteBrandKit, useUpdateBrandKit } from './api';
 import { ColourInput, NumberInput, SelectInput, TextInput, Toggle } from './builder/fields';
 
@@ -313,7 +314,15 @@ function KitEditor({
               onChange={(src) => setLogo({ src: src.trim() })}
               maxLength={2000}
               placeholder="https://…"
-              hint="A PNG or JPG on your website or image host, starting with https://"
+              hint="Choose from your image library, or enter a PNG or JPG address starting with https://"
+            />
+            <ChooseImageButton
+              onPick={(image) =>
+                setLogo({
+                  src: image.url,
+                  ...(logo.alt.trim() || !image.alt ? {} : { alt: image.alt }),
+                })
+              }
             />
             <div className="grid grid-cols-[1fr_120px] gap-3">
               <TextInput

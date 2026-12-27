@@ -43,6 +43,9 @@ COPY --from=build /src/packages/email/dist packages/email/dist
 COPY --from=build /src/apps/api/dist apps/api/dist
 COPY apps/api/drizzle apps/api/drizzle
 COPY apps/api/public apps/api/public
+# Image-library files (ADR-0022) when IMAGE_STORAGE=disk: the images volume is
+# mounted here, and a new named volume takes this owner.
+RUN mkdir -p /var/lib/mailora/images && chown node:node /var/lib/mailora/images
 WORKDIR /app/apps/api
 USER node
 EXPOSE 3000

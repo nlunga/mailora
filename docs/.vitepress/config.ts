@@ -80,6 +80,7 @@ const userManualOrder = [
   'email-builder',
   'templates-and-reusable-content',
   'brand-kits',
+  'images',
   'campaigns',
   'test-emails-and-scheduling',
   'automations',

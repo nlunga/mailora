@@ -89,6 +89,27 @@ export const QUEUES = {
       deleteAfterSeconds: 24 * 3600,
     },
   },
+  storageCleanup: {
+    name: 'maintenance.storage-cleanup',
+    options: {
+      // Deletes files of deleted images every minute (ADR-0022); one at a
+      // time. The queue is in storage_deletions, so a missed run only waits.
+      policy: 'singleton',
+      retryLimit: 0,
+      expireInSeconds: 10 * 60,
+      deleteAfterSeconds: 3600,
+    },
+  },
+  storageSweep: {
+    name: 'maintenance.storage-sweep',
+    options: {
+      // Daily: files with no image row are queued for deletion (ADR-0022, AUD-426).
+      policy: 'singleton',
+      retryLimit: 0,
+      expireInSeconds: 30 * 60,
+      deleteAfterSeconds: 7 * 24 * 3600,
+    },
+  },
   audienceCounts: {
     name: 'maintenance.audience-counts',
     options: {
@@ -219,6 +240,12 @@ export const ANALYTICS_ROLLUP_CRON = '*/5 * * * *';
 export const AUTOMATION_TICK_CRON = '* * * * *';
 export const AUTOMATION_SWEEP_CRON = '* * * * *';
 export const AUTOMATION_TICK_KEY = 'automations';
+
+/** Files of deleted images removed every minute (ADR-0022). */
+export const STORAGE_CLEANUP_CRON = '* * * * *';
+
+/** Files with no image row looked for daily at 03:41 (ADR-0022). */
+export const STORAGE_SWEEP_CRON = '41 3 * * *';
 
 /** Audience count changes folded every minute (ADR-0021). */
 export const AUDIENCE_COUNTS_CRON = '* * * * *';

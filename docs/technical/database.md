@@ -79,6 +79,7 @@ erDiagram
   email_designs ||--o{ email_design_versions : "history"
   email_sections ||--o{ email_section_versions : ""
   brand_kits }o--|| organisations : ""
+  images }o--|| organisations : "image library"
   email_designs ||--o| campaigns : "owned copy"
   audiences ||--o{ campaigns : "sent to"
   segments |o--o{ campaigns : "narrowed by"

@@ -11,9 +11,19 @@ _Verified._ `deploy/scripts/backup.sh` takes a `pg_dump` custom-format file as `
 back with `pg_restore --list`, writes it to `deploy/backups/` (mode 700, files 600), and deletes
 backups older than `MAILORA_BACKUP_KEEP_DAYS` (default 14).
 
+_Verified on the local production stack (slice 11b): an image uploaded through Nginx, backed up, deleted (file removed by the worker within 30 s), then restored with its file._ Image-library files (ADR-0022) are on the `images` volume, not in the database: the script
+archives them right after the dump as `mailora-<time>.images.tar.gz`, checks that it lists, and
+keeps and copies it like the dump. The dump is copied off the server first, so a problem with the
+archive never costs you the database backup. The archive is made in a one-off container (the API
+need not be running); files being written are left out, and a file deleted or changed while it is
+read is a warning, not a failure. If archiving fails, the script exits non-zero after saying the dump
+is good. With `IMAGE_STORAGE=s3` the archive is empty; turn on the
+bucket's versioning or the provider's backups instead.
+
 ```bash
 deploy/scripts/backup.sh
 # backup: backups/mailora-20261226T104012Z.dump (460K)
+# backup: backups/mailora-20261226T104012Z.images.tar.gz (2.1M)
 ```
 
 Daily at 02:15, with a copy off the server (cron of the `mailora` user):
@@ -22,7 +32,8 @@ Daily at 02:15, with a copy off the server (cron of the `mailora` user):
 15 2 * * * MAILORA_BACKUP_COPY_CMD="/home/mailora/bin/copy-backup" /opt/mailora/deploy/scripts/backup.sh >> /home/mailora/backup.log 2>&1
 ```
 
-`MAILORA_BACKUP_COPY_CMD` is run with the new file as its argument after a good backup. Encrypt
+`MAILORA_BACKUP_COPY_CMD` is run with each new file (the dump, then the images archive) as its
+argument after a good backup. Encrypt
 before the file leaves the server. An example with [age](https://age-encryption.org) (`sudo apt
 install age`; keep the private key **off** the server, with the env files) and any S3-compatible
 storage through the AWS CLI (`/home/mailora/bin/copy-backup`, `chmod 700`):
@@ -64,7 +75,12 @@ What the script does (_verified_, including a damaged file):
    If that fails (a damaged or wrong file), it stops there: the live database and the site are
    unchanged.
 2. Stops Nginx, the API and the worker, and swaps the databases: the current one is kept as
-   `mailora_previous`, the restored one becomes `mailora`. Needs disk for a second copy.
+   `mailora_previous`, the restored one becomes `mailora`. Needs disk for a second copy. If the
+   images archive with the same name (`….images.tar.gz`) is beside the dump, its files are added
+   to the images volume as the API's own user (owners and modes in the archive are not applied);
+   files already there are kept. Files added after the backup stay until the daily sweep finds that
+   no image row has them and queues them for deletion. If extracting fails, the script says so and
+   prints the command to re-run it.
 3. Runs migrations (an older backup is brought up to the running version) and starts Nginx and the
    API. **The worker stays stopped.**
 
@@ -93,7 +109,7 @@ If something fails after the swap, the script prints how to go back to `mailora_
 1. Follow [Single VPS](single-vps.md) steps 1–6, with the **same** `deploy/.env` and
    `deploy/mailora.env` as before (same `DATA_ENCRYPTION_KEY` and `UNSUBSCRIBE_SECRET`).
 2. `docker compose build && docker compose up -d postgres` (creates the roles on first start).
-3. Copy the backup to `deploy/backups/` and run `deploy/scripts/restore.sh <file> --yes`, then
+3. Copy the backup (the dump and its `.images.tar.gz`) to `deploy/backups/` and run `deploy/scripts/restore.sh <file> --yes`, then
    handle the listed campaigns and start the worker as above.
 4. Point DNS at the new server, then get a certificate (step 8 of the guide).
 
@@ -156,17 +172,19 @@ before it (`deploy/scripts/restore.sh`), accepting the loss of anything written 
 The `worker` container runs every background job on PostgreSQL (pg-boss, ADR-0002). Schedules are
 created by the worker itself; there is nothing to add to cron for them:
 
-| Job                                                         | Schedule                                    | Does                                                         |
-| ----------------------------------------------------------- | ------------------------------------------- | ------------------------------------------------------------ |
-| `automations.tick`, `automations.sweep`                     | every minute (and nudged every few seconds) | Moves automation runs forward; date and activity triggers    |
-| `webhooks.tick`                                             | every minute (and nudged)                   | Sends outbound webhooks                                      |
-| `analytics.rollup`                                          | every 5 minutes                             | Dashboard figures                                            |
-| `platform.monitor`                                          | every 5 minutes                             | Resource snapshot, warnings, admin alert emails              |
-| `billing.tick`                                              | every 5 minutes                             | Subscription syncs, grace periods, expired checkouts         |
-| `maintenance.session-cleanup`                               | hourly at :17                               | Expired sessions and tokens; old logs; sending-domain checks |
-| `maintenance.audience-counts`                               | every minute                                | Folds audience count changes into the totals (ADR-0021)      |
-| `campaigns.dispatch`, `campaigns.deliver`                   | when a campaign is scheduled or sent        | Delivery in ~30-second slices                                |
-| `email.platform`, `contacts.import`, `campaigns.test-email` | on request                                  | Platform email, imports, test emails                         |
+| Job                                                         | Schedule                                    | Does                                                           |
+| ----------------------------------------------------------- | ------------------------------------------- | -------------------------------------------------------------- |
+| `automations.tick`, `automations.sweep`                     | every minute (and nudged every few seconds) | Moves automation runs forward; date and activity triggers      |
+| `webhooks.tick`                                             | every minute (and nudged)                   | Sends outbound webhooks                                        |
+| `analytics.rollup`                                          | every 5 minutes                             | Dashboard figures                                              |
+| `platform.monitor`                                          | every 5 minutes                             | Resource snapshot, warnings, admin alert emails                |
+| `billing.tick`                                              | every 5 minutes                             | Subscription syncs, grace periods, expired checkouts           |
+| `maintenance.session-cleanup`                               | hourly at :17                               | Expired sessions and tokens; old logs; sending-domain checks   |
+| `maintenance.audience-counts`                               | every minute                                | Folds audience count changes into the totals (ADR-0021)        |
+| `maintenance.storage-cleanup`                               | every minute                                | Deletes the files of deleted images (ADR-0022)                 |
+| `maintenance.storage-sweep`                                 | daily 03:41                                 | Queues image files over a day old that no image has (ADR-0022) |
+| `campaigns.dispatch`, `campaigns.deliver`                   | when a campaign is scheduled or sent        | Delivery in ~30-second slices                                  |
+| `email.platform`, `contacts.import`, `campaigns.test-email` | on request                                  | Platform email, imports, test emails                           |
 
 One worker is right for a single small server. `DELIVERY_RATE_PER_SECOND` applies per worker
 process, so a second worker would double the sending rate ([Scaling](scaling.md)).
@@ -232,3 +250,25 @@ docker compose run --rm migrate node dist/db/rebuild-counts.js [organisation-id]
 ```
 
 It takes about 150 ms per 150,000 memberships and is safe while the application runs.
+
+### Image files
+
+Deleted images' files are removed by the worker within a minute (ADR-0022). A file the store could
+not delete is retried with growing delays, then left after 20 attempts. To see what is waiting or
+stuck:
+
+```bash
+docker compose exec postgres psql -U mailora_owner -d mailora -c \
+  "select storage_key, attempts, next_attempt_at, last_error from storage_deletions order by queued_at limit 20"
+```
+
+Rows with `next_attempt_at = 'infinity'` gave up: fix the cause (for S3, the key's permission to
+delete), then `update storage_deletions set attempts = 0, next_attempt_at = now() where
+next_attempt_at = 'infinity'`.
+
+A file with no image row (the API stopped between storing a file and saving its row, or files added
+after a backup that was then restored) is found by the daily `maintenance.storage-sweep` and queued
+the same way; the worker logs how many. A queued key that has an image row again is dropped, never
+deleted.
+
+The images volume grows with the plans' storage limits; the admin monitor's disk figure includes it.

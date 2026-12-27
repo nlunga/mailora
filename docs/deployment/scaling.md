@@ -9,19 +9,19 @@ largest step (brief §2.7–2.8; ADR-0002, ADR-0018).
 Set in `deploy/compose.yaml`. A container that reaches its memory limit is killed and restarted by
 Docker (`restart: unless-stopped`), so the limits protect the others, above all PostgreSQL.
 
-| Service    | Memory | CPU           | Node heap | Render thread heap | Idle (measured) | Notes                                                                               |
-| ---------- | ------ | ------------- | --------- | ------------------ | --------------- | ----------------------------------------------------------------------------------- |
-| `postgres` | 512 MB | — (weight 2×) | —         | —                  | 59 MB           | `shared_buffers` 128 MB, `max_connections` 40, `work_mem` 4 MB, no parallel query   |
-| `api`      | 448 MB | 1.0           | 192 MB    | 128 MB             | 70 MB           | 10 database connections; builder previews and test emails render in a worker thread |
-| `worker`   | 512 MB | 1.0           | 224 MB    | 160 MB             | 56 MB           | 3 + 2 database connections; rendering, imports, delivery                            |
-| `nginx`    | 64 MB  | 0.5           | —         | —                  | 4 MB            | One worker process                                                                  |
-| `migrate`  | 256 MB | —             | —         | —                  | —               | Runs only during start-up and updates                                               |
+| Service    | Memory | CPU           | Node heap | Render thread heap | Idle (measured) | Notes                                                                                                                                                                                                                 |
+| ---------- | ------ | ------------- | --------- | ------------------ | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `postgres` | 512 MB | — (weight 2×) | —         | —                  | 59 MB           | `shared_buffers` 128 MB, `max_connections` 40, `work_mem` 4 MB, no parallel query                                                                                                                                     |
+| `api`      | 576 MB | 1.0           | 192 MB    | 128 MB             | 70 MB           | 10 database connections; builder previews and test emails render in a worker thread; image optimisation (sharp, one at a time, up to about 230 MB outside the heap, plus up to four 10 MiB uploads waiting, ADR-0022) |
+| `worker`   | 512 MB | 1.0           | 224 MB    | 160 MB             | 56 MB           | 3 + 2 database connections; rendering, imports, delivery                                                                                                                                                              |
+| `nginx`    | 64 MB  | 0.5           | —         | —                  | 4 MB            | One worker process                                                                                                                                                                                                    |
+| `migrate`  | 256 MB | —             | —         | —                  | —               | Runs only during start-up and updates                                                                                                                                                                                 |
 
 The email render thread has its own heap ceiling (`EMAIL_RENDER_MAX_HEAP_MB`), on top of the
 process's (`NODE_OPTIONS`); both, plus Node's own overhead (about 60–80 MB), must stay under the
 container's limit, or a heavy email gets the whole process killed instead of only its render.
 
-Total limits: about 1.5 GB, leaving about 500 MB for the OS, Docker and the page cache, plus 2 GB
+Total limits: about 1.65 GB, leaving about 370 MB for the OS, Docker and the page cache, plus 2 GB
 of swap as a safety margin. CPU values are caps, not reservations: on 2 vCPU the services share.
 PostgreSQL has no cap, because every request waits on it. Caps are ceilings, not reservations, so it
 also has double CPU weight (`cpu_shares: 2048`): when the api and worker are both busy at their
@@ -75,7 +75,7 @@ services:
       # - max_parallel_workers_per_gather=2
     # shm_size: 512m
   api:
-    mem_limit: 640m
+    mem_limit: 768m
     environment:
       NODE_OPTIONS: --max-old-space-size=320
       EMAIL_RENDER_MAX_HEAP_MB: '192'

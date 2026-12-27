@@ -22,6 +22,8 @@ import {
 } from 'drizzle-orm/pg-core';
 import type {
   AutomationGraph,
+  ImageSource,
+  ImageStoredType,
   AutomationReentry,
   AutomationRunStatus,
   AutomationStatus,
@@ -769,6 +771,75 @@ export const emailDesignVersions = pgTable(
 );
 
 /** Saved sections (ADR-0008): one reusable row, with immutable versions. */
+/**
+ * The image library (slice 11b, ADR-0022). Files live in the configured store
+ * (a disk volume or an S3-compatible bucket) under `storageKey`, a random,
+ * unguessable path; the public address is the store's base URL + the key.
+ */
+export const images = pgTable(
+  'images',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    storageKey: text('storage_key').notNull(),
+    name: text('name').notNull(),
+    alt: text('alt').notNull().default(''),
+    contentType: text('content_type').$type<ImageStoredType>().notNull(),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    bytes: bigint('bytes', { mode: 'number' }).notNull(),
+    /** Of the stored file: the same image uploaded again is not stored twice. */
+    sha256: text('sha256').notNull(),
+    source: text('source').$type<ImageSource>().notNull(),
+    sourceUrl: text('source_url'),
+    createdByUserId: uuid('created_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex('images_storage_key_key').on(t.storageKey),
+    uniqueIndex('images_org_id_key').on(t.organisationId, t.id),
+    uniqueIndex('images_org_sha256_key').on(t.organisationId, t.sha256),
+    index('images_org_created_idx').on(
+      t.organisationId,
+      t.createdAt.desc().nullsFirst(),
+      t.id.desc().nullsFirst(),
+    ),
+    check('images_name_length', sql`char_length(${t.name}) between 1 and 120`),
+    check('images_alt_length', sql`char_length(${t.alt}) <= 300`),
+    check('images_content_type', sql`${t.contentType} in ('image/jpeg', 'image/png', 'image/gif')`),
+    check('images_source', sql`${t.source} in ('upload', 'import')`),
+    check('images_dimensions', sql`${t.width} > 0 and ${t.height} > 0`),
+    check('images_bytes', sql`${t.bytes} > 0`),
+    check(
+      'images_storage_key_shape',
+      sql`${t.storageKey} ~ '^[a-z0-9]{2}/[A-Za-z0-9]{32}[.](jpg|png|gif)$'`,
+    ),
+  ],
+);
+
+/**
+ * Stored files to delete (ADR-0022): filled by a trigger whenever an image row
+ * goes, whatever deleted it (the library, an organisation's deletion), and
+ * emptied by the worker. No organisation column: it outlives the organisation.
+ */
+export const storageDeletions = pgTable(
+  'storage_deletions',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    storageKey: text('storage_key').notNull(),
+    queuedAt: timestamp('queued_at', { withTimezone: true }).notNull().defaultNow(),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+    lastError: text('last_error'),
+  },
+  // For the orphan sweep's "already queued" check (migration 0037).
+  (t) => [index('storage_deletions_key_idx').on(t.storageKey)],
+);
+
 export const emailSections = pgTable(
   'email_sections',
   {

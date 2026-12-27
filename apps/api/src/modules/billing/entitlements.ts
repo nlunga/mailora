@@ -5,6 +5,8 @@
 import { sql } from 'drizzle-orm';
 import {
   BILLING_SETTINGS,
+  IMAGE_BYTES_PER_MB,
+  LIMIT_KEYS,
   effectivePlanKey,
   planLimitsSchema,
   usagePeriod,
@@ -188,29 +190,19 @@ export async function countUsage(
       return one(sql`
         select coalesce(max(requests), 0)::int as n from organisation_api_usage
         where organisation_id = ${organisationId} and period = ${period}`);
+    case 'imageStorageMb':
+      // Megabytes to one decimal, rounded down, so the meter is never shown full
+      // while uploads still fit (the upload check itself is in bytes, AUD-428).
+      return one(sql`
+        select (floor(coalesce(sum(bytes), 0) * 10 / ${IMAGE_BYTES_PER_MB}::numeric) / 10)::float8 as n
+        from images where organisation_id = ${organisationId}`);
   }
 }
 
 export async function currentUsage(tx: Transaction, organisationId: string): Promise<Usage> {
-  const [contacts, users, audiences, automations, integrations, monthlyEmails, monthlyApiRequests] =
-    [
-      await countUsage(tx, organisationId, 'contacts'),
-      await countUsage(tx, organisationId, 'users'),
-      await countUsage(tx, organisationId, 'audiences'),
-      await countUsage(tx, organisationId, 'automations'),
-      await countUsage(tx, organisationId, 'integrations'),
-      await countUsage(tx, organisationId, 'monthlyEmails'),
-      await countUsage(tx, organisationId, 'monthlyApiRequests'),
-    ];
-  return {
-    contacts,
-    users,
-    audiences,
-    automations,
-    integrations,
-    monthlyEmails,
-    monthlyApiRequests,
-  };
+  const usage = {} as Usage;
+  for (const key of LIMIT_KEYS) usage[key] = await countUsage(tx, organisationId, key);
+  return usage;
 }
 
 const NOUNS: Record<LimitKey, string> = {
@@ -221,7 +213,10 @@ const NOUNS: Record<LimitKey, string> = {
   automations: 'automations',
   integrations: 'integrations (API keys and webhook endpoints together)',
   monthlyApiRequests: 'API requests a month',
+  imageStorageMb: 'MB of image storage',
 };
+
+type CountedLimitKey = Exclude<LimitKey, 'monthlyEmails' | 'monthlyApiRequests' | 'imageStorageMb'>;
 
 export function planLimitError(key: LimitKey, allowed: number, plan: PlanRecord): AppError {
   const details: PlanLimitDetails = { limit: key, allowed, planKey: plan.key };
@@ -244,7 +239,7 @@ export function planLimitError(key: LimitKey, allowed: number, plan: PlanRecord)
 export async function assertRoomFor(
   tx: Transaction,
   organisationId: string,
-  key: Exclude<LimitKey, 'monthlyEmails' | 'monthlyApiRequests'>,
+  key: CountedLimitKey,
   adding = 1,
 ): Promise<void> {
   const room = await roomFor(tx, organisationId, key);
@@ -258,7 +253,7 @@ export async function assertRoomFor(
 export async function roomFor(
   tx: Transaction,
   organisationId: string,
-  key: Exclude<LimitKey, 'monthlyEmails' | 'monthlyApiRequests'>,
+  key: CountedLimitKey,
 ): Promise<{ available: number; used: number; limit: number | null; plan: PlanRecord }> {
   const { limit, plan } = await limitOf(tx, organisationId, key);
   if (limit === null) return { available: Number.POSITIVE_INFINITY, used: 0, limit, plan };

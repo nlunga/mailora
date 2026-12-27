@@ -337,10 +337,13 @@ export interface SavedSectionSummary {
   category: SectionCategory;
   /** The latest version; copies in designs name the version they came from. */
   version: number;
-  /** The latest version's row. */
-  row: EmailRow;
   updatedAt: string;
   updatedBy: { id: string; name: string } | null;
+}
+
+/** A section with its latest version's row (fetched when inserted, AUD-126). */
+export interface SavedSection extends SavedSectionSummary {
+  row: EmailRow;
 }
 
 export interface BrandKitSummary {

@@ -11,8 +11,9 @@ owners._
 1. Go to **Brand kits** and choose **New brand kit**.
 2. Fill in:
    - **Name**;
-   - **Logo**: the **Image address** of a PNG or JPG on your website or image host (starting with
-     `https://`), its **Alt text** (usually your company name) and **Width (px)**;
+   - **Logo**: choose **Choose from library** to pick (or upload) it from your
+     [image library](./images.md), or enter the **Image address** of a PNG or JPG on your website
+     (starting with `https://`); its **Alt text** (usually your company name) and **Width (px)**;
    - **Colours**: **Primary**, **Secondary**, **Text**, **Links**, **Email background** and **Content
      background**, plus up to 8 **Other approved colours**;
    - **Fonts** for **Headings** and **Text**, with their **Weight**. The fonts offered are ones that

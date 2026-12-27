@@ -40,6 +40,7 @@ const limits = (n: number | null) => ({
   automations: n,
   integrations: n,
   monthlyApiRequests: n,
+  imageStorageMb: n,
 });
 const plan = (key: PlanSummary['key'], name: string, priceMinor: number, n: number | null) => ({
   key,

@@ -1233,3 +1233,106 @@ SHARE` alone (caught by the case where the touch trigger takes no lock); no cont
 no status trigger; no organisation check on contact delete; no zero floor; unfolded changes not
 read; no `@` stripping; no white-space collapse. The local databases were rolled back to 0033 and
 re-migrated; the scratch database was dropped.
+
+## 2026-12-27: Slice 11b: image library (AUD-120, AUD-126)
+
+Scope: image uploads and imports optimised with sharp, disk or S3 storage, per-plan storage limit,
+the library page and picker, file deletion through a queue, backups of the images volume, and saved
+sections listed without rows. ADR-0022; migration 0036.
+
+### Checks executed
+
+- `npm run check`: email 33, shared 121, api 747, web 234 (2 opt-in skips). New: `images.test.ts`
+  (34: formats, rotation and metadata removal, type from the bytes, SVG and disguised files, size
+  and pixel limits, deduplication, the 402 storage limit with no orphaned file, permissions,
+  paging, rename, usage, cross-tenant 404s, the deletion queue and cleanup job with retries,
+  organisation deletion, the app role kept off the queue and the key column, `/i/` path checks,
+  import with redirects, private addresses, a private DNS answer, errors and size caps),
+  `image-store.test.ts` (5: keys, disk store, S3 commands with a mocked client, configuration),
+  web `ImagesPage.test.tsx` (6), tenancy grants, the security matrix (image routes added; session
+  and permission checked before the body), the API reference regenerated.
+- `npm run e2e`: 56 passed, 6 skipped by design. New `images.spec.ts`: upload, describe and refuse
+  a non-image on desktop and phone; use a library image in an email on desktop. `templates.spec.ts`
+  covers inserting a saved section, now fetched on use (AUD-126).
+- `docs:build`, `format:check`, `db:generate` (no drift).
+- Mutation checks, caught: no limit check under the lock; no rotation; no public-address check on
+  import; cleanup not deleting; upload allowed with `templates:read`; a failed save keeping its file;
+  both pixel-limit layers removed. Equivalent survivors, kept as defence in depth: the first dedupe
+  lookup (the one in the transaction also dedupes, after writing a file it then deletes); the
+  redirect cap (the loop bound stops at the same count); the header pixel check alone (the decoder's
+  own limit also refuses with 413).
+- Memory measured with the production settings: a 40-megapixel WebP adds about 170 MB, PNG about
+  65 MB, a large JPEG under 20 MB, a 58-megapixel animated GIF under 10 MB. The API limit was raised
+  to 576 MB (AUD-420).
+- Production stack rebuilt locally: upload through Nginx, file served from the volume with its
+  headers, backup, delete, cleanup by the worker, restore with the file back. Nginx configuration
+  checked with `nginx -t` and by requests for valid, missing, traversal and wrong-extension paths.
+
+### Self-review notes
+
+- The session and permission are checked before the body (the security matrix caught an upload
+  that answered 415 to a request without a session).
+- Test organisations are on Enterprise; storage-limit tests set a plan of their own.
+- The API reads the built shared package: after adding the limit key, `npm run build -w
+@mailora/shared` was needed before the API saw it.
+- Findings recorded: AUD-415–AUD-418 accepted with reasons, AUD-419 (stale RLS table count in docs)
+  and AUD-420 (API memory) fixed. AUD-120 fixed for library images; AUD-126 fixed.
+- Not tested against a real S3 bucket: the S3 store is covered by a mocked client only.
+
+### Independent review
+
+A separate reviewer (fresh context, read-only, with targeted tests and read-only queries) probed
+tenant isolation, upload processing, the quota and duplicate races, the import guard, serving, keys,
+the cleanup job, backup and restore, permissions, the web code, AUD-126 and the docs. Verdict:
+changes required, for one P1.
+
+Held up under probing: forced RLS and grants (column-level UPDATE, no access to `storage_deletions`,
+pinned `search_path` on the `SECURITY DEFINER` functions); cross-tenant ids on every route (404);
+six concurrent uploads near a 1 MB limit and four concurrent identical uploads (limit kept, one row,
+no orphan files); type from the bytes, header pixel check, orientation, and metadata removal for
+every output; the import guard against redirects to `127.0.0.1`, `[::ffff:127.0.0.1]`, `0x7f.1` and
+`[::ffff:a00:1]`, a dripping body and a silent server; `/i/` in the API and the Nginx regex
+location (traversal, encoded slashes, case); key randomness and `assertKey` coverage; the cleanup
+lease and backoff.
+
+Findings, all addressed (AUD-421 to AUD-435):
+
+- **P1, AUD-421:** upload bodies were read before the session check, and every upload waiting for
+  the optimiser kept its 10 MiB body: one account (or unauthenticated requests) could get the API
+  container killed. Now an `onRequest` gate checks the session, a free place (4 per process, else
+  503 `BUSY` with `Retry-After`), the permission, the storage limit and the hourly allowance before
+  the body is read; bodies must arrive within 60 s; work whose request has gone is skipped; Nginx
+  allows two uploads in progress per address; the app retries on `BUSY`.
+- **P2, AUD-422:** no height limit (a 1 × 39,000,000 PNG held the queue for 22 s). Refused when
+  taller than 8,000 px at 1200 px wide, from the header.
+- **P3:** long file names refused (AUD-423; now shortened); `backup.sh` could fail on a live volume
+  and then skip copying the dump off (AUD-424; dump copied first, `compose run`, `*.tmp` excluded,
+  changed or vanished files tolerated); wrong advice if extracting images failed in a restore
+  (AUD-431; own stage); memory understated, 230 MB not 170 (AUD-432; docs and budget corrected).
+- **P4:** cleanup did not check for a live row (AUD-425) and files without rows were never removed
+  (AUD-426): migration 0037 drops queued keys that have a row again and adds
+  `app_storage_orphans_queue` for a daily `maintenance.storage-sweep`; S3 timeouts and checksum mode
+  (AUD-427); the meter rounds down to a tenth (AUD-428); the saved-section click uses the fetched
+  version and the current email (AUD-429); test gaps (AUD-430); caches keep deleted images
+  (AUD-433, accepted, documented); the app role can run the queue functions (AUD-434, accepted,
+  documented); the import timeout message (AUD-435). AUD-418's reasoning corrected (the hosted
+  page's CSP also blocks http images; the editor's hint says to use https).
+- Not confirmed and noted: real S3-compatible providers (only a mocked client is tested; ADR-0022
+  says to try one upload first); a fresh host's volume ownership; very large animated GIFs (the 30 s
+  timeout bounds them).
+
+### After the fixes
+
+- `npm run check` passed: email 33, shared 121, api 761 (2 opt-in skips), web 236. `npm run e2e`:
+  56 passed, 6 skipped by design. `docs:build`, `format:check` and `db:generate` (no drift) passed;
+  `nginx -t` passed.
+- Mutation checks, each caught by a new test and then restored byte for byte: the gate moved into
+  the handler (the signed-out oversized upload got 413 instead of 401); the height limit removed;
+  places never released; the abandoned-work check removed.
+- Local production stack rebuilt (migration 0037 applied). Through Nginx: a signed-out 9 MiB upload
+  got 401 after 64 KB (0.06 s); a 1 × 20,000 PNG got 413; three slow uploads at once from one
+  address: two accepted, one 429; the API used 137 MiB of 576 MiB. `backup.sh` with the API
+  container stopped wrote the dump and the images archive (no `*.tmp`), copying the dump off first;
+  a deleted image's file was gone in about 50 s, and `restore.sh` brought the file and its row back.
+- The memory figure (230 MB) is the reviewer's measurement; a flat 40-megapixel test image here
+  peaked far lower, so the reviewer's figure is used.

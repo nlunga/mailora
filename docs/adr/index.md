@@ -27,3 +27,4 @@ a later decision that changes one says so.
 | [0019](./0019-account-settings)                    | Account settings (name, password, email change by confirmation) and organisation rename                                     |
 | [0020](./0020-two-factor-sign-in)                  | Two-factor sign-in for ordinary accounts: authenticator app codes checked in the database, recovery codes                   |
 | [0021](./0021-contact-search-and-audience-counts)  | Contact search by prefix through leakproof indexes; audience counts kept by triggers                                        |
+| [0022](./0022-image-library)                       | Image library: uploads optimised with sharp, disk or S3 storage, per-plan storage limit, import from address                |

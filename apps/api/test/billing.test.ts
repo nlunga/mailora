@@ -87,6 +87,7 @@ async function freeTenant(name = 'Fiona'): Promise<Tenant> {
 
 let planCounter = 0;
 const NO_LIMITS: PlanLimits = {
+  imageStorageMb: null,
   contacts: null,
   monthlyEmails: null,
   users: null,

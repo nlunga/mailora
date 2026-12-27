@@ -230,6 +230,10 @@ describe('schema guards', () => {
       // Kept by triggers (AUD-337): read only.
       audience_counts: ['SELECT'],
       audience_count_changes: ['SELECT'],
+      // Images (slice 11b): name and alt are the only columns updated (below);
+      // the file-deletion queue is reached only through functions.
+      images: ['DELETE', 'INSERT', 'SELECT'],
+      storage_deletions: [],
       user_recovery_codes: [],
       billing_events: [],
       form_confirmation_limits: [],
@@ -274,6 +278,10 @@ describe('schema guards', () => {
     expect(await column('users', 'mfa_enabled_at', 'SELECT')).toBe(true);
     expect(await column('users', 'mfa_enabled_at', 'UPDATE')).toBe(false);
     expect(await column('organisations', 'name', 'UPDATE')).toBe(true);
+    expect(await column('images', 'name', 'UPDATE')).toBe(true);
+    expect(await column('images', 'alt', 'UPDATE')).toBe(true);
+    expect(await column('images', 'storage_key', 'UPDATE')).toBe(false);
+    expect(await column('images', 'bytes', 'UPDATE')).toBe(false);
     expect(await column('organisations', 'id', 'UPDATE')).toBe(false);
     // Invoice numbers come only from the issuing function (migration 0026).
     const seq = await ctx.owner.query<{ ok: boolean }>(

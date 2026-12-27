@@ -161,6 +161,7 @@ export const router = createBrowserRouter([
           { path: 'designs', element: page(() => import('./features/designs/DesignsPage')) },
           { path: 'templates', element: page(() => import('./features/designs/TemplatesPage')) },
           { path: 'brand', element: page(() => import('./features/designs/BrandKitsPage')) },
+          { path: 'images', element: page(() => import('./features/images/ImagesPage')) },
           {
             path: 'settings/account',
             element: page(() => import('./features/account/AccountPage')),

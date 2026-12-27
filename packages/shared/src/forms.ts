@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { CustomFieldType } from './contacts.js';
-import { colourSchema } from './email/document.js';
+import { colourSchema, imageSrcSchema } from './email/document.js';
 import { parseFieldValue } from './imports.js';
 import { NO_CONTROL_CHARACTERS, emailSchema } from './schemas/auth.js';
 
@@ -98,6 +98,15 @@ const optionalHttpsUrl = z
   .optional()
   .transform((v) => (v ? v : null));
 
+/**
+ * The landing page image: the same rule as email images (http or https), so
+ * an image-library address works in local development too (ADR-0022).
+ */
+const optionalImageUrl = z
+  .union([imageSrcSchema, z.null()])
+  .optional()
+  .transform((v) => (v ? v : null));
+
 /** A website domain a form may be embedded on: example.com, or *.example.com for its subdomains. */
 export const formDomainSchema = z
   .string()
@@ -135,7 +144,7 @@ export const formContentSchema = z.object({
   afterSubmit: z.enum(FORM_AFTER_SUBMIT).default('message'),
   redirectUrl: optionalHttpsUrl,
   /** Landing pages: an image shown above the form. */
-  imageUrl: optionalHttpsUrl,
+  imageUrl: optionalImageUrl,
 });
 export type FormContent = z.infer<typeof formContentSchema>;
 

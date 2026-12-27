@@ -7,16 +7,16 @@ shows a verified sending domain, the test recorded the DNS check as passed.
 New to Mailora? Start with [Getting started](./getting-started.md), then follow the
 [campaign setup guide](../campaign-guide/index.md) to send your first campaign.
 
-| Area               | Pages                                                                                                                                       |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Your account       | [Getting started](./getting-started.md) · [Organisations and team](./organisations-and-team.md) · [Settings](./settings.md)                 |
-| Your contacts      | [Audiences and contacts](./audiences-and-contacts.md) · [Imports and exports](./imports-and-exports.md) · [Segments](./segments.md)         |
-| Your emails        | [Email builder](./email-builder.md) · [Templates and reusable content](./templates-and-reusable-content.md) · [Brand kits](./brand-kits.md) |
-| Sending            | [Campaigns](./campaigns.md) · [Test emails and scheduling](./test-emails-and-scheduling.md) · [Automations](./automations.md)               |
-| Growing your list  | [Forms](./forms.md)                                                                                                                         |
-| Results            | [Analytics](./analytics.md) · [Deliverability](./deliverability.md)                                                                         |
-| Connecting systems | [Integrations](./integrations.md)                                                                                                           |
-| Your plan          | [Billing](./billing.md)                                                                                                                     |
+| Area               | Pages                                                                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Your account       | [Getting started](./getting-started.md) · [Organisations and team](./organisations-and-team.md) · [Settings](./settings.md)                                         |
+| Your contacts      | [Audiences and contacts](./audiences-and-contacts.md) · [Imports and exports](./imports-and-exports.md) · [Segments](./segments.md)                                 |
+| Your emails        | [Email builder](./email-builder.md) · [Templates and reusable content](./templates-and-reusable-content.md) · [Brand kits](./brand-kits.md) · [Images](./images.md) |
+| Sending            | [Campaigns](./campaigns.md) · [Test emails and scheduling](./test-emails-and-scheduling.md) · [Automations](./automations.md)                                       |
+| Growing your list  | [Forms](./forms.md)                                                                                                                                                 |
+| Results            | [Analytics](./analytics.md) · [Deliverability](./deliverability.md)                                                                                                 |
+| Connecting systems | [Integrations](./integrations.md)                                                                                                                                   |
+| Your plan          | [Billing](./billing.md)                                                                                                                                             |
 
 ## What each role can do
 

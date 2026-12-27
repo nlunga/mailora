@@ -7,6 +7,7 @@ import {
   type BrandKitSummary,
   type DesignDetail,
   type EmailRow,
+  type SavedSection,
   type SavedSectionSummary,
 } from '@mailora/shared';
 import { sql } from 'drizzle-orm';
@@ -51,7 +52,7 @@ const acme = () => ({
 });
 
 describe('saved sections', () => {
-  it('saves a row as version 1 without its link, and lists it with the row', async () => {
+  it('saves a row as version 1 without its link; lists it without the row (AUD-126) and returns the row by id', async () => {
     const t = await tenant(ctx);
     const row = { ...footer(), savedSection: { id: crypto.randomUUID(), version: 9 } };
     const id = await saveSection(t, { name: ' Standard footer ', category: 'footer', row });
@@ -63,8 +64,16 @@ describe('saved sections', () => {
       version: 1,
       updatedBy: { id: t.userId, name: 'Alice' },
     });
-    expect(s!.row).not.toHaveProperty('savedSection');
-    expect(s!.row.columns[0]!.blocks[0]!.type).toBe('text');
+    expect(s).not.toHaveProperty('row');
+    const one = await t.api('GET', `/api/sections/${id}`);
+    expect(one.statusCode).toBe(200);
+    const { section } = one.json<{ section: SavedSection }>();
+    expect(section).toMatchObject({ id, version: 1, name: 'Standard footer' });
+    expect(section.row).not.toHaveProperty('savedSection');
+    expect(section.row.columns[0]!.blocks[0]!.type).toBe('text');
+    // Another organisation's section is not found.
+    const other = await tenant(ctx, 'Bob');
+    expect((await other.api('GET', `/api/sections/${id}`)).statusCode).toBe(404);
   });
 
   it('publishes new versions only from the latest one', async () => {
@@ -75,10 +84,10 @@ describe('saved sections', () => {
     const v2 = await t.api('POST', `/api/sections/${id}/versions`, { basedOn: 1, row: changed });
     expect(v2.statusCode, v2.body).toBe(201);
     expect(v2.json().version).toBe(2);
-    expect((await sections(t))[0]).toMatchObject({
-      version: 2,
-      row: { backgroundColor: '#eeeeee' },
-    });
+    expect((await sections(t))[0]).toMatchObject({ version: 2 });
+    expect(
+      (await t.api('GET', `/api/sections/${id}`)).json<{ section: SavedSection }>().section,
+    ).toMatchObject({ version: 2, row: { backgroundColor: '#eeeeee' } });
 
     // A copy made from version 1 cannot overwrite version 2.
     const stale = await t.api('POST', `/api/sections/${id}/versions`, {

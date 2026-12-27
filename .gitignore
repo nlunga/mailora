@@ -14,6 +14,7 @@ coverage/
 
 # Logs and local data
 *.log
+apps/api/.data/
 npm-debug.log*
 .DS_Store
 

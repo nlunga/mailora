@@ -9,7 +9,7 @@ constrained stack are in [Load tests](../performance/LOAD_TESTS.md).
 
 | Resource       | Budget                                                                      | Production Compose limit | Measured peak under load   |
 | -------------- | --------------------------------------------------------------------------- | ------------------------ | -------------------------- |
-| API process    | ≤ 256 MB steady                                                             | 448 MB                   | 108 MB                     |
+| API process    | ≤ 256 MB steady                                                             | 576 MB                   | 108 MB                     |
 | Worker process | ≤ 384 MB                                                                    | 512 MB                   | 173 MB (sending at 181/s)  |
 | PostgreSQL     | `shared_buffers` 128 MB, 40 connections (`deploy/postgres/postgresql.conf`) | 512 MB                   | 462 MB (mostly page cache) |
 | Nginx          | —                                                                           | 64 MB                    | under 10 MB                |

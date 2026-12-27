@@ -130,6 +130,7 @@ describe('admin portal', () => {
       hasProviderPlan: true,
       subscribers: 3,
       limits: {
+        imageStorageMb: 1000,
         contacts: 2500,
         monthlyEmails: 25000,
         users: 3,

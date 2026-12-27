@@ -2,22 +2,29 @@
  * Reuse inside the builder (ADR-0008): brand kits in the email settings,
  * saved sections in the library, and the saved-section panel for a row.
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   SECTION_CATEGORIES,
   applyBrandKit,
   sectionNameSchema,
   type EmailRow,
+  type SavedSection,
   type SavedSectionSummary,
   type SectionCategory,
 } from '@mailora/shared';
 import { Link } from 'react-router';
 import { Button } from '../../../components/ui/Button';
 import { ApiError } from '../../../lib/api';
-import { useBrandKits, useCreateSection, usePublishSection, useSections } from '../api';
-import { dispatchDrop, startDrag } from './Canvas';
+import {
+  useBrandKits,
+  useCreateSection,
+  usePublishSection,
+  useSectionLoader,
+  useSections,
+} from '../api';
+import { startDrag } from './Canvas';
 import { useBuilder, useStable } from './context';
-import { insertionTarget, type DragPayload } from './drop';
+import { applyDrop, insertionTarget, type DragPayload } from './drop';
 import { Section, SelectInput, TextInput } from './fields';
 import { replaceWithSavedSection, updateRow } from './model';
 
@@ -97,7 +104,13 @@ export function BrandKitSection({ brandKitId }: { brandKitId: string | undefined
 
 export function SavedSectionsGroup() {
   const sections = useSections();
+  const loader = useSectionLoader();
+  const [error, setError] = useState<string | null>(null);
   const { state, dispatch, setDrag, setDropTarget } = useBuilder();
+  const selection = useRef(state.selection);
+  useEffect(() => {
+    selection.current = state.selection;
+  }, [state.selection]);
   if (!sections.data?.length) {
     return (
       <p className="px-4 pb-3 text-xs text-ink-500">
@@ -108,30 +121,59 @@ export function SavedSectionsGroup() {
   }
   return (
     <ul className="flex flex-col gap-1.5 px-3 pb-3">
+      {error && (
+        <li role="alert" className="text-xs text-danger-700">
+          {error}
+        </li>
+      )}
       {sections.data.map((s) => {
-        const payload: DragPayload = {
+        // The row is fetched when the section is about to be used (AUD-126).
+        // The row is fetched when the section is about to be used (AUD-126). The
+        // copy is labelled with the version fetched, which may be newer than
+        // the list's (AUD-429).
+        const payloadFor = (section: SavedSection): DragPayload => ({
           kind: 'saved-section',
-          sectionId: s.id,
-          version: s.version,
-          row: s.row,
-        };
+          sectionId: section.id,
+          version: section.version,
+          row: section.row,
+        });
         return (
           <li key={s.id}>
             <button
               type="button"
               draggable
-              onDragStart={(e) => startDrag(e, payload, setDrag)}
+              onPointerEnter={() => loader.prefetch(s)}
+              onFocus={() => loader.prefetch(s)}
+              onDragStart={(e) => {
+                const cached = loader.cached(s);
+                if (!cached) {
+                  // Not fetched yet (rare: fetched on hover); try again in a moment.
+                  e.preventDefault();
+                  loader.prefetch(s);
+                  return;
+                }
+                startDrag(e, payloadFor(cached), setDrag);
+              }}
               onDragEnd={() => {
                 setDrag(null);
                 setDropTarget(null);
               }}
-              onClick={() =>
-                dispatchDrop(
-                  dispatch,
-                  payload,
-                  insertionTarget(state.doc, state.selection, payload),
-                )
-              }
+              onClick={() => {
+                setError(null);
+                loader.load(s).then(
+                  (section) => {
+                    const payload = payloadFor(section);
+                    // Placed against the email as it is now: it may have changed
+                    // while the row was fetched.
+                    dispatch({
+                      type: 'edit',
+                      apply: (doc) =>
+                        applyDrop(doc, payload, insertionTarget(doc, selection.current, payload)),
+                    });
+                  },
+                  (err: Error) => setError(`Could not add ${s.name}: ${err.message}`),
+                );
+              }}
               aria-label={`Add ${s.name}`}
               title="Drag onto the email, or click to add after the selection."
               className="flex w-full cursor-grab items-center gap-2.5 rounded-md border border-ink-200 bg-white px-2.5 py-2 text-left shadow-xs hover:border-brand-400 hover:bg-brand-50/40 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none"
@@ -244,6 +286,8 @@ function LinkedSection({
 }) {
   const { dispatch, readOnly } = useStable();
   const publish = usePublishSection();
+  const loader = useSectionLoader();
+  const [updating, setUpdating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const link = row.savedSection!;
   const detach = () =>
@@ -282,16 +326,26 @@ function LinkedSection({
             <Button
               size="sm"
               variant="secondary"
-              onClick={() =>
-                dispatch({
-                  type: 'edit',
-                  apply: (d) =>
-                    replaceWithSavedSection(d, row.id, section.row, {
-                      id: section.id,
-                      version: section.version,
-                    }),
-                })
-              }
+              loading={updating}
+              onClick={() => {
+                setError(null);
+                setUpdating(true);
+                loader
+                  .load(section)
+                  .then(
+                    (latest) =>
+                      dispatch({
+                        type: 'edit',
+                        apply: (d) =>
+                          replaceWithSavedSection(d, row.id, latest.row, {
+                            id: latest.id,
+                            version: latest.version,
+                          }),
+                      }),
+                    (err: Error) => setError(`Could not update: ${err.message}`),
+                  )
+                  .finally(() => setUpdating(false));
+              }}
             >
               Update to version {section.version}
             </Button>

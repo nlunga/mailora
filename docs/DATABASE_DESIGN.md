@@ -378,6 +378,12 @@ handlers re-read data under `withTenant`.
 6. Links between tenant tables use composite foreign keys on `(organisation_id, id)`.
 7. Check the plan of any set-based `UPDATE … FROM (subquery)` under RLS with realistic row counts. A nested loop over a subquery is quadratic (AUD-073).
 
+### Image library (migration 0036, ADR-0022)
+
+- `images`: `storage_key` (unique; `xx/<32 base62>.jpg|png|gif`, checked), `name` (1–120), `alt` (≤ 300), `content_type` (`image/jpeg`, `image/png`, `image/gif`), `width`, `height`, `bytes` (bigint, the optimised size), `sha256` (unique per organisation: the same image is stored once), `source` (`upload`, `import`), `source_url`, `created_by_user_id` (set null when the user goes), created and updated at; index `(organisation_id, created_at desc, id desc)` for the list. Forced RLS with all four policies; the app may insert, select and delete, and update only `name`, `alt` and `updated_at` (column grants).
+- `storage_deletions`: keys of files to delete (`storage_key`, `queued_at`, `attempts`, `next_attempt_at`, `last_error`). Filled by the statement-level trigger `images_queue_file_deletion` (`SECURITY DEFINER`) on every image delete, including an organisation's cascade. No privilege for the app; the worker uses `app_storage_deletions_take(limit)` (10-minute lease, `SKIP LOCKED`), `app_storage_deletion_done(ids)` and `app_storage_deletion_failed(id, error)` (backoff up to a day, `infinity` after 20 attempts). Migration 0037: the take function drops a key that has an image row again instead of handing it out; `app_storage_orphans_queue(keys)` queues keys (well-formed only, at most 1,000 a call) that no image row has and are not queued yet, for the worker's daily sweep; index `storage_deletions_key_idx`.
+- `plans.limits.imageStorageMb`: set by the migration (Free 100, Starter 1,000, Professional 5,000, Business 20,000, Enterprise none, other plans 1,000).
+
 ## Planned entities
 
 Provider configs. Each

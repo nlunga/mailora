@@ -201,7 +201,8 @@ export function pageCsp(
   return [
     "default-src 'none'",
     "style-src 'unsafe-inline'",
-    'img-src https: data:',
+    // The organisation's own library images are served from this origin (ADR-0022).
+    "img-src 'self' https: data:",
     `form-action ${formAction.join(' ')}`,
     `frame-ancestors ${ancestors}`,
     "base-uri 'none'",

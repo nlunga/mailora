@@ -13,7 +13,8 @@ they cannot.
 | `deploy/.env` (database passwords)                                                | No             | Password manager                                                                                                                              |
 | `deploy/mailora.env` (`DATA_ENCRYPTION_KEY`, `UNSUBSCRIBE_SECRET`, provider keys) | No             | Password manager. Without `DATA_ENCRYPTION_KEY` every domain needs a new DKIM record; without `UNSUBSCRIBE_SECRET` links in sent emails break |
 | TLS certificates                                                                  | No             | Re-issued by certbot on a new server                                                                                                          |
-| Uploaded images                                                                   | —              | Not stored by Mailora yet: designs reference image addresses                                                                                  |
+| Image-library files (`IMAGE_STORAGE=disk`)                                        | Yes, beside it | `mailora-<time>.images.tar.gz`, taken just after the dump (which is copied off first) and copied after it (ADR-0022)                          |
+| Image-library files (`IMAGE_STORAGE=s3`)                                          | No             | The bucket's versioning or the provider's backups                                                                                             |
 
 ## How backups are made
 
@@ -24,6 +25,8 @@ flowchart LR
   F --> V[pg_restore --list<br/>reads back?]
   V -->|ok| X[MAILORA_BACKUP_COPY_CMD<br/>encrypt with age, copy off server]
   V -->|ok| P[delete backups older<br/>than 14 days]
+  P -->|"tar of the images volume<br/>(*.tmp left out)"| I[*.images.tar.gz]
+  I -->|lists| X
 ```
 
 - Custom-format `pg_dump`, checked by reading it back before anything else happens.

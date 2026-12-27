@@ -31,6 +31,8 @@ import {
   WEBHOOK_TICK_KEY,
   SESSION_CLEANUP_CRON,
   AUDIENCE_COUNTS_CRON,
+  STORAGE_CLEANUP_CRON,
+  STORAGE_SWEEP_CRON,
   PLATFORM_MONITOR_CRON,
   createQueueClient,
   ensureQueues,
@@ -45,6 +47,8 @@ import {
   type JobSender,
 } from './queue.js';
 import { foldAudienceCounts } from './audience-counts.js';
+import { cleanUpStorage, sweepOrphanFiles } from './storage-cleanup.js';
+import type { ImageStore } from '../lib/storage/index.js';
 import { handleBillingTick } from './billing.js';
 import { errorCode, recordPlatformError } from '../lib/platform-errors.js';
 import {
@@ -107,6 +111,8 @@ export interface WorkerOptions {
   billing?: BillingDeps;
   /** Heartbeat and resource warnings (ADR-0017). Tests that drive them directly leave it out. */
   platform?: { provider: string; diskPath: string; version: string | null };
+  /** Image storage (ADR-0022), for deleting files of deleted images. Tests may leave it out. */
+  imageStore?: ImageStore;
   /** Campaign delivery (ADR-0010). Tests that do not deliver leave it out. */
   delivery?: {
     provider: DeliveryProvider;
@@ -388,6 +394,37 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     },
   );
 
+  const imageStore = options.imageStore;
+  if (imageStore) {
+    await boss.work(
+      QUEUES.storageCleanup.name,
+      { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+      async ([job]) => {
+        if (!job) return;
+        const outcome = await cleanUpStorage(options.db, imageStore);
+        if (outcome.failed > 0) {
+          logger.warn({ jobId: job.id, ...outcome }, 'some image files could not be deleted');
+        }
+        return outcome;
+      },
+    );
+    await boss.work(
+      QUEUES.storageSweep.name,
+      { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+      async ([job]) => {
+        if (!job) return;
+        const outcome = await sweepOrphanFiles(options.db, imageStore);
+        if (outcome.queued > 0) {
+          logger.warn(
+            { jobId: job.id, ...outcome },
+            'image files without a row queued for deletion',
+          );
+        }
+        return outcome;
+      },
+    );
+  }
+
   const automationTimer = options.automations
     ? await startAutomations(boss, options, options.automations, schedule)
     : null;
@@ -404,6 +441,10 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     await boss.schedule(QUEUES.analyticsRollup.name, ANALYTICS_ROLLUP_CRON);
     await boss.schedule(QUEUES.sessionCleanup.name, SESSION_CLEANUP_CRON);
     await boss.schedule(QUEUES.audienceCounts.name, AUDIENCE_COUNTS_CRON);
+    if (imageStore) {
+      await boss.schedule(QUEUES.storageCleanup.name, STORAGE_CLEANUP_CRON);
+      await boss.schedule(QUEUES.storageSweep.name, STORAGE_SWEEP_CRON);
+    }
   }
 
   logger.info({ queues: Object.values(QUEUES).map((q) => q.name) }, 'worker started');

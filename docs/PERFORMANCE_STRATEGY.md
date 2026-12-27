@@ -273,7 +273,7 @@ This Mac, local PostgreSQL, through the API routes in-process (one after another
 
 ### Production packaging (slice 21a, 2026-12-26)
 
-- Memory limits per container (ADR-0018, `docs/deployment/scaling.md`): postgres 512 MB, api 448 MB (heap 192 MB + render thread 128 MB), worker 512 MB (heap 224 MB + render thread 160 MB), nginx 64 MB; about 500 MB left for the OS and page cache on 2 GB. The render thread's own heap counts against the container limit (independent review).
+- Memory limits per container (ADR-0018, `docs/deployment/scaling.md`): postgres 512 MB, api 576 MB (heap 192 MB + render thread 128 MB + image optimisation up to about 230 MB plus four waiting uploads of up to 10 MiB, ADR-0022; 448 MB before slice 11b), worker 512 MB (heap 224 MB + render thread 160 MB), nginx 64 MB; about 370 MB left for the OS and page cache on 2 GB. The render thread's own heap counts against the container limit (independent review).
 - Idle on a workstation: about 190 MB for all five containers. PostgreSQL tuned for 2 GB (`shared_buffers` 128 MB, 40 connections, `work_mem` 4 MB, slow statements over 500 ms logged).
 - Nginx serves hashed assets with a year's caching and gzip, `index.html` uncached; imports stream to the API without buffering.
 - Measurements under load in memory-limited containers come in slice 21b.
