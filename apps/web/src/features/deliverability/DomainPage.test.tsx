@@ -127,10 +127,104 @@ describe('DomainPage', () => {
     expect(await screen.findByText(/scheduled or sending use this domain/)).toBeInTheDocument();
   });
 
+  it('rotates the DKIM key of a verified domain, shows the new record, and can cancel (ADR-0035)', async () => {
+    const verified = {
+      ready: true,
+      dkim: { status: 'verified' as const, selector: 'mailora-1a2b3c4d' },
+      issues: [],
+    };
+    const next = {
+      purpose: 'dkim_next' as const,
+      type: 'TXT' as const,
+      name: 'mailora-99aa88bb._domainkey.example.com',
+      value: 'v=DKIM1; k=rsa; p=MIIBnew',
+      required: false,
+      done: false,
+    };
+    const rotating = domain({
+      ...verified,
+      dkimRotation: {
+        selector: 'mailora-99aa88bb',
+        status: 'not_found',
+        requestedAt: new Date().toISOString(),
+      },
+      records: [...domain().records, next],
+    });
+    let state: 'idle' | 'rotating' = 'idle';
+    const calls: string[] = [];
+    open('owner', {
+      [`GET /api/sending-domains/${DOMAIN_ID}`]: () => ({
+        status: 200,
+        body: state === 'rotating' ? rotating : domain(verified),
+      }),
+      [`POST /api/sending-domains/${DOMAIN_ID}/dkim-rotation`]: () => {
+        calls.push('start');
+        state = 'rotating';
+        return { status: 201, body: rotating };
+      },
+      [`DELETE /api/sending-domains/${DOMAIN_ID}/dkim-rotation`]: () => {
+        calls.push('cancel');
+        state = 'idle';
+        return { status: 200, body: domain(verified) };
+      },
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Rotate DKIM key' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create a new key?' }));
+    expect(await screen.findByRole('heading', { name: 'New DKIM key' })).toBeInTheDocument();
+    expect(screen.getByText('mailora-99aa88bb._domainkey.example.com')).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Copy New DKIM key record value' }),
+    ).toBeInTheDocument();
+    expect(calls).toEqual(['start']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel rotation' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel the new key?' }));
+    expect(await screen.findByRole('button', { name: 'Rotate DKIM key' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'New DKIM key' })).toBeNull();
+    expect(calls).toEqual(['start', 'cancel']);
+  });
+
+  it('no longer offers cancelling once the new record is found', async () => {
+    open('owner', {
+      [`GET /api/sending-domains/${DOMAIN_ID}`]: () => ({
+        status: 200,
+        body: domain({
+          ready: true,
+          dkim: { status: 'verified', selector: 'mailora-1a2b3c4d' },
+          dkimRotation: {
+            selector: 'mailora-99aa88bb',
+            status: 'verified',
+            requestedAt: new Date().toISOString(),
+          },
+          issues: [],
+        }),
+      }),
+    });
+    expect(await screen.findByRole('heading', { name: 'DKIM key' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancel rotation' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Rotate DKIM key' })).toBeNull();
+  });
+
+  it('offers rotation only once the domain is verified, and only to managers', async () => {
+    open('owner');
+    expect(await screen.findByRole('heading', { name: 'example.com' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rotate DKIM key' })).toBeNull();
+  });
+
   it('is read-only for members who cannot manage domains', async () => {
-    open('read_only');
+    open('read_only', {
+      [`GET /api/sending-domains/${DOMAIN_ID}`]: () => ({
+        status: 200,
+        body: domain({
+          ready: true,
+          dkim: { status: 'verified', selector: 'mailora-1a2b3c4d' },
+          issues: [],
+        }),
+      }),
+    });
     expect(await screen.findByRole('heading', { name: 'example.com' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Check now' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Rotate DKIM key' })).toBeNull();
   });
 });

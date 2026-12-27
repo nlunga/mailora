@@ -98,6 +98,9 @@ sequenceDiagram
   only in the worker. Losing that key means new keys and new DNS records for every domain.
 - **SMTP relay:** Mailora signs every message with the domain's key. **SES:** SES signs with the same
   key once the identity is verified.
+- **Key rotation (ADR-0035):** a second key under a new selector, published beside the current one;
+  each check looks it up, and once found the domain switches (SES is given the new key first). The
+  old record stays a week, for mail signed before the switch.
 - **SPF and DMARC** are checked and explained, but only DKIM is required: DKIM alignment alone
   satisfies DMARC. Suggested start: `v=DMARC1; p=none; adkim=r; aspf=r`.
 - **Checks** run on creation, on "Check now", hourly for new domains and twice a day for the rest. A

@@ -11,13 +11,23 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
 import { timeAgo } from '../../lib/time';
 import { useCan } from '../auth/session';
-import { useCheckDomain, useDeleteDomain, useSendingDomain } from './api';
+import {
+  useCancelDkimRotation,
+  useCheckDomain,
+  useDeleteDomain,
+  useSendingDomain,
+  useStartDkimRotation,
+} from './api';
 import { domainState, dmarcLabel, spfLabel } from './status';
 
 const PURPOSE: Record<DnsRecordInstruction['purpose'], { title: string; why: string }> = {
   dkim: {
     title: 'DKIM',
     why: 'Proves you control the domain and lets receivers check every email really came from you. Required.',
+  },
+  dkim_next: {
+    title: 'New DKIM key',
+    why: 'The key Mailora switches to once this record is found. Add it beside the current DKIM record; do not replace that one.',
   },
   spf: {
     title: 'SPF',
@@ -99,6 +109,8 @@ export default function DomainPage() {
   const domain = useSendingDomain(id);
   const check = useCheckDomain();
   const remove = useDeleteDomain();
+  const startRotation = useStartDkimRotation();
+  const cancelRotation = useCancelDkimRotation();
   const [error, setError] = useState<string | null>(null);
 
   if (domain.isPending) {
@@ -220,6 +232,56 @@ export default function DomainPage() {
           ))}
         </ul>
       </Card>
+
+      {canManage && (d.dkim.status === 'verified' || d.dkimRotation) && (
+        <Card className="p-5">
+          <h2 className="text-base font-semibold text-ink-900">DKIM key</h2>
+          {d.dkimRotation ? (
+            <>
+              <p className="mt-1 text-sm text-ink-500">
+                A new key is waiting for its record (shown above as New DKIM key). Mailora switches
+                to it as soon as the record is found; until then your emails are signed with the
+                current key. Until the record is found, cancelling discards the new key.
+              </p>
+              {d.dkimRotation.status !== 'verified' && (
+                <div className="mt-3">
+                  <ConfirmButton
+                    confirmLabel="Cancel the new key?"
+                    loading={cancelRotation.isPending}
+                    onConfirm={() => {
+                      setError(null);
+                      cancelRotation.mutate(d.id, { onError: (err) => setError(err.message) });
+                    }}
+                  >
+                    Cancel rotation
+                  </ConfirmButton>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="mt-1 text-sm text-ink-500">
+                Replace the key that signs your emails, for example once a year or if you think it
+                was exposed. You publish one new DNS record beside the current one; sending carries
+                on throughout.
+              </p>
+              <div className="mt-3">
+                <ConfirmButton
+                  variant="secondary"
+                  confirmLabel="Create a new key?"
+                  loading={startRotation.isPending}
+                  onConfirm={() => {
+                    setError(null);
+                    startRotation.mutate(d.id, { onError: (err) => setError(err.message) });
+                  }}
+                >
+                  Rotate DKIM key
+                </ConfirmButton>
+              </div>
+            </>
+          )}
+        </Card>
+      )}
     </div>
   );
 }

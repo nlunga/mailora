@@ -372,6 +372,20 @@
       "when": 1798410295667,
       "tag": "0052_reseal",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1798412757371,
+      "tag": "0053_dkim_rotation",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1798412758517,
+      "tag": "0054_dkim_rotation_reseal",
+      "breakpoints": true
     }
   ]
 }

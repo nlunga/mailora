@@ -622,6 +622,19 @@ Severity scale: P0 critical · P1 high · P2 medium · P3 low · P4 informationa
 | AUD-577 | P4 | The remaining count stopped at 500 (independent review, slice F1) | `jobs/reseal.ts` | Fixed: counted in full |
 | AUD-578 | P4 | Any prefix listed every organisation holding a secret (independent review, slice F1) | `drizzle/0052_reseal.sql` | Fixed: only a key prefix accepted |
 | AUD-579 | P4 | Key ids are stable, so dumps show whether two environments share a key (independent review, slice F1) | ADR-0034 | Accepted: documented; environments must not share keys anyway |
+| AUD-580 | P3 | A new record found but not switched to (a provider refusal) showed as published while the page still asked to publish it, and verified domains are checked only twice a day (independent review, slice F2) | `modules/domains/service.ts`, `drizzle/0054_dkim_rotation_reseal.sql` | Fixed: a warning that the switch is being retried; hourly checks in a rotation's first week |
+| AUD-581 | P3 | Cancelling after SES took the new key (a switch whose database write failed) forgot that selector, so the domain looked taken and its identity could never be removed (independent review, slice F2) | `modules/domains/routes.ts`, `DomainPage.tsx` | Fixed: no cancelling once the new record is found |
+| AUD-582 | P3 | Advice to rotate an exposed key then kept the exposed key's record a week (independent review, slice F2) | `modules/domains/service.ts`, `docs/user-manual/deliverability.md` | Fixed: remove it at once after an exposure |
+| AUD-583 | P3 | The new record was badged Recommended, as if optional (independent review, slice F2) | `modules/domains/service.ts` | Fixed: Needed |
+| AUD-584 | P3 | No test that data key rotation covers a pending next key (migration 0054) (independent review, slice F2) | `test/reseal.test.ts` | Fixed: added |
+| AUD-585 | P4 | A check that lost a race to another's switch wrote the old key's DKIM result over the switched row (independent review, slice F2) | `jobs/domains.ts` | Fixed: re-read when changed |
+| AUD-586 | P4 | Starting or cancelling could wait past the statement timeout for a check talking to SES under the row lock (independent review, slice F2) | `modules/domains/routes.ts` | Fixed: 3-second lock timeout, then a 409 to try again |
+| AUD-587 | P4 | A refused request left the domain page out of date (independent review, slice F2) | `web/features/deliverability/api.ts` | Fixed: refreshed when settled |
+| AUD-588 | P4 | The keep-until date was a bare UTC date (independent review, slice F2) | `modules/domains/service.ts` | Fixed: date and time, UTC |
+| AUD-589 | P4 | A second rotation within a week forgot the first's old record (independent review, slice F2) | `modules/domains/routes.ts` | Fixed: one rotation a week |
+| AUD-590 | P4 | A rollback mid-rotation leaves an older release's reseal count above zero (independent review, slice F2) | `docs/deployment/operations.md` | Fixed: documented |
+| AUD-591 | P4 | The RSA key is generated before the permission check (independent review, slice F2) | `modules/domains/routes.ts` | Accepted: as for adding a domain; rate limited |
+| AUD-592 | P4 | The copy promised sending throughout and an immediate switch (independent review, slice F2) | `docs/user-manual/deliverability.md`, `DomainPage.tsx`, ADR-0035 | Fixed: reworded |
 
 Counts (452 findings, AUD-001 to AUD-452, counted by script from the table above; "partly fixed" counts as open): P0 0 · P1 8 (all fixed) · P2 56 (all fixed) · P3 154 (145 fixed, 5 mitigated, 1 accepted, 1 superseded: AUD-058, 2 open) · P4 234 (163 fixed or closed, 7 mitigated, 46 accepted, 16 open, 2 partly fixed: AUD-037, AUD-451).
 

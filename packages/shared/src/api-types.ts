@@ -583,7 +583,7 @@ export interface CampaignTestSent {
 
 export interface DnsRecordInstruction {
   /** What the record is for. */
-  purpose: 'dkim' | 'spf' | 'dmarc' | 'mail_from_mx' | 'mail_from_spf';
+  purpose: 'dkim' | 'dkim_next' | 'spf' | 'dmarc' | 'mail_from_mx' | 'mail_from_spf';
   type: 'TXT' | 'MX';
   /** Full name (for DNS hosts that want the bare host part, strip the domain). */
   name: string;
@@ -608,10 +608,21 @@ export interface SendingDomain {
   /** Campaigns can send from this domain (and its subdomains). */
   ready: boolean;
   dkim: { status: DkimStatus; selector: string };
+  /** A DKIM key rotation waiting for its record (ADR-0035); null when none. */
+  dkimRotation: { selector: string; status: DkimStatus; requestedAt: string } | null;
+  /**
+   * The selector before the last rotation, for 30 days after it: its record
+   * should stay published until `removableAfter`, then be removed.
+   */
+  previousDkim: {
+    selector: string;
+    recordName: string;
+    rotatedAt: string;
+    removableAfter: string;
+  } | null;
   spf: { status: SpfStatus; detail: DomainCheckDetail | null; lookups: number | null };
   dmarc: { status: DmarcStatus; detail: DomainCheckDetail | null };
   provider: { status: ProviderDomainStatus; detail: DomainCheckDetail | null };
-  /** The custom MAIL FROM domain (ADR-0032); null when the provider uses none (an SMTP relay). */
   /**
    * The custom MAIL FROM domain (SES only, ADR-0032): `status` is SES's answer
    * about the MX record, `spfPublished` Mailora's own lookup of the TXT record.

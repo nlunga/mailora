@@ -30,6 +30,13 @@ export const SEALED_COLUMNS = [
     context: (org: string, id: string) => dkimKeyContext(org, id),
   },
   {
+    // A DKIM rotation's next key (ADR-0035), under the same row context.
+    table: 'sending_domains',
+    id: 'id',
+    column: 'dkim_next_private_key_enc',
+    context: (org: string, id: string) => dkimKeyContext(org, id),
+  },
+  {
     table: 'automations',
     id: 'id',
     column: 'webhook_secret_enc',

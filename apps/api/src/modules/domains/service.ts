@@ -25,6 +25,25 @@ export interface DomainViewOptions {
 
 export const DMARC_STARTER = 'v=DMARC1; p=none; adkim=r; aspf=r';
 
+/**
+ * After a DKIM rotation (ADR-0035) the old record stays a week: receivers may
+ * still check mail signed before the switch (delayed, retried, forwarded).
+ * The page mentions it for 30 days.
+ */
+export const PREVIOUS_DKIM_KEEP_MS = 7 * 24 * 3600_000;
+export const PREVIOUS_DKIM_SHOWN_MS = 30 * 24 * 3600_000;
+
+function previousDkim(row: SendingDomainRow, now = Date.now()) {
+  if (!row.dkimPreviousSelector || !row.dkimRotatedAt) return null;
+  if (now - row.dkimRotatedAt.getTime() > PREVIOUS_DKIM_SHOWN_MS) return null;
+  return {
+    selector: row.dkimPreviousSelector,
+    recordName: dkimRecordName(row.dkimPreviousSelector, row.domain),
+    rotatedAt: row.dkimRotatedAt.toISOString(),
+    removableAfter: new Date(row.dkimRotatedAt.getTime() + PREVIOUS_DKIM_KEEP_MS).toISOString(),
+  };
+}
+
 export function domainRecords(
   row: SendingDomainRow,
   options: DomainViewOptions,
@@ -39,6 +58,18 @@ export function domainRecords(
       done: row.dkimStatus === 'verified',
     },
   ];
+  // A rotation's new key (ADR-0035): published beside the current one.
+  if (row.dkimNextSelector && row.dkimNextPublicKey) {
+    records.push({
+      purpose: 'dkim_next',
+      type: 'TXT',
+      name: dkimRecordName(row.dkimNextSelector, row.domain),
+      value: dkimRecordValue(row.dkimNextPublicKey),
+      // Not needed to send, but needed to finish the rotation.
+      required: true,
+      done: row.dkimNextStatus === 'verified',
+    });
+  }
   // Without a platform include, suggesting an SPF record could break the
   // domain's other mail (its own mail servers): only explained, not prescribed.
   if (options.spfInclude) {
@@ -119,6 +150,37 @@ export function domainIssues(row: SendingDomainRow, options: DomainViewOptions):
       break;
     case 'verified':
       break;
+  }
+
+  if (row.dkimNextSelector) {
+    const nextName = dkimRecordName(row.dkimNextSelector, row.domain);
+    if (row.dkimNextStatus === 'verified') {
+      // Found, but the switch did not happen (the provider refused or failed).
+      add(
+        'warning',
+        'DKIM_ROTATION_STUCK',
+        `Mailora found the new DKIM record at ${nextName} but could not switch to the new key yet. It tries again at the next check; your emails are signed with the current key until then. Contact support if this stays.`,
+      );
+    } else {
+      add(
+        row.dkimNextStatus === 'mismatch' ? 'warning' : 'info',
+        'DKIM_ROTATION_PENDING',
+        row.dkimNextStatus === 'mismatch'
+          ? `The record at ${nextName} does not hold the new key. Copy the value again exactly, as one TXT record.`
+          : `Publish the new DKIM record at ${nextName}, keeping the current one. Mailora looks for it every hour during the first week (or now, with Check now) and then switches to the new key; until then your emails are signed with the current key.`,
+      );
+    }
+  }
+  const previous = previousDkim(row);
+  if (previous) {
+    const removable = Date.now() >= Date.parse(previous.removableAfter);
+    add(
+      'info',
+      'DKIM_ROTATED',
+      removable
+        ? `Mailora signs with the new DKIM key. You can now remove the old record at ${previous.recordName}.`
+        : `Mailora signs with the new DKIM key. Keep the old record at ${previous.recordName} until ${previous.removableAfter.slice(0, 16).replace('T', ' ')} UTC: emails sent before the switch may still be checked against it. If the old key was exposed, remove it now instead.`,
+    );
   }
 
   if (row.dkimStatus === 'verified') {
@@ -231,6 +293,15 @@ export function domainView(row: SendingDomainRow, options: DomainViewOptions): S
     domain: row.domain,
     ready: isDomainReady(row),
     dkim: { status: row.dkimStatus, selector: row.dkimSelector },
+    dkimRotation:
+      row.dkimNextSelector && row.dkimNextStatus && row.dkimRotationRequestedAt
+        ? {
+            selector: row.dkimNextSelector,
+            status: row.dkimNextStatus,
+            requestedAt: row.dkimRotationRequestedAt.toISOString(),
+          }
+        : null,
+    previousDkim: previousDkim(row),
     spf: { status: row.spfStatus, detail: row.spfDetail, lookups: row.spfLookups },
     dmarc: { status: row.dmarcStatus, detail: row.dmarcDetail },
     provider: { status: row.providerStatus, detail: row.providerDetail },

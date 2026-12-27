@@ -135,6 +135,7 @@ const ACTIVITY: Record<string, string> = {
   'segment.created': 'Segment created',
   'sending_domain.verified': 'Sending domain verified',
   'sending_domain.verification_lost': 'Sending domain no longer verified',
+  'sending_domain.dkim_rotated': 'DKIM key rotated',
   'automation.published': 'Automation published',
   'automation.paused': 'Automation paused',
   'automation.resumed': 'Automation resumed',

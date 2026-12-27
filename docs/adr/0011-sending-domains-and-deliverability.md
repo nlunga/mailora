@@ -123,6 +123,7 @@ Measured over 100,002 sends in one organisation: 197 ms (docs/PERFORMANCE_STRATE
   records with copy buttons and explains each issue in plain language.
 - Rotating `DATA_ENCRYPTION_KEY`: built in ADR-0034 (key ids in sealed values, previous keys, a
   worker job that seals everything again).
-- Out of scope, recorded on the roadmap: key rotation per domain, custom MAIL FROM / SPF
+- Key rotation per domain: built in ADR-0035 (a second selector, switched to once found).
+- Out of scope, recorded on the roadmap: custom MAIL FROM / SPF
   alignment for SES, custom tracking domains (slice 15), DMARC aggregate reports, sending quotas
   (billing slice), and seed-list or inbox placement tests.

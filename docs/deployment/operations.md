@@ -213,6 +213,10 @@ sending domain a new DKIM key, rotate every webhook secret, and ask customers to
 again. Keep the previous key configured for as short a time as possible: while it is, someone who
 holds it and can write to the database could plant values that the worker carries over.
 
+**A DKIM key rotation in progress** (ADR-0035) during a rollback to a release before it: the
+older release's reseal job does not know the next-key column, so a data key rotation's remaining
+count stays above zero until that DKIM rotation is cancelled or finishes.
+
 **Rollbacks during a rotation** are not possible: the previous release does not know the new key
 (and cannot read the new `v2.` format). Once a rotation has run, a release from before ADR-0034
 can no longer be rolled back to at all, since resealed values use that format. Outside a rotation

@@ -532,4 +532,6 @@ export interface DomainCheckJob {
 export interface DomainRemoveJob {
   domain: string;
   selector: string;
+  /** A rotation's next and previous selectors (ADR-0035); absent in older jobs. */
+  otherSelectors?: string[];
 }

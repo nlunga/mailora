@@ -1654,6 +1654,39 @@ balanced HTML (Outlook comments included) in every layout tried.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
 
+## 2026-12-28: Slice F2, DKIM key rotation (ADR-0035, migrations 0053 and 0054)
+
+### Self-review
+
+- **Provider behaviour:** AWS does not document what a verified identity does while it confirms a
+  changed BYODKIM key, so Mailora switches only after its own lookup finds the record and keeps
+  the domain in service for 72 hours while SES still sends for it.
+- **Ownership:** identities under any of the domain's own selectors count as Mailora's, so an
+  interrupted switch is finished rather than reported as someone else's domain.
+- **Mutation checks before the review:** 13 of 17 caught; four tests added for the survivors (a
+  rotation replaced during a check, the sync accepting the next selector, the removal job's
+  selectors, the wrong-record warning).
+
+### Independent review
+
+No P1 or P2. Five P3s and eight P4s, recorded as AUD-580 to AUD-592. The reviewer checked tenant
+isolation and permissions, moving the sealed key between columns with the same context, reseal
+racing the switch, migration 0054 against 0052 on a fresh database, the constraints on a live
+table, deadlocks, the guarded write, sync racing the switch, an unregistered identity, relay
+signing in flight, the grace rule and rollback, and found them sound.
+
+- **AUD-580 to AUD-584 (P3), fixed:** a found but unswitched record shown and retried hourly; no
+  cancelling once found; remove an exposed key's record at once; the new record marked needed; a
+  test for the next key's data key rotation.
+- **AUD-585 to AUD-592 (P4):** seven fixed (re-read after a lost race, a lock timeout, refreshed
+  after refusals, a dated time, one rotation a week, the rollback note, the copy), one accepted
+  (key generation before the permission check, as when adding a domain).
+- **Migration 0054** was changed after it was applied (the due-checks function): applied again by
+  hand to the dev, test and E2E databases and its recorded hash updated.
+- **Mutation checks of the fixes:** 7 of 7 caught, after a test for a check losing a race.
+
+The fixes were verified by tests and mutation checks, but not re-reviewed.
+
 ## 2026-12-28: Slice F1, data key rotation (ADR-0034, migration 0052)
 
 ### Self-review

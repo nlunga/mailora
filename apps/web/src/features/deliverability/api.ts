@@ -49,7 +49,8 @@ function useDomainMutation<TInput, TResult>(fn: (input: TInput) => Promise<TResu
   const orgId = useOrgKey();
   return useMutation({
     mutationFn: fn,
-    onSuccess: () =>
+    // Settled, not only on success: a refusal (409) often means the page is out of date.
+    onSettled: () =>
       queryClient.invalidateQueries({ queryKey: ['organisation', orgId, 'deliverability'] }),
   });
 }
@@ -69,6 +70,19 @@ export function useCheckDomain() {
 export function useDeleteDomain() {
   return useDomainMutation((id: string) =>
     api<void>(`/api/sending-domains/${id}`, { method: 'DELETE' }),
+  );
+}
+
+/** DKIM key rotation (ADR-0035): start one, or cancel one not yet switched. */
+export function useStartDkimRotation() {
+  return useDomainMutation((id: string) =>
+    api<SendingDomain>(`/api/sending-domains/${id}/dkim-rotation`, { method: 'POST' }),
+  );
+}
+
+export function useCancelDkimRotation() {
+  return useDomainMutation((id: string) =>
+    api<SendingDomain>(`/api/sending-domains/${id}/dkim-rotation`, { method: 'DELETE' }),
   );
 }
 

@@ -41,7 +41,7 @@ permission on every organisation route; the web app only hides what a role canno
 
 ## Application API
 
-The 235 routes the web app and the super-admin portal use (session cookie, origin
+The 237 routes the web app and the super-admin portal use (session cookie, origin
 check on changes), plus the public endpoints marked "no session". Paths are as registered;
 `:name` is a path parameter.
 
@@ -385,6 +385,8 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 | GET | `/api/sending-domains/:id` |
 | DELETE | `/api/sending-domains/:id` |
 | POST | `/api/sending-domains/:id/check` |
+| POST | `/api/sending-domains/:id/dkim-rotation` |
+| DELETE | `/api/sending-domains/:id/dkim-rotation` |
 
 ### Super-admin portal
 

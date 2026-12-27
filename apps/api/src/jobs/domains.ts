@@ -5,14 +5,23 @@
  *
  * A DNS lookup that fails (timeout, server failure) keeps the last known
  * status rather than taking a working domain out of service.
+ *
+ * During a DKIM key rotation (ADR-0035) the next key's record is looked up
+ * too; once it is found, the provider is given the new key and the domain
+ * switches to it, before the usual checks run on the new key.
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { isDomainReady, type DkimStatus, type DmarcStatus, type SpfStatus } from '@mailora/shared';
 import type { Database } from '../db/client.js';
 import { sendingDomains } from '../db/schema/index.js';
 import { withTenant } from '../db/tenant.js';
 import { dkimKeyContext } from '../delivery/dkim.js';
-import { checkDomainDns, checkMailFromSpf, type TxtResolver } from '../delivery/dns-check.js';
+import {
+  checkDkim,
+  checkDomainDns,
+  checkMailFromSpf,
+  type TxtResolver,
+} from '../delivery/dns-check.js';
 import type { ProviderDomainResult, ProviderDomains } from '../delivery/provider-domains.js';
 import { recordAudit } from '../lib/audit.js';
 import type { SecretBox } from '../lib/secret-box.js';
@@ -36,6 +45,10 @@ export type DomainCheckOutcome =
       dmarc: DmarcStatus;
       /** An SES error name from setting MAIL FROM (ADR-0032), for the log. */
       mailFromError?: string;
+      /** The domain switched to its next DKIM key (ADR-0035). */
+      rotated?: boolean;
+      /** Why a found next key was not switched to: a provider error's name, or `not_owned`. */
+      rotationError?: string;
     };
 
 const keep = <T extends string>(next: T, previous: T): T =>
@@ -50,10 +63,43 @@ export async function handleDomainCheck(
     eq(sendingDomains.organisationId, job.organisationId),
     eq(sendingDomains.id, job.domainId),
   );
-  const [row] = await withTenant(deps.db, ctx, (tx) =>
-    tx.select().from(sendingDomains).where(scope),
-  );
-  if (!row) return { status: 'skipped', reason: 'domain deleted' };
+  const read = () =>
+    withTenant(deps.db, ctx, (tx) => tx.select().from(sendingDomains).where(scope));
+  const [first] = await read();
+  if (!first) return { status: 'skipped', reason: 'domain deleted' };
+  let row: typeof sendingDomains.$inferSelect = first;
+
+  // A rotation's next key: switched to once its record is found.
+  let rotated = false;
+  let rotationError: string | undefined;
+  let nextStatus: DkimStatus | null = null;
+  const nextSelector = row.dkimNextSelector;
+  if (nextSelector && row.dkimNextPublicKey) {
+    const found = await checkDkim(deps.resolver, row.domain, nextSelector, row.dkimNextPublicKey);
+    nextStatus = keep(found, row.dkimNextStatus ?? 'unchecked');
+    if (nextStatus === 'verified') {
+      try {
+        const result = await switchToNextKey(deps, ctx, scope, nextSelector);
+        if (result === 'rotated') {
+          rotated = true;
+          const [after] = await read();
+          if (!after) return { status: 'skipped', reason: 'domain deleted' };
+          row = after;
+        } else if (result === 'not_owned') {
+          rotationError = 'not_owned';
+        } else {
+          // Changed meanwhile (cancelled, replaced, or switched by another
+          // run): carry on with the row as it is now.
+          const [now] = await read();
+          if (!now) return { status: 'skipped', reason: 'domain deleted' };
+          row = now;
+        }
+      } catch (err) {
+        // SES refused or failed: the rotation waits for the next check.
+        rotationError = String((err as { name?: unknown }).name ?? 'Error').slice(0, 64);
+      }
+    }
+  }
 
   const dns = await checkDomainDns(deps.resolver, row, { spfInclude: deps.spfInclude });
   const dkim = keep(dns.dkim, row.dkimStatus);
@@ -77,6 +123,10 @@ export async function handleDomainCheck(
         domain: current.domain,
         selector: current.dkimSelector,
         privateKeyPem,
+        otherSelectors: [current.dkimNextSelector, current.dkimPreviousSelector].filter(
+          (s): s is string => !!s,
+        ),
+        rotatedAt: current.dkimRotatedAt,
       });
     });
     if (!synced) return { status: 'skipped', reason: 'domain deleted' };
@@ -118,6 +168,14 @@ export async function handleDomainCheck(
           mailFromStatus: mailFrom?.status ?? null,
         }),
     mailFromSpfFound,
+    // Only if the same rotation is still in progress: one started or
+    // cancelled since this check read the row is left as it is.
+    ...(nextSelector && nextStatus && !rotated
+      ? {
+          dkimNextStatus: sql<DkimStatus>`case when ${sendingDomains.dkimNextSelector} = ${nextSelector}
+            then ${nextStatus} else ${sendingDomains.dkimNextStatus} end`,
+        }
+      : {}),
   };
   const wasReady = isDomainReady(row);
   const ready = isDomainReady(next);
@@ -151,7 +209,76 @@ export async function handleDomainCheck(
     spf: next.spfStatus,
     dmarc: next.dmarcStatus,
     ...(mailFromError ? { mailFromError } : {}),
+    ...(rotated ? { rotated } : {}),
+    ...(rotationError ? { rotationError } : {}),
   };
+}
+
+/**
+ * The switch (ADR-0035), under the row's lock: the provider gets the new key
+ * first, then the row takes it as current and keeps the old selector, whose
+ * record can be removed a week later. A rotation cancelled or replaced
+ * meanwhile is left alone.
+ */
+async function switchToNextKey(
+  deps: DomainCheckDeps,
+  ctx: { organisationId: string; userId: null },
+  scope: ReturnType<typeof and>,
+  nextSelector: string,
+): Promise<'rotated' | 'not_owned' | 'changed'> {
+  return withTenant(deps.db, ctx, async (tx) => {
+    const [current] = await tx.select().from(sendingDomains).where(scope).for('update');
+    if (
+      !current ||
+      current.dkimNextSelector !== nextSelector ||
+      !current.dkimNextPublicKey ||
+      !current.dkimNextPrivateKeyEnc
+    ) {
+      return 'changed';
+    }
+    const context = dkimKeyContext(current.organisationId, current.id);
+    const result = await deps.providerDomains.rotate({
+      domain: current.domain,
+      selector: nextSelector,
+      privateKeyPem: deps.secretBox.open(current.dkimNextPrivateKeyEnc, context),
+      otherSelectors: [current.dkimSelector, current.dkimPreviousSelector].filter(
+        (s): s is string => !!s,
+      ),
+    });
+    if (result === 'not_owned') return 'not_owned';
+    const now = new Date();
+    await tx
+      .update(sendingDomains)
+      .set({
+        dkimSelector: nextSelector,
+        dkimPublicKey: current.dkimNextPublicKey,
+        // Sealed under the same row context: moved, not opened and sealed again.
+        dkimPrivateKeyEnc: current.dkimNextPrivateKeyEnc,
+        dkimStatus: 'verified',
+        dkimNextSelector: null,
+        dkimNextPublicKey: null,
+        dkimNextPrivateKeyEnc: null,
+        dkimNextStatus: null,
+        dkimRotationRequestedAt: null,
+        dkimPreviousSelector: current.dkimSelector,
+        dkimRotatedAt: now,
+        updatedAt: now,
+      })
+      .where(scope);
+    await recordAudit(tx, {
+      organisationId: current.organisationId,
+      actorUserId: null,
+      action: 'sending_domain.dkim_rotated',
+      targetType: 'sending_domain',
+      targetId: current.id,
+      metadata: {
+        domain: current.domain,
+        selector: nextSelector,
+        previousSelector: current.dkimSelector,
+      },
+    });
+    return 'rotated';
+  });
 }
 
 export async function handleDomainRemove(

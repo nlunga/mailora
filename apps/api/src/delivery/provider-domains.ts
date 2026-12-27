@@ -9,6 +9,10 @@
  *   An identity Mailora did not create with this key is never changed.
  *   Its MAIL FROM domain is set to `bounce.<domain>` (ADR-0032), falling back
  *   to SES's own while the records are missing, so sending never depends on it.
+ *   A key rotation (ADR-0035) gives SES the new selector and key once the
+ *   customer's new record is found; an identity under any of the domain's
+ *   selectors (current, next, previous) is Mailora's, so a switch SES took but
+ *   the database did not record never makes the domain look taken.
  */
 import { createPrivateKey } from 'node:crypto';
 import {
@@ -36,12 +40,36 @@ export interface ProviderDomains {
     domain: string;
     selector: string;
     privateKeyPem: string;
+    /** The domain's other selectors (a rotation's next or previous, ADR-0035). */
+    otherSelectors?: readonly string[];
+    /** When the key was last rotated: SES may take a while to confirm the new one. */
+    rotatedAt?: Date | null;
   }): Promise<ProviderDomainResult>;
-  remove(domain: { domain: string; selector: string }): Promise<void>;
+  /**
+   * Switch the provider to the next key (ADR-0035). `not_registered`: the
+   * provider has no identity yet (the next sync registers the new key);
+   * `not_owned`: not Mailora's to change.
+   */
+  rotate(domain: {
+    domain: string;
+    selector: string;
+    privateKeyPem: string;
+    otherSelectors: readonly string[];
+  }): Promise<'rotated' | 'not_registered' | 'not_owned'>;
+  remove(domain: {
+    domain: string;
+    selector: string;
+    otherSelectors?: readonly string[];
+  }): Promise<void>;
 }
+
+/** SES keeps looking for a DKIM record for up to 72 hours. */
+export const ROTATION_GRACE_MS = 72 * 3600_000;
 
 export const relayProviderDomains: ProviderDomains = {
   sync: async () => ({ status: 'not_applicable', detail: null, mailFrom: null }),
+  // Mailora signs each message itself: the switch is the database's alone.
+  rotate: async () => 'rotated',
   remove: async () => {},
 };
 
@@ -80,11 +108,27 @@ export interface SesIdentity {
   mailFromBehavior: string | null;
 }
 
-const ownedBy = (identity: SesIdentity, selector: string) =>
-  identity.signingOrigin === 'EXTERNAL' && identity.tokens.includes(selector);
+const ownedBy = (identity: SesIdentity, selectors: readonly string[]) =>
+  identity.signingOrigin === 'EXTERNAL' && selectors.some((s) => identity.tokens.includes(s));
 
-function fromIdentity(identity: SesIdentity): ProviderDomainResult {
+function fromIdentity(
+  identity: SesIdentity,
+  selector: string,
+  rotatedAt: Date | null | undefined,
+): ProviderDomainResult {
   if (identity.verifiedForSending && identity.dkimStatus === 'SUCCESS') {
+    return { status: 'verified', detail: null };
+  }
+  // Just after a rotation SES may look for the new record again (AWS does not
+  // say). It is already published and found by Mailora, and SES still sends
+  // for the identity: keep the domain in service while SES confirms it.
+  if (
+    identity.verifiedForSending &&
+    identity.dkimStatus === 'PENDING' &&
+    identity.tokens.includes(selector) &&
+    rotatedAt &&
+    Date.now() - rotatedAt.getTime() < ROTATION_GRACE_MS
+  ) {
     return { status: 'verified', detail: null };
   }
   if (identity.dkimStatus === 'FAILED') return { status: 'failed', detail: 'provider_dkim_failed' };
@@ -149,7 +193,7 @@ export function createSesProviderDomains(
             privateKeyBase64: sesPrivateKey(domain.privateKeyPem),
             configurationSet: options.configurationSet,
           });
-        } else if (!ownedBy(identity, domain.selector)) {
+        } else if (!ownedBy(identity, [domain.selector, ...(domain.otherSelectors ?? [])])) {
           // Registered by someone else (another organisation, or by hand):
           // taking it over would change how their mail is signed.
           // Its MAIL FROM is not Mailora's either: show no records for it.
@@ -168,6 +212,17 @@ export function createSesProviderDomains(
           );
         }
         const extra = mailFromError ? { mailFrom, mailFromError } : { mailFrom };
+        if (!identity.tokens.includes(domain.selector)) {
+          // Still under another of the domain's selectors (a rotation's switch
+          // not yet made at SES, or made by a release rolled back): give SES
+          // the key the domain signs with now.
+          await api.putDkimSigningAttributes({
+            domain: domain.domain,
+            selector: domain.selector,
+            privateKeyBase64: sesPrivateKey(domain.privateKeyPem),
+          });
+          return { status: 'pending', detail: null, ...extra };
+        }
         if (identity.dkimStatus === 'FAILED') {
           // SES gave up looking (it stops after 72 hours). Our own check has just
           // found the record, so ask SES to look again with the same key.
@@ -178,7 +233,7 @@ export function createSesProviderDomains(
           });
           return { status: 'pending', detail: null, ...extra };
         }
-        return { ...fromIdentity(identity), ...extra };
+        return { ...fromIdentity(identity, domain.selector, domain.rotatedAt), ...extra };
       } catch (err) {
         const name = (err as { name?: string }).name ?? '';
         if (name === 'AlreadyExistsException') {
@@ -189,9 +244,22 @@ export function createSesProviderDomains(
         return { status: 'pending', detail: 'provider_error', mailFrom };
       }
     },
+    async rotate(domain) {
+      const identity = await api.getEmailIdentity(domain.domain);
+      if (!identity) return 'not_registered';
+      if (!ownedBy(identity, [domain.selector, ...domain.otherSelectors])) return 'not_owned';
+      // Already switched (a run that stopped before recording it): nothing to send.
+      if (identity.tokens.includes(domain.selector)) return 'rotated';
+      await api.putDkimSigningAttributes({
+        domain: domain.domain,
+        selector: domain.selector,
+        privateKeyBase64: sesPrivateKey(domain.privateKeyPem),
+      });
+      return 'rotated';
+    },
     async remove(domain) {
       const identity = await api.getEmailIdentity(domain.domain);
-      if (identity && ownedBy(identity, domain.selector)) {
+      if (identity && ownedBy(identity, [domain.selector, ...(domain.otherSelectors ?? [])])) {
         await api.deleteEmailIdentity(domain.domain);
       }
     },

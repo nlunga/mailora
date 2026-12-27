@@ -1335,6 +1335,20 @@ export const sendingDomains = pgTable(
     dkimPublicKey: text('dkim_public_key').notNull(),
     dkimPrivateKeyEnc: text('dkim_private_key_enc').notNull(),
     dkimStatus: text('dkim_status').$type<DkimStatus>().notNull().default('unchecked'),
+    /**
+     * A key rotation in progress (ADR-0035): the next key pair, published by
+     * the customer beside the current one and switched to once its record is
+     * found. All four set, or none.
+     */
+    dkimNextSelector: text('dkim_next_selector'),
+    dkimNextPublicKey: text('dkim_next_public_key'),
+    /** Sealed like the current key, with the same row context. */
+    dkimNextPrivateKeyEnc: text('dkim_next_private_key_enc'),
+    dkimNextStatus: text('dkim_next_status').$type<DkimStatus>(),
+    dkimRotationRequestedAt: timestamp('dkim_rotation_requested_at', { withTimezone: true }),
+    /** The selector before the last rotation: its record can be removed a week after. */
+    dkimPreviousSelector: text('dkim_previous_selector'),
+    dkimRotatedAt: timestamp('dkim_rotated_at', { withTimezone: true }),
     spfStatus: text('spf_status').$type<SpfStatus>().notNull().default('unchecked'),
     spfDetail: text('spf_detail').$type<DomainCheckDetail>(),
     spfLookups: smallint('spf_lookups'),
@@ -1369,6 +1383,21 @@ export const sendingDomains = pgTable(
     index('sending_domains_domain_idx').on(t.domain),
     check('sending_domains_domain_format', sql`${t.domain} ~ '^[a-z0-9.-]{3,253}$'`),
     check('sending_domains_selector_format', sql`${t.dkimSelector} ~ '^[a-z0-9-]{1,63}$'`),
+    check(
+      'sending_domains_dkim_next',
+      sql`(${t.dkimNextSelector} is null) = (${t.dkimNextPublicKey} is null)
+        and (${t.dkimNextSelector} is null) = (${t.dkimNextPrivateKeyEnc} is null)
+        and (${t.dkimNextSelector} is null) = (${t.dkimNextStatus} is null)
+        and (${t.dkimNextSelector} is null) = (${t.dkimRotationRequestedAt} is null)
+        and (${t.dkimNextSelector} is null or (${t.dkimNextSelector} ~ '^[a-z0-9-]{1,63}$'
+          and ${t.dkimNextSelector} <> ${t.dkimSelector}))
+        and (${t.dkimNextStatus} is null
+          or ${t.dkimNextStatus} in ('unchecked', 'not_found', 'mismatch', 'verified', 'error'))`,
+    ),
+    check(
+      'sending_domains_dkim_previous',
+      sql`(${t.dkimPreviousSelector} is null) = (${t.dkimRotatedAt} is null)`,
+    ),
     check(
       'sending_domains_mail_from_status',
       sql`${t.mailFromStatus} is null or ${t.mailFromStatus} in ('pending', 'verified')`,

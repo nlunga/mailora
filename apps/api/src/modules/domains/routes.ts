@@ -1,16 +1,18 @@
 /**
  * Sending domains (ADR-0011). Reading needs `deliverability:read`; adding,
- * checking and removing need `deliverability:manage` (owners and admins).
+ * checking, removing and rotating the DKIM key (ADR-0035) need
+ * `deliverability:manage` (owners and admins).
  */
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, count, eq, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   SENDING_DOMAIN_LIMITS,
   sendingDomainCreateSchema,
   type SendingDomain,
 } from '@mailora/shared';
+import type { Transaction } from '../../db/client.js';
 import { campaigns, sendingDomains } from '../../db/schema/index.js';
 import { dkimKeyContext, generateDkimKey } from '../../delivery/dkim.js';
 import { QUEUES, type DomainCheckJob, type DomainRemoveJob } from '../../jobs/queue.js';
@@ -21,7 +23,7 @@ import { clientMeta, requireAuth, userRateLimitKey } from '../../lib/http.js';
 import { inActiveOrganisation } from '../../lib/organisation-scope.js';
 import { secretBoxFromConfig } from '../../lib/secret-box.js';
 import { lockForLimit } from '../contacts/service.js';
-import { domainView, type SendingDomainRow } from './service.js';
+import { PREVIOUS_DKIM_KEEP_MS, domainView, type SendingDomainRow } from './service.js';
 
 const idParams = z.object({ id: z.uuid() });
 
@@ -29,6 +31,30 @@ const idParams = z.object({ id: z.uuid() });
 const manageLimit = {
   config: { rateLimit: { max: 10, timeWindow: '1 minute', keyGenerator: userRateLimitKey } },
 };
+
+/**
+ * The row, locked for a rotation change. A domain check may hold it while it
+ * talks to the provider: wait at most 3 seconds, then ask to try again.
+ */
+async function lockForRotation(tx: Transaction, scope: SQL | undefined) {
+  await tx.execute(sql`set local lock_timeout = '3s'`);
+  try {
+    const [row] = await tx.select().from(sendingDomains).where(scope).for('update');
+    return row;
+  } catch (err) {
+    const code =
+      (err as { code?: string; cause?: { code?: string } }).cause?.code ??
+      (err as { code?: string }).code;
+    if (code === '55P03') {
+      throw new AppError(
+        409,
+        'DOMAIN_BUSY',
+        'Mailora is checking this domain right now. Try again in a minute.',
+      );
+    }
+    throw err;
+  }
+}
 
 export async function sendingDomainRoutes(app: FastifyInstance): Promise<void> {
   const box = secretBoxFromConfig(app.config);
@@ -207,7 +233,13 @@ export async function sendingDomainRoutes(app: FastifyInstance): Promise<void> {
         await tx
           .delete(sendingDomains)
           .where(and(eq(sendingDomains.organisationId, organisationId), eq(sendingDomains.id, id)));
-        const job: DomainRemoveJob = { domain: row.domain, selector: row.dkimSelector };
+        const job: DomainRemoveJob = {
+          domain: row.domain,
+          selector: row.dkimSelector,
+          otherSelectors: [row.dkimNextSelector, row.dkimPreviousSelector].filter(
+            (s): s is string => !!s,
+          ),
+        };
         await app.jobs.send(QUEUES.domainRemove.name, job, { db: transactionExecutor(tx) });
         await recordAudit(tx, {
           organisationId,
@@ -221,5 +253,146 @@ export async function sendingDomainRoutes(app: FastifyInstance): Promise<void> {
       },
     );
     reply.code(204);
+  });
+
+  /**
+   * Start a DKIM key rotation (ADR-0035): a second key whose record the
+   * customer publishes beside the current one. The domain switches to it once
+   * a check finds the record; until then mail is signed with the current key.
+   */
+  app.post('/api/sending-domains/:id/dkim-rotation', manageLimit, async (request, reply) => {
+    const auth = await requireAuth(request);
+    const { id } = parseInput(idParams, request.params);
+    // Generated before the transaction: it takes a few hundred milliseconds.
+    let key = await generateDkimKey();
+    const row = await inActiveOrganisation(
+      app.db,
+      auth,
+      'deliverability:manage',
+      async ({ tx, organisationId }) => {
+        const scope = and(
+          eq(sendingDomains.organisationId, organisationId),
+          eq(sendingDomains.id, id),
+        );
+        const current = await lockForRotation(tx, scope);
+        if (!current) throw notFound('Sending domain not found.');
+        if (current.dkimNextSelector) {
+          throw new AppError(
+            409,
+            'DKIM_ROTATION_IN_PROGRESS',
+            'A new DKIM key is already waiting to be published.',
+          );
+        }
+        if (current.dkimStatus !== 'verified') {
+          throw new AppError(
+            409,
+            'DKIM_NOT_VERIFIED',
+            'Publish the current DKIM record first. A domain that is not verified yet can be removed and added again instead.',
+          );
+        }
+        // One rotation at a time: the old record of the last one is listed for
+        // removal for a week, and a second switch would forget it.
+        if (
+          current.dkimRotatedAt &&
+          Date.now() - current.dkimRotatedAt.getTime() < PREVIOUS_DKIM_KEEP_MS
+        ) {
+          throw new AppError(
+            409,
+            'DKIM_ROTATED_RECENTLY',
+            'This domain switched to a new DKIM key less than a week ago. Remove the old record once the page says so, then rotate again.',
+          );
+        }
+        // A new selector, never one of the domain's own (a 1 in 4 billion chance).
+        while ([current.dkimSelector, current.dkimPreviousSelector].includes(key.selector)) {
+          key = await generateDkimKey();
+        }
+        const now = new Date();
+        const [updated] = await tx
+          .update(sendingDomains)
+          .set({
+            dkimNextSelector: key.selector,
+            dkimNextPublicKey: key.publicKey,
+            dkimNextPrivateKeyEnc: box.seal(key.privateKeyPem, dkimKeyContext(organisationId, id)),
+            dkimNextStatus: 'unchecked',
+            dkimRotationRequestedAt: now,
+            checkRequestedAt: now,
+            updatedAt: now,
+          })
+          .where(scope)
+          .returning();
+        const job: DomainCheckJob = { organisationId, domainId: id };
+        await app.jobs.send(QUEUES.domainCheck.name, job, {
+          singletonKey: id,
+          db: transactionExecutor(tx),
+        });
+        await recordAudit(tx, {
+          organisationId,
+          actorUserId: auth.user.id,
+          action: 'sending_domain.dkim_rotation_started',
+          targetType: 'sending_domain',
+          targetId: id,
+          metadata: { domain: current.domain, selector: key.selector },
+          ipAddress: clientMeta(request).ipAddress,
+        });
+        return updated!;
+      },
+    );
+    reply.code(201);
+    return view(row);
+  });
+
+  /** Cancel a rotation that has not switched yet: its key is discarded. */
+  app.delete('/api/sending-domains/:id/dkim-rotation', manageLimit, async (request) => {
+    const auth = await requireAuth(request);
+    const { id } = parseInput(idParams, request.params);
+    return inActiveOrganisation(
+      app.db,
+      auth,
+      'deliverability:manage',
+      async ({ tx, organisationId }) => {
+        const scope = and(
+          eq(sendingDomains.organisationId, organisationId),
+          eq(sendingDomains.id, id),
+        );
+        // The lock the switch takes too: a cancel and a switch never cross.
+        const current = await lockForRotation(tx, scope);
+        if (!current) throw notFound('Sending domain not found.');
+        if (!current.dkimNextSelector) {
+          throw new AppError(409, 'NO_DKIM_ROTATION', 'No DKIM key rotation is in progress.');
+        }
+        // Once found, the provider may already hold the new key (a switch whose
+        // database write failed): forgetting its selector would make the
+        // identity look like someone else's.
+        if (current.dkimNextStatus === 'verified') {
+          throw new AppError(
+            409,
+            'DKIM_ROTATION_SWITCHING',
+            'The new DKIM record has been found and Mailora is switching to it, so the rotation can no longer be cancelled.',
+          );
+        }
+        const [updated] = await tx
+          .update(sendingDomains)
+          .set({
+            dkimNextSelector: null,
+            dkimNextPublicKey: null,
+            dkimNextPrivateKeyEnc: null,
+            dkimNextStatus: null,
+            dkimRotationRequestedAt: null,
+            updatedAt: new Date(),
+          })
+          .where(scope)
+          .returning();
+        await recordAudit(tx, {
+          organisationId,
+          actorUserId: auth.user.id,
+          action: 'sending_domain.dkim_rotation_cancelled',
+          targetType: 'sending_domain',
+          targetId: id,
+          metadata: { domain: current.domain, selector: current.dkimNextSelector },
+          ipAddress: clientMeta(request).ipAddress,
+        });
+        return view(updated!);
+      },
+    );
   });
 }

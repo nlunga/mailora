@@ -32,6 +32,29 @@ as `news.example.com`, add and verify that subdomain too.
 
 ![A domain and its DNS records](../screenshots/deliverability/domain-records.png)
 
+### Rotating a DKIM key
+
+You can replace the key that signs a verified domain's emails, for example once a year or if you
+think it was exposed. Campaigns keep sending while you publish the new record.
+
+1. Open the domain and, under **DKIM key**, choose **Rotate DKIM key**, then **Create a new key?**
+   to confirm.
+2. A **New DKIM key** record appears with the others. Publish it at your DNS host **beside** the
+   current DKIM record: do not replace that one.
+3. Mailora switches to the new key once it finds the record: it looks every hour during the first
+   week of a rotation, or straight away when you choose **Check now**. Until then your emails are
+   signed with the current key. If the record is found but the switch fails, the page says so and
+   Mailora tries again at the next check.
+4. After the switch, keep the old record for a week: emails sent before it may still be checked
+   against it. The domain page tells you when it can be removed. **If the old key was exposed**,
+   remove its record as soon as the switch is done instead: until you do, whoever has the key can
+   sign mail as your domain.
+
+To stop before the new record is found, choose **Cancel rotation**: the new key is discarded, and
+you can remove its record if you published it. Once the record is found a rotation can no longer
+be cancelled. A new rotation can be started a week after the last switch, once the old record can
+go.
+
 Mailora also checks domains itself: new ones hourly, verified ones twice a day. If the DKIM record later disappears, campaigns from that domain
 pause until it is fixed, and a warning appears here.
 

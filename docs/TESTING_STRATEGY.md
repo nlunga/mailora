@@ -701,3 +701,26 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
   previous key reported removable only with nothing remaining or unreadable); scheduling only
   while a previous key is set, with one start job (pg-boss's singleton slot checked by hand to
   drop a second send).
+
+## Slice F2: DKIM key rotation (2026-12-28)
+
+- API `dkim-rotation.test.ts`: a rotation from start to switch with an SMTP relay (new key not
+  found, then found; the sealed key moved and still opening under the row's context; the old
+  record kept, then removable after a week, then no longer mentioned after 30 days); refusals
+  (twice, unverified domain, a campaign manager, another organisation) and cancelling, audited;
+  a rotation cancelled, or replaced, while a check runs left alone; a wrong new record warned
+  about; removal of a domain deleted mid-rotation naming every selector. With SES: the new key
+  given at the switch, a refusal leaving the rotation for the next check, the domain kept in
+  service for 72 hours while SES confirms and not after, removal under a previous selector, a
+  switch SES took but the database did not record finished without sending again, an identity
+  under the next selector given back the key in use, and an identity not Mailora's never
+  switched.
+- Web `DomainPage.test.tsx`: starting and cancelling a rotation, the new record shown and
+  copyable; no rotation offered for an unverified domain or to members who cannot manage domains.
+- Mutation checks: 17 of 17 caught after four tests were added for first-pass survivors.
+- Review fixes (AUD-580 to AUD-589): a found but unswitched record shown as such and no longer
+  cancellable; the new record needed; one rotation a week; a date and time for the old record and
+  the exposure advice; a 409 rather than a wait while a check holds the row; hourly checks in a
+  rotation's first week and not after; a check that lost a race carrying on with the switched
+  domain; data key rotation of a pending next key; the web page hiding cancelling once found.
+  Mutation checks of the fixes: 7 of 7 caught.

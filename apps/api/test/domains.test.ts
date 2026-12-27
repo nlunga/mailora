@@ -243,7 +243,9 @@ describe('sending domains API', () => {
       `select data from pgboss.job where name = $1`,
       [QUEUES.domainRemove.name],
     );
-    expect(jobs.rows).toEqual([{ data: { domain: 'alice.example', selector: d.dkim.selector } }]);
+    expect(jobs.rows).toEqual([
+      { data: { domain: 'alice.example', selector: d.dkim.selector, otherSelectors: [] } },
+    ]);
     expect(await auditActions(d.id)).toEqual(['sending_domain.created', 'sending_domain.deleted']);
   });
 });

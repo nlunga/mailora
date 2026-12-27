@@ -125,6 +125,29 @@ describe('reseal (ADR-0034)', () => {
     });
   });
 
+  it('seals a DKIM rotation’s next key again too (migration 0054)', async () => {
+    const t = await tenant(ctx);
+    const { domainId } = await seed(t.orgId);
+    // Everything else under the current key: the next key alone is old.
+    await handleReseal({ db: ctx.database.db, secretBox: rotated });
+    await ctx.owner.query(
+      `update sending_domains set dkim_next_selector = 'mailora-0000000a', dkim_next_public_key = 'MIIB',
+         dkim_next_private_key_enc = $1, dkim_next_status = 'unchecked', dkim_rotation_requested_at = now()
+       where id = $2`,
+      [oldBox.seal('next key', dkimKeyContext(t.orgId, domainId)), domainId],
+    );
+    expect(await handleReseal({ db: ctx.database.db, secretBox: rotated })).toMatchObject({
+      organisations: 1,
+      resealed: 1,
+      remaining: 0,
+    });
+    const r = await ctx.owner.query(
+      `select dkim_next_private_key_enc as v from sending_domains where id = $1`,
+      [domainId],
+    );
+    expect(newOnly.open(r.rows[0].v, dkimKeyContext(t.orgId, domainId))).toBe('next key');
+  });
+
   it('covers every sealed column in the schema', async () => {
     const r = await ctx.owner.query<{ t: string; c: string }>(
       `select table_name as t, column_name as c from information_schema.columns
