@@ -92,6 +92,11 @@ curl https://mailora.example.com/api/v1/contacts?limit=10 \
   transactional email to one address with its `data` and an optional `idempotencyKey`;
   `GET /api/v1/transactional/messages/:messageId` reads a message's status.
 - **Sessions are refused** on `/api/v1`; the origin check does not apply.
+
+The internal campaign routes also cover RSS campaigns (ADR-0029): `POST /api/campaigns` takes
+`kind: 'rss'` and an optional `timeZone`; `PATCH` takes `rss` (feed and schedule) for that kind
+only; `POST /api/campaigns/:id/start` starts it; the detail adds `rss` and `rssParent`.
+
 - **Rate limit:** 120 requests a minute per key, with `RateLimit-Limit`, `RateLimit-Remaining` and
   `RateLimit-Reset` headers and `Retry-After` on 429. Repeated bad keys from one IP address are
   slowed down.

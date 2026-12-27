@@ -772,6 +772,37 @@ function BlockPanel({ block }: { block: EmailBlock }) {
         </Section>
       );
       break;
+    case 'rss':
+      content = (
+        <Section title="RSS posts">
+          <Toggle
+            label="Show the first lines of each post"
+            checked={block.showSummary}
+            onChange={(showSummary) => edit.block(id, { showSummary }, 'summary')}
+          />
+          <TextInput
+            label="Button label"
+            value={block.buttonLabel}
+            maxLength={40}
+            hint="Leave empty for no button: the title links to the post."
+            onChange={(buttonLabel) => edit.block(id, { buttonLabel }, 'label')}
+          />
+          <ColourInput
+            label="Button colour"
+            value={block.buttonColor}
+            onChange={(v) => v && edit.block(id, { buttonColor: v }, 'color')}
+          />
+          <ColourInput
+            label="Button text colour"
+            value={block.buttonTextColor}
+            onChange={(v) => v && edit.block(id, { buttonTextColor: v }, 'textcolor')}
+          />
+          <p className="text-xs text-ink-500">
+            How many posts, and how often, are set on the campaign.
+          </p>
+        </Section>
+      );
+      break;
     case 'html':
       content = (
         <Section title="HTML">

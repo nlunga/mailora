@@ -330,6 +330,13 @@
       "when": 1798395239511,
       "tag": "0046_transactional_data_retention",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798397003437,
+      "tag": "0047_rss_campaigns",
+      "breakpoints": true
     }
   ]
 }

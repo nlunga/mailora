@@ -17,6 +17,7 @@ const BLOCK_ICONS: Record<EmailBlockType, string> = {
   menu: '☰',
   video: '▶',
   html: '</>',
+  rss: 'RSS',
 };
 
 function LibraryItem({
@@ -73,6 +74,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function Library() {
+  const { allowRss } = useBuilder();
   return (
     <div className="flex flex-col">
       <p className="px-4 pt-3 text-xs text-ink-500">
@@ -85,7 +87,8 @@ export function Library() {
         <SavedSectionsGroup />
       </section>
       <Group title="Blocks">
-        {EMAIL_BLOCK_TYPES.map((type) => (
+        {/* RSS posts belong to RSS campaigns only (ADR-0029). */}
+        {EMAIL_BLOCK_TYPES.filter((type) => type !== 'rss' || allowRss).map((type) => (
           <LibraryItem
             key={type}
             payload={{ kind: 'new-block', blockType: type }}

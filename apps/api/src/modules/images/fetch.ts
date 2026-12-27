@@ -16,6 +16,8 @@ import {
   type Lookup,
 } from '../automations/webhook.js';
 
+export type { Lookup };
+
 export const IMPORT_TIMEOUT_MS = 15_000;
 const MAX_REDIRECTS = 3;
 
@@ -27,7 +29,14 @@ const defaultLookup = resolverLookup();
 
 export async function fetchImage(
   rawUrl: string,
-  options: { lookup?: Lookup; timeoutMs?: number; maxBytes?: number } = {},
+  options: {
+    lookup?: Lookup;
+    timeoutMs?: number;
+    maxBytes?: number;
+    /** Also used for RSS feeds (ADR-0029), which ask for XML. */
+    accept?: string;
+    userAgent?: string;
+  } = {},
 ): Promise<FetchResult> {
   const timeoutMs = options.timeoutMs ?? IMPORT_TIMEOUT_MS;
   const deadline = AbortSignal.timeout(timeoutMs);
@@ -52,7 +61,7 @@ async function fetchOnce(
   raw: string,
   deadline: AbortSignal,
   timeoutMs: number,
-  options: { lookup?: Lookup; maxBytes?: number },
+  options: { lookup?: Lookup; maxBytes?: number; accept?: string; userAgent?: string },
 ): Promise<Once> {
   const done = (result: FetchResult): Once => ({ kind: 'done', result });
   const problem = webhookUrlProblem(raw);
@@ -103,7 +112,10 @@ async function fetchOnce(
             callback(null, target.address, target.family);
           }
         },
-        headers: { accept: 'image/*', 'user-agent': 'Mailora-ImageImport/1' },
+        headers: {
+          accept: options.accept ?? 'image/*',
+          'user-agent': options.userAgent ?? 'Mailora-ImageImport/1',
+        },
         signal: deadline,
         agent: false,
       },

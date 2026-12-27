@@ -49,6 +49,7 @@ import { STATUS_TONES, formatWhen } from './CampaignsPage';
 import { AbResultsCard, AbTestFields, abSettings } from './AbTest';
 import { DeliveryCard } from './DeliveryCard';
 import { TransactionalApiCard, TransactionalStartCard } from './Transactional';
+import { RssFieldset, RssIssuesCard, RssStartCard, rssStatusText } from './RssCampaign';
 import { ReportCard } from './ReportCard';
 
 const DesignThumbnail = lazy(() => import('../designs/builder/Thumbnail'));
@@ -83,7 +84,8 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
   const canSeeContacts = useCan('contacts:read');
   const canReadReports = useCan('analytics:read');
   const transactional = campaign.kind === 'transactional';
-  // A transactional email can also change while paused (ADR-0028).
+  const rss = campaign.kind === 'rss';
+  // A transactional email or RSS campaign can also change while paused (ADR-0028, ADR-0029).
   const editable =
     canWrite &&
     isCampaignChangeable(campaign.kind, campaign.status, campaign.pauseCause) &&
@@ -107,6 +109,18 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
           </Badge>
           {campaign.archivedAt && <Badge>Archived</Badge>}
         </div>
+        {campaign.rssParent && (
+          <p className="mt-1 text-sm text-ink-600">
+            An issue of the RSS campaign{' '}
+            <Link
+              to={`/app/campaigns/${campaign.rssParent.id}`}
+              className="font-medium text-brand-700 hover:underline"
+            >
+              {campaign.rssParent.name}
+            </Link>
+            .
+          </p>
+        )}
       </div>
       <StatusBanner
         campaign={campaign}
@@ -128,6 +142,7 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
               canSeeContacts={canSeeContacts}
             />
           )}
+          {rss && <RssIssuesCard campaign={campaign} />}
           {campaign.abTest?.results && (
             <AbResultsCard campaign={campaign} canSend={canSend} fetchedAt={fetchedAt} />
           )}
@@ -156,6 +171,8 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
             !campaign.archivedAt &&
             (transactional ? (
               <TransactionalStartCard campaign={campaign} check={check.data} />
+            ) : rss ? (
+              <RssStartCard campaign={campaign} check={check.data} />
             ) : (
               <SendCard campaign={campaign} check={check.data} />
             ))}
@@ -197,14 +214,16 @@ function StatusBanner({
   const act = (a: 'unschedule' | 'cancel' | 'pause' | 'resume') =>
     action.mutate({ id: campaign.id, action: a });
   const transactional = campaign.kind === 'transactional';
+  const rss = campaign.kind === 'rss';
+  const live = transactional || rss;
   const cancel = canSend && isCampaignCancellable(campaign.status) && (
     <ConfirmButton
       size="sm"
       variant="ghost"
-      confirmLabel={transactional ? 'Confirm stop for good' : 'Confirm cancel'}
+      confirmLabel={live ? 'Confirm stop for good' : 'Confirm cancel'}
       onConfirm={() => act('cancel')}
     >
-      {transactional ? 'Stop for good' : 'Cancel campaign'}
+      {live ? 'Stop for good' : 'Cancel campaign'}
     </ConfirmButton>
   );
   const pause = canSend && isCampaignPausable(campaign.status) && (
@@ -265,6 +284,20 @@ function StatusBanner({
       </Alert>
     );
   }
+  if (rss && campaign.status === 'sending') {
+    return (
+      <Alert tone="info">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span>{rssStatusText(campaign)} Pause it to change the email or the feed.</span>
+          <span className="flex gap-2">
+            {pause}
+            {cancel}
+          </span>
+        </div>
+        {error}
+      </Alert>
+    );
+  }
   if (campaign.status === 'queued' || campaign.status === 'sending') {
     return (
       <Alert tone="info">
@@ -291,7 +324,9 @@ function StatusBanner({
             {delivery?.pauseReason ??
               (transactional
                 ? 'Paused: requests are kept and sent when it is resumed. You can change the email meanwhile; it is checked again on resume.'
-                : 'Paused by a team member. Nothing more is sent until it is resumed.')}
+                : rss
+                  ? 'Paused: the feed is not checked. You can change the email and the feed meanwhile; they are checked again on resume, and posts published meanwhile go in the next issue.'
+                  : 'Paused by a team member. Nothing more is sent until it is resumed.')}
             {transactional && delivery?.pauseReason && (
               <>
                 {' '}
@@ -331,9 +366,11 @@ function StatusBanner({
               ? (campaign.failureReason ?? 'This campaign was not sent.')
               : transactional
                 ? 'Stopped: requests for this email are refused.'
-                : delivery && delivery.sent > 0
-                  ? `Cancelled after sending to ${delivery.sent.toLocaleString()} of ${delivery.total.toLocaleString()} recipients. The rest will not be sent.`
-                  : 'This campaign was cancelled and will not be sent.'}
+                : rss
+                  ? 'Stopped: the feed is no longer checked. Issues already sent are kept.'
+                  : delivery && delivery.sent > 0
+                    ? `Cancelled after sending to ${delivery.sent.toLocaleString()} of ${delivery.total.toLocaleString()} recipients. The rest will not be sent.`
+                    : 'This campaign was cancelled and will not be sent.'}
           </span>
           {retry}
         </div>
@@ -371,8 +408,10 @@ function SettingsForm({
     trackClicks: campaign.trackClicks,
     abTest: abSettings(campaign.abTest),
     dataFields: campaign.dataFields,
+    rss: campaign.rss?.settings ?? null,
   };
   const transactional = campaign.kind === 'transactional';
+  const rss = campaign.kind === 'rss';
   const [values, setValues] = useState(initial);
   const audiences = useAudiences();
   const segments = useSegments();
@@ -480,42 +519,53 @@ function SettingsForm({
             error={localErrors.dataFields ?? serverErrors.dataFields?.[0]}
           />
         ) : (
-          <fieldset disabled={!editable} className="flex flex-col gap-4">
-            <legend className="mb-2 text-base font-semibold text-ink-900">Recipients</legend>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <SelectField
-                label="Audience"
-                value={values.audienceId ?? ''}
-                onChange={(e) => set('audienceId', e.target.value || null)}
-                options={audienceOptions}
-                error={fieldError('audienceId', 'audienceId')}
+          <>
+            {rss && values.rss && (
+              <RssFieldset
+                value={values.rss}
+                onChange={(v) => set('rss', v)}
+                disabled={!editable}
+                error={localErrors.rss ?? serverErrors.rss?.[0]}
+                feedError={errorFor(issues, 'rss')}
               />
-              <SelectField
-                label="Segment (optional)"
-                value={values.segmentId ?? ''}
-                onChange={(e) => set('segmentId', e.target.value || null)}
-                options={segmentOptions}
-                error={fieldError('segmentId', 'segmentId')}
+            )}
+            <fieldset disabled={!editable} className="flex flex-col gap-4">
+              <legend className="mb-2 text-base font-semibold text-ink-900">Recipients</legend>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <SelectField
+                  label="Audience"
+                  value={values.audienceId ?? ''}
+                  onChange={(e) => set('audienceId', e.target.value || null)}
+                  options={audienceOptions}
+                  error={fieldError('audienceId', 'audienceId')}
+                />
+                <SelectField
+                  label="Segment (optional)"
+                  value={values.segmentId ?? ''}
+                  onChange={(e) => set('segmentId', e.target.value || null)}
+                  options={segmentOptions}
+                  error={fieldError('segmentId', 'segmentId')}
+                />
+              </div>
+              <ExclusionList
+                legend="Leave out audiences"
+                items={(audiences.data ?? []).filter((a) => a.id !== values.audienceId)}
+                selected={values.excludeAudienceIds}
+                onToggle={(id) => toggle('excludeAudienceIds', id)}
+                error={fieldError('excludeAudienceIds', 'excludeAudienceIds')}
               />
-            </div>
-            <ExclusionList
-              legend="Leave out audiences"
-              items={(audiences.data ?? []).filter((a) => a.id !== values.audienceId)}
-              selected={values.excludeAudienceIds}
-              onToggle={(id) => toggle('excludeAudienceIds', id)}
-              error={fieldError('excludeAudienceIds', 'excludeAudienceIds')}
-            />
-            <ExclusionList
-              legend="Leave out segments"
-              items={segments.data ?? []}
-              selected={values.excludeSegmentIds}
-              onToggle={(id) => toggle('excludeSegmentIds', id)}
-              error={fieldError('excludeSegmentIds', 'excludeSegmentIds')}
-            />
-            <p className="text-xs text-ink-500">
-              Unsubscribed, pending, bounced and suppressed contacts are always left out.
-            </p>
-          </fieldset>
+              <ExclusionList
+                legend="Leave out segments"
+                items={segments.data ?? []}
+                selected={values.excludeSegmentIds}
+                onToggle={(id) => toggle('excludeSegmentIds', id)}
+                error={fieldError('excludeSegmentIds', 'excludeSegmentIds')}
+              />
+              <p className="text-xs text-ink-500">
+                Unsubscribed, pending, bounced and suppressed contacts are always left out.
+              </p>
+            </fieldset>
+          </>
         )}
         <fieldset disabled={!editable} className="flex flex-col gap-3">
           <legend className="mb-2 text-base font-semibold text-ink-900">Tracking</legend>
@@ -535,7 +585,7 @@ function SettingsForm({
             separately.
           </p>
         </fieldset>
-        {!transactional && (
+        {!transactional && !rss && (
           <AbTestFields
             value={values.abTest}
             onChange={(abTest) => set('abTest', abTest)}

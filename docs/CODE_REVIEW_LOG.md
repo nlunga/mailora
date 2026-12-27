@@ -1654,6 +1654,53 @@ balanced HTML (Outlook comments included) in every layout tried.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
 
+## 2026-12-27: Slice D3, RSS campaigns (ADR-0029, migration 0047)
+
+- **Files/modules:** `jobs/rss.ts` (new), `jobs/queue.ts`, `jobs/worker.ts`, `jobs/delivery.ts`,
+  `modules/campaigns/{routes,check}.ts`, `modules/images/fetch.ts` (headers as options), migration
+  0047, shared `rss.ts` and the `rss` block, the renderer, the builder (library, canvas,
+  inspector), the campaign pages and `RssCampaign.tsx`.
+- **Intended behaviour:** a campaign kind that checks a feed on a schedule and sends its new posts
+  as an issue, an ordinary campaign sent through dispatch.
+- **Reviewer type:** author self-review, then an independent review agent (read-only).
+
+### Checks executed (final state)
+
+| Command                              | Result                                                   |
+| ------------------------------------ | -------------------------------------------------------- |
+| `npm run check`                      | Pass: shared 145, email 36, API 867 (2 skipped), web 284 |
+| `npx prettier --check .`             | Pass                                                     |
+| `npm run docs:build`                 | Pass                                                     |
+| Drift check (`drizzle-kit generate`) | No schema changes                                        |
+| Migrations on a fresh database       | Pass, function and foreign key present                   |
+| `npm run e2e`                        | Pass: 60 passed, 6 skipped                               |
+| Mutation checks                      | 19 of 19 (after two weak assertions were strengthened)   |
+
+### Self-review
+
+- Feed content is untrusted and reaches an email only as plain text and checked links; the fetch is
+  the image import's (https, public addresses, redirects checked, size and time limits).
+- The due list is a SECURITY DEFINER function returning ids; everything else runs under the
+  organisation's RLS. Each check is leased, reads the feed with no transaction open, then
+  rechecks status and settings under the row lock before making an issue; the issue's dispatch
+  job is queued in the same transaction.
+- An RSS campaign never sends itself: delivery skips it and resume queues no delivery job.
+
+### Independent review
+
+Changes required: five P2s, seven P3s and seven P4s, recorded as AUD-508 to AUD-519. No P1: the
+reviewer found the fetch, the merge-tag protection, the function, RLS, the foreign key, the lease
+and the lifecycle sound.
+
+- **AUD-508 to AUD-512 (P2), fixed:** entities and relative links; brace runs; long names; the
+  first successful read as the baseline; character-safe cutting and a catch-all that records
+  unexpected errors.
+- **AUD-513 to AUD-518 (P3), fixed:** the size check, undotted links, parallel ticks, suspended
+  organisations, docs and tests.
+- **AUD-519 (P4):** fixed except two, accepted and documented.
+
+The fixes were verified by tests and mutation checks, but not re-reviewed.
+
 ## 2026-12-27: Slice D2, transactional emails (ADR-0028, migrations 0045 and 0046)
 
 - **Files/modules:** `modules/api-v1/transactional.ts` (new), `jobs/wake.ts` (new),

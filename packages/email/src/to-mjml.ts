@@ -130,6 +130,8 @@ export function blockToMjml(
       return `<mj-button${a('href', block.href || undefined)}${a('align', block.align)}${a('background-color', block.backgroundColor)}${a('color', block.textColor)}${a('border-radius', `${block.borderRadius}px`)}${a('font-size', `${block.fontSize}px`)}${a('font-weight', block.fontWeight)}${a('font-family', font(s.fontFamily))}${a('inner-padding', `${block.paddingY}px ${block.paddingX}px`)}${a('width', block.fullWidth ? '100%' : undefined)}${padding}>${escapeHtml(block.label)}</mj-button>`;
     case 'divider':
       return `<mj-divider${a('border-color', block.color)}${a('border-width', `${block.thickness}px`)}${a('border-style', block.style)}${a('width', `${block.width}%`)}${a('align', block.align)}${padding} />`;
+    case 'rss': // Replaced by its posts before rendering (ADR-0029).
+      return '';
     case 'spacer':
       return `<mj-spacer${a('height', `${block.height}px`)}${padding} />`;
     case 'social': {

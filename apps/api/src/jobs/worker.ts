@@ -32,6 +32,7 @@ import {
   WEBHOOK_TICK_KEY,
   SESSION_CLEANUP_CRON,
   AUDIENCE_COUNTS_CRON,
+  RSS_TICK_CRON,
   STORAGE_CLEANUP_CRON,
   STORAGE_SWEEP_CRON,
   EXPORT_CLEANUP_CRON,
@@ -49,6 +50,7 @@ import {
   type JobSender,
   type DataExportJob,
 } from './queue.js';
+import { handleRssTick, protectedFeedFetch } from './rss.js';
 import { foldAudienceCounts } from './audience-counts.js';
 import { cleanUpStorage, sweepOrphanFiles } from './storage-cleanup.js';
 import type { ImageStore } from '../lib/storage/index.js';
@@ -489,6 +491,36 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     );
   }
 
+  // RSS campaigns (ADR-0029): new posts become issues, sent through dispatch.
+  await boss.work(
+    QUEUES.rssTick.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      const outcome = await handleRssTick({
+        db: options.db,
+        fetchFeed: protectedFeedFetch(),
+        enqueueDispatch: async (tx, dispatch) => {
+          await boss.send(QUEUES.campaignDispatch.name, dispatch, {
+            startAfter: new Date(dispatch.scheduledAt),
+            db: transactionExecutor(tx),
+          });
+        },
+        onError: (err, context) =>
+          logger.error(
+            {
+              campaignId: context.campaignId,
+              error: err instanceof Error ? err.name : 'unknown',
+              err,
+            },
+            'rss check failed',
+          ),
+      });
+      if (outcome.checked > 0) logger.info({ jobId: job.id, ...outcome }, 'rss feeds checked');
+      return outcome;
+    },
+  );
+
   const automationTimer = options.automations
     ? await startAutomations(boss, options, options.automations, schedule)
     : null;
@@ -505,6 +537,7 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     await boss.schedule(QUEUES.analyticsRollup.name, ANALYTICS_ROLLUP_CRON);
     await boss.schedule(QUEUES.sessionCleanup.name, SESSION_CLEANUP_CRON);
     await boss.schedule(QUEUES.audienceCounts.name, AUDIENCE_COUNTS_CRON);
+    await boss.schedule(QUEUES.rssTick.name, RSS_TICK_CRON);
     if (imageStore) {
       await boss.schedule(QUEUES.storageCleanup.name, STORAGE_CLEANUP_CRON);
       await boss.schedule(QUEUES.storageSweep.name, STORAGE_SWEEP_CRON);

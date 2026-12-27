@@ -576,3 +576,41 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
   - Playwright starts the worker and `e2e/mail-sink.ts`, an SMTP sink bound to 127.0.0.1 with JSON over HTTP.
   - Tests read the emailed links from the sink. Nothing is ever relayed.
 - **Guard test:** `apps/api/src/shared-resolution.test.ts` fails if the API tests ever resolve `@mailora/shared` to its built `dist/` instead of its sources.
+
+## Slice D3: RSS campaigns (2026-12-27)
+
+- Shared `rss.test.ts`: the next check in a time zone, strictly after now, across a daylight-saving
+  change and on a skipped hour; settings (https feed, known time zone, at most 10 posts); feed text
+  made plain with no merge tag possible; long text cut at a word; only plain http(s) links; the
+  block added once after the first row; expansion into heading, summary, button and dividers with
+  unique ids, and without summary or button when turned off.
+- API `rss.test.ts`: RSS and Atom parsing with markup, merge tags and bad links removed, non-feeds
+  refused; new posts chosen (dated after the start, not seen, newest first, at most the limit,
+  undated posts at the first check only remembered); the feed fetch refusing http and local
+  addresses. Created with the block and the creator's time zone; checks for the feed; settings of
+  other kinds refused both ways; never scheduled; listed with its kind; the block refused in a
+  regular campaign. Started, locked while active, not read before due, an issue made with the
+  parent's audience and the posts newest first, its dispatch queued and then freezing two
+  recipients, the parent's state and issue list, issues off the main list, the issue linking back,
+  no second issue for the same posts, the audit entry. A feed that cannot be read, or is not a
+  feed, recorded and cleared once readable. No issue when paused while the feed is read; a leased
+  campaign not checked twice. Resume skipping missed checks and queuing no delivery; delivery
+  skipping the kind; stopped campaigns never checked; issues kept when their RSS campaign is
+  deleted.
+- Web: `CampaignPage.test.tsx` (feed and schedule instead of an A/B test, saving the schedule,
+  starting; the active banner, last error and issue list; an issue linking to its RSS campaign),
+  `CampaignsPage.test.tsx` (created in the browser's time zone; marked in the list),
+  `Library.test.tsx` (the block offered only in an RSS campaign's email).
+- Mutation checks, caught (19 of 19, after two weak assertions were strengthened: the resume test
+  looked for the wrong queue name, and the old-post assertion was hidden by the post limit):
+  delivery skipping the kind, resume waking delivery or keeping a missed slot, issues on the main
+  list, the block allowed elsewhere, the size check, old posts sent, the undated past sent, no
+  status recheck, no lease, errors forgetting posts, the email name limit, a failed read counted as
+  checked, no catch-all, no entity decoding, no relative links, a feed on a regular campaign,
+  scheduling an RSS campaign, the campaign limit ignoring RSS campaigns.
+- After the review: entities, CDATA, escaped HTML, a relative Atom link and a declared encoding;
+  a failed first read then an undated feed sending nothing; a 120-character name; an unexpected
+  error recorded with the next slot; the campaign limit keeping the posts for the next check; a
+  suspended organisation's feeds not read; an email too large with the most posts; the block in an
+  automation email; brace runs, character-safe cutting, undotted link hosts, a weekly slot across
+  a daylight-saving change and the largest posts fitting (shared).

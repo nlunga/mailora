@@ -8,6 +8,7 @@ import {
   type CampaignCreateInput,
   type CampaignStatus,
   type CampaignSummary,
+  isTimeZone,
 } from '@mailora/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Badge } from '../../components/ui/Badge';
@@ -48,9 +49,20 @@ export function formatWhen(iso: string) {
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** The browser's time zone, when it is one the API accepts. */
+function localTimeZone(): string | undefined {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return zone && isTimeZone(zone) ? zone : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function statusLine(c: CampaignSummary) {
   if (c.status === 'scheduled' && c.scheduledAt) return `Sends ${formatWhen(c.scheduledAt)}`;
   if (c.kind === 'transactional' && c.status === 'sending') return 'Live: sent by your app';
+  if (c.kind === 'rss' && c.status === 'sending') return 'Active: sends new posts';
   const recipients = c.recipientCount?.toLocaleString();
   if (c.status === 'queued' && recipients) return `${recipients} recipients, sending shortly`;
   if (c.status === 'sending' && recipients) return `Sending to ${recipients} recipients`;
@@ -129,6 +141,7 @@ export default function CampaignsPage() {
                     </Link>
                     <Badge tone={STATUS_TONES[c.status]}>{CAMPAIGN_STATUS_LABELS[c.status]}</Badge>
                     {c.kind === 'transactional' && <Badge>Transactional</Badge>}
+                    {c.kind === 'rss' && <Badge>RSS</Badge>}
                   </div>
                   <p className="mt-1 truncate text-sm text-ink-500">
                     {c.subject || 'No subject yet'}
@@ -191,7 +204,7 @@ export default function CampaignsPage() {
 function NewCampaignDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('');
   const [source, setSource] = useState('blank');
-  const [kind, setKind] = useState<'regular' | 'transactional'>('regular');
+  const [kind, setKind] = useState<'regular' | 'transactional' | 'rss'>('regular');
   const library = useTemplateLibrary();
   const templates = useDesigns('template');
   const designs = useDesigns('design');
@@ -221,6 +234,8 @@ function NewCampaignDialog({ onClose }: { onClose: () => void }) {
     const body: CampaignCreateInput = {
       name: nameCheck.data,
       kind,
+      // The feed's schedule starts in the creator's own time zone (ADR-0029).
+      ...(kind === 'rss' && { timeZone: localTimeZone() }),
       source:
         type === 'design'
           ? { type: 'design', id: ref! }
@@ -283,6 +298,21 @@ function NewCampaignDialog({ onClose }: { onClose: () => void }) {
               <span className="block text-xs text-ink-500">
                 A receipt, a reset link or a notice: your app sends it to one person at a time
                 through the API.
+              </span>
+            </span>
+          </label>
+          <label className="flex items-start gap-2 text-sm">
+            <input
+              type="radio"
+              name="kind"
+              className="mt-1"
+              checked={kind === 'rss'}
+              onChange={() => setKind('rss')}
+            />
+            <span>
+              RSS campaign
+              <span className="block text-xs text-ink-500">
+                Your blog’s or site’s new posts, sent to an audience daily or weekly.
               </span>
             </span>
           </label>

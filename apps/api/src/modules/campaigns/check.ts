@@ -18,6 +18,11 @@ import {
   hasMalformedMergeTag,
   knownMergeTags,
   lintEmailDocument,
+  documentHasRss,
+  emailDocumentSchema,
+  expandRssBlocks,
+  largestRssItems,
+  rssSettingsSchema,
   transactionalMergeTags,
   type CampaignCheck,
   type CampaignIssue,
@@ -37,8 +42,10 @@ export interface CheckedCampaign extends RecipientSettings {
   subject: string;
   abTest?: AbTestSettings | null;
   /** Transactional emails (ADR-0028) have no audience and their own data fields. */
-  kind?: 'regular' | 'automation' | 'transactional';
+  kind?: 'regular' | 'automation' | 'transactional' | 'rss';
   dataFields?: string[];
+  /** RSS campaigns (ADR-0029): the feed and its schedule. */
+  rss?: unknown;
   trackOpens?: boolean;
   trackClicks?: boolean;
 }
@@ -234,6 +241,66 @@ function contentIssues(
   return issues;
 }
 
+/**
+ * RSS campaigns (ADR-0029): a feed address, a valid schedule and the RSS
+ * posts block. Every other kind sends its email as written, so an RSS posts
+ * block there would send nothing.
+ */
+function rssIssues(c: CheckedCampaign, doc: EmailDocument): CampaignIssue[] {
+  const issues: CampaignIssue[] = [];
+  const hasBlock = documentHasRss(doc);
+  if (c.kind !== 'rss') {
+    if (hasBlock) {
+      issues.push({
+        severity: 'error',
+        field: 'content',
+        code: 'RSS_BLOCK_NOT_HERE',
+        message: 'The RSS posts block only works in an RSS campaign. Remove it from this email.',
+      });
+    }
+    return issues;
+  }
+  const settings = rssSettingsSchema.safeParse(c.rss);
+  if (!settings.success) {
+    issues.push({
+      severity: 'error',
+      field: 'rss',
+      code: 'RSS_SETTINGS_INVALID',
+      message: 'Check the feed and its schedule.',
+    });
+  } else if (!settings.data.feedUrl) {
+    issues.push({
+      severity: 'error',
+      field: 'rss',
+      code: 'RSS_FEED_MISSING',
+      message: 'Enter the address of the RSS or Atom feed.',
+    });
+  }
+  if (hasBlock && settings.success) {
+    // Each post adds up to four blocks: the email must still be valid with the most posts.
+    const expanded = emailDocumentSchema.safeParse(
+      expandRssBlocks(doc, largestRssItems(settings.data.maxItems)),
+    );
+    if (!expanded.success) {
+      issues.push({
+        severity: 'error',
+        field: 'content',
+        code: 'RSS_EMAIL_TOO_LARGE',
+        message: `With ${settings.data.maxItems} posts this email would be too large: ${expanded.error.issues[0]?.message ?? 'it would not be valid'}. Allow fewer posts, or move blocks out of the RSS posts block's column.`,
+      });
+    }
+  }
+  if (!hasBlock) {
+    issues.push({
+      severity: 'error',
+      field: 'content',
+      code: 'RSS_BLOCK_MISSING',
+      message: 'Add the RSS posts block to the email: it is where each issue shows the new posts.',
+    });
+  }
+  return issues;
+}
+
 const ORDER = { error: 0, warning: 1, info: 2 } as const;
 
 export async function checkCampaign(
@@ -257,6 +324,7 @@ export async function checkCampaign(
     ...senderIssues(campaign, domainReady, options.domainPolicy ?? 'require'),
     ...subjectIssues(campaign.subject, tags),
     ...contentIssues(doc, tags, org?.name ?? '', transactional),
+    ...rssIssues(campaign, doc),
   ];
 
   // A transactional email goes to whoever each request names: no audience to count.

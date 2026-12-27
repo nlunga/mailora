@@ -266,6 +266,21 @@ export const htmlBlockSchema = z.object({
   html: z.string().max(EMAIL_LIMITS.htmlLength),
 });
 
+/**
+ * The latest posts of an RSS campaign's feed (ADR-0029). Only RSS campaigns
+ * use it: each issue replaces it with a heading, a summary and a button per
+ * post, so the renderer only ever sends ordinary blocks.
+ */
+export const rssBlockSchema = z.object({
+  ...blockBase,
+  type: z.literal('rss'),
+  showSummary: z.boolean().default(true),
+  /** Empty: no button, the title links to the post. */
+  buttonLabel: plain(40).default('Read more'),
+  buttonColor: colourSchema.default('#2563eb'),
+  buttonTextColor: colourSchema.default('#ffffff'),
+});
+
 export const emailBlockSchema = z.discriminatedUnion('type', [
   headingBlockSchema,
   textBlockSchema,
@@ -277,6 +292,7 @@ export const emailBlockSchema = z.discriminatedUnion('type', [
   menuBlockSchema,
   videoBlockSchema,
   htmlBlockSchema,
+  rssBlockSchema,
 ]);
 export type EmailBlock = z.infer<typeof emailBlockSchema>;
 export type EmailBlockType = EmailBlock['type'];

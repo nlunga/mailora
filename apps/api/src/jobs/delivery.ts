@@ -230,6 +230,9 @@ export async function handleCampaignDelivery(
   const start = await t.run(async (tx) => {
     const [campaign] = await tx.select().from(campaigns).where(scope(job)).for('update');
     if (!campaign) return { skip: 'campaign deleted' } as const;
+    // An RSS campaign sends nothing itself: its issues are ordinary campaigns (ADR-0029).
+    if (campaign.kind === 'rss')
+      return { skip: 'an RSS campaign sends through its issues' } as const;
     if (campaign.status !== 'queued' && campaign.status !== 'sending') {
       return { skip: `campaign is ${campaign.status}` } as const;
     }

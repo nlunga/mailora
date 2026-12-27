@@ -120,6 +120,18 @@ export const QUEUES = {
       deleteAfterSeconds: 7 * 24 * 3600,
     },
   },
+  rssTick: {
+    name: 'campaigns.rss-tick',
+    options: {
+      // RSS feeds due a check (ADR-0029), every 5 minutes; one at a time. Each
+      // campaign is leased before its feed is read, so an expired or retried
+      // tick never makes two issues.
+      policy: 'singleton',
+      retryLimit: 0,
+      expireInSeconds: 10 * 60,
+      deleteAfterSeconds: 24 * 3600,
+    },
+  },
   exportCleanup: {
     name: 'maintenance.export-cleanup',
     options: {
@@ -267,6 +279,9 @@ export const STORAGE_CLEANUP_CRON = '* * * * *';
 /** Files with no image row looked for daily at 03:41 (ADR-0022). */
 export const STORAGE_SWEEP_CRON = '41 3 * * *';
 export const EXPORT_CLEANUP_CRON = '23 * * * *';
+
+/** RSS campaigns' feeds checked every 5 minutes (ADR-0029). */
+export const RSS_TICK_CRON = '*/5 * * * *';
 
 /** Audience count changes folded every minute (ADR-0021). */
 export const AUDIENCE_COUNTS_CRON = '* * * * *';

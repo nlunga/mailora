@@ -20,3 +20,4 @@ export * from './admin.js';
 export * from './images.js';
 export * from './audit.js';
 export * from './exports.js';
+export * from './rss.js';

@@ -7,6 +7,9 @@ import {
   type EmailIssue,
   type MergeField,
   type MergeFields,
+  documentHasRss,
+  expandRssBlocks,
+  SAMPLE_RSS_ITEMS,
 } from '@mailora/shared';
 import { MAX_MERGE_FIELDS, MergeTokeniser, tokeniseDocument } from './merge.js';
 import { documentToText } from './plain-text.js';
@@ -98,7 +101,10 @@ export async function renderEmailDocument(
 ): Promise<RenderResult> {
   // Never trust the caller (or stored JSON) to have validated: every value
   // that reaches markup depends on the schema's constraints.
-  const doc = emailDocumentSchema.parse(input);
+  const parsed = emailDocumentSchema.parse(input);
+  // An RSS campaign's email (ADR-0029) is previewed with sample posts; each
+  // issue is sent with its own posts in place of the block.
+  const doc = documentHasRss(parsed) ? expandRssBlocks(parsed, SAMPLE_RSS_ITEMS) : parsed;
   const issues: EmailIssue[] = options.mergeTags
     ? lintEmailDocument(doc, {
         mergeTags: options.mergeTags,

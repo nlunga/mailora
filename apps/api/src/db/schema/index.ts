@@ -62,6 +62,7 @@ import type {
   ExportStatus,
   AbTestSettings,
   AbVersionResult,
+  RssSettings,
 } from '@mailora/shared';
 import {
   CAMPAIGN_STATUSES,
@@ -1009,9 +1010,25 @@ export const campaigns = pgTable(
      * hand in migration 0019 (it clears only this column).
      */
     kind: text('kind')
-      .$type<'regular' | 'automation' | 'transactional'>()
+      .$type<'regular' | 'automation' | 'transactional' | 'rss'>()
       .notNull()
       .default('regular'),
+    /**
+     * RSS campaigns (ADR-0029): the feed and schedule, when it is next checked,
+     * and the posts already sent (ids, newest last). Each issue is a regular
+     * campaign whose `rss_parent_id` names its RSS campaign; that foreign key
+     * is written by hand in migration 0047 (it clears only this column).
+     */
+    rss: jsonb('rss').$type<RssSettings>(),
+    rssParentId: uuid('rss_parent_id'),
+    rssSince: timestamp('rss_since', { withTimezone: true }),
+    rssNextCheckAt: timestamp('rss_next_check_at', { withTimezone: true }),
+    rssLastCheckedAt: timestamp('rss_last_checked_at', { withTimezone: true }),
+    rssLastError: text('rss_last_error'),
+    rssSeen: text('rss_seen')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     /** Transactional emails (ADR-0028): the data each request may fill in, as {{data.<key>}}. */
     dataFields: text('data_fields')
       .array()
@@ -1041,7 +1058,18 @@ export const campaigns = pgTable(
       // a campaign's email on its own is still refused (AUD-139).
     }).onDelete('no action'),
     check('campaigns_name_length', sql`char_length(${t.name}) between 1 and 120`),
-    check('campaigns_kind', sql`${t.kind} in ('regular', 'automation', 'transactional')`),
+    check('campaigns_kind', sql`${t.kind} in ('regular', 'automation', 'transactional', 'rss')`),
+    check('campaigns_rss_seen', sql`cardinality(${t.rssSeen}) <= 500`),
+    check(
+      'campaigns_rss_error',
+      sql`${t.rssLastError} is null or char_length(${t.rssLastError}) <= 500`,
+    ),
+    index('campaigns_rss_due_idx')
+      .on(t.rssNextCheckAt)
+      .where(sql`${t.kind} = 'rss' and ${t.status} = 'sending'`),
+    index('campaigns_org_rss_parent_idx')
+      .on(t.organisationId, t.rssParentId)
+      .where(sql`${t.rssParentId} is not null`),
     check('campaigns_data_fields', sql`cardinality(${t.dataFields}) <= 20`),
     index('campaigns_org_automation_idx')
       .on(t.organisationId, t.automationId)

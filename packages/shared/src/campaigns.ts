@@ -5,6 +5,7 @@
  * exclusions). Delivery itself is the delivery engine's job (roadmap slice
  * 13); this module covers composing, checking, test sends and scheduling.
  */
+import { isTimeZone, rssSettingsSchema } from './rss.js';
 import { z } from 'zod';
 import { emailSchema, NO_CONTROL_CHARACTERS } from './schemas/auth.js';
 
@@ -52,11 +53,12 @@ export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
 export const isCampaignEditable = (status: CampaignStatus) => status === 'draft';
 
 /**
- * Campaign kinds people create (ADR-0028): a campaign sent once to an
- * audience, or a transactional email sent to one person at a time through
- * the API. Automation emails (ADR-0013) are made by automations.
+ * Campaign kinds people create: a campaign sent once to an audience, a
+ * transactional email sent to one person at a time through the API
+ * (ADR-0028), or an RSS campaign that sends a feed's new posts on a schedule
+ * (ADR-0029). Automation emails (ADR-0013) are made by automations.
  */
-export const CAMPAIGN_KINDS = ['regular', 'transactional'] as const;
+export const CAMPAIGN_KINDS = ['regular', 'transactional', 'rss'] as const;
 export type CampaignKind = (typeof CAMPAIGN_KINDS)[number] | 'automation';
 
 /** Pauses that Mailora lifts by itself: the month's emails, a suspension. */
@@ -64,8 +66,9 @@ export const AUTO_RESUMED_PAUSE_CAUSES: readonly string[] = ['plan_limit', 'susp
 
 /**
  * Whether a campaign's settings and email can change: a draft, or a
- * transactional email that is paused (its requests wait meanwhile), unless
- * Mailora resumes it by itself, which would skip checking the change.
+ * transactional email or RSS campaign that is paused (requests and posts wait
+ * meanwhile), unless Mailora resumes it by itself, which would skip checking
+ * the change.
  */
 export const isCampaignChangeable = (
   kind: CampaignKind,
@@ -73,7 +76,7 @@ export const isCampaignChangeable = (
   pauseCause: string | null = null,
 ) =>
   status === 'draft' ||
-  (kind === 'transactional' &&
+  ((kind === 'transactional' || kind === 'rss') &&
     status === 'paused' &&
     !(pauseCause !== null && AUTO_RESUMED_PAUSE_CAUSES.includes(pauseCause)));
 
@@ -238,6 +241,8 @@ const idList = z
 export const campaignCreateSchema = z.object({
   name: campaignNameSchema,
   kind: z.enum(CAMPAIGN_KINDS).default('regular'),
+  /** RSS campaigns: the creator's time zone, for the feed's schedule. */
+  timeZone: z.string().max(64).refine(isTimeZone, 'Choose a time zone').optional(),
   source: z
     .discriminatedUnion('type', [
       z.object({ type: z.literal('blank') }),
@@ -269,6 +274,8 @@ export const campaignUpdateSchema = z
     trackOpens: z.boolean(),
     trackClicks: z.boolean(),
     abTest: abTestSchema.nullable(),
+    /** RSS campaigns (ADR-0029): the feed and when it is checked. */
+    rss: rssSettingsSchema,
     /** Transactional emails: the values each request may fill in, as {{data.<key>}}. */
     dataFields: z
       .array(dataFieldKeySchema)

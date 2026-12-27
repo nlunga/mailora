@@ -46,6 +46,7 @@ export default function DesignThumbnail({
       device: 'desktop',
       dropTarget: null,
       issuesById: new Map(),
+      allowRss: false,
     }),
     [stable, doc],
   );

@@ -25,6 +25,7 @@ export const BLOCK_LABELS: Record<EmailBlockType, string> = {
   menu: 'Navigation',
   video: 'Video',
   html: 'HTML',
+  rss: 'RSS posts',
 };
 
 export const BLOCK_HINTS: Record<EmailBlockType, string> = {
@@ -38,6 +39,7 @@ export const BLOCK_HINTS: Record<EmailBlockType, string> = {
   menu: 'A row of links',
   video: 'A thumbnail linking to a video',
   html: 'Your own markup (sanitised)',
+  rss: 'The feed’s new posts, in each issue',
 };
 
 const pad = () => box(10, 25);
@@ -128,6 +130,16 @@ export function createBlock(
       return { id, type, thumbnailSrc: '', href: '', alt: '', align: 'center', padding: pad() };
     case 'html':
       return { id, type, html: '<p>Your HTML here</p>', padding: pad() };
+    case 'rss':
+      return {
+        id,
+        type,
+        showSummary: true,
+        buttonLabel: 'Read more',
+        buttonColor: settings.linkColor,
+        buttonTextColor: '#ffffff',
+        padding: pad(),
+      };
   }
 }
 

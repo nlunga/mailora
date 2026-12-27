@@ -1,3 +1,4 @@
+import type { RssSettings } from './rss.js';
 import type { RevenueSummary } from './integrations.js';
 import type { OrganisationRole, Permission } from './permissions.js';
 import type { EmailDocument, EmailRow } from './email/document.js';
@@ -432,6 +433,20 @@ export interface CampaignDetail extends CampaignSummary {
   dataFields: string[];
   /** Why it is paused: null when by a person; `plan_limit` and `suspended` resume by themselves. */
   pauseCause: string | null;
+  /** RSS campaigns (ADR-0029): the feed, its schedule and the issues sent. */
+  rss: CampaignRss | null;
+  /** An issue of an RSS campaign: the campaign that made it. */
+  rssParent: { id: string; name: string } | null;
+}
+
+export interface CampaignRss {
+  settings: RssSettings;
+  nextCheckAt: string | null;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+  /** The latest issues, newest first. */
+  issues: CampaignSummary[];
+  issueCount: number;
 }
 
 /** A transactional email's message, as the API reports it (ADR-0028). */
@@ -537,7 +552,9 @@ export type CampaignIssueField =
   | 'excludeSegmentIds'
   | 'content'
   /** The organisation's plan limits (ADR-0016). */
-  | 'plan';
+  | 'plan'
+  /** An RSS campaign's feed and schedule (ADR-0029). */
+  | 'rss';
 
 export interface CampaignIssue extends EmailIssue {
   field: CampaignIssueField;

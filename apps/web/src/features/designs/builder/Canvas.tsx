@@ -790,6 +790,20 @@ function BlockContent({ block, settings }: { block: EmailBlock; settings: EmailS
           ))}
         </div>
       );
+    case 'rss':
+      return (
+        <div style={wrap}>
+          <div className="rounded border border-dashed border-brand-300 bg-brand-50/40 p-3 font-sans">
+            <p className="text-xs font-semibold text-ink-700">RSS posts</p>
+            <p className="mt-1 text-xs text-ink-600">
+              Each issue shows the feed’s new posts here: the title
+              {block.showSummary ? ', the first lines' : ''}
+              {block.buttonLabel ? ` and a “${block.buttonLabel}” button` : ', linked'}. The preview
+              shows sample posts.
+            </p>
+          </div>
+        </div>
+      );
     case 'html':
       // Never injected into the app: the sanitised result is visible in the preview.
       return (

@@ -49,6 +49,7 @@ function blockText(block: EmailBlock, sanitized: SanitizedHtml): string {
     case 'divider':
       return '----------';
     case 'spacer':
+    case 'rss': // Replaced by its posts before rendering (ADR-0029).
       return '';
     case 'social':
       return block.items

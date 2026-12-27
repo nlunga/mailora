@@ -190,6 +190,7 @@ function block(b: EmailBlock, t: MergeTokeniser): EmailBlock {
     case 'html': // Tokenised after sanitising (see `MergeTokeniser.html`).
     case 'divider':
     case 'spacer':
+    case 'rss':
       return b;
   }
 }

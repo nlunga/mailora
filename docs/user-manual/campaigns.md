@@ -140,3 +140,37 @@ on its page show every message so far.
 Mailora may pause it too. If the email's sending domain stops working, or the email cannot be
 prepared, change it and resume. If the month's emails run out, or the organisation is suspended, it
 resumes by itself when that is resolved, and it cannot be changed until then.
+
+## RSS campaigns
+
+An RSS campaign tells your subscribers about your blog's or site's new posts. Mailora checks your
+feed daily or weekly; each time there are new posts, it sends them to your audience in an email
+called an **issue**. No new posts, no email.
+
+1. Create it with **New campaign**, choosing **RSS campaign**. Its email already has an **RSS
+   posts** block, after the first section: that is where each issue shows the posts.
+2. Under **Feed**, enter the feed's address (an RSS or Atom feed starting with `https://`, such as
+   `https://example.com/feed.xml`), how often (**Daily**, or **Weekly** on a day), the hour and
+   time zone (yours to start with), and the most posts in one email (1–10).
+3. Fill in the sender, subject and audience as for a campaign, and design the email. Select the
+   **RSS posts** block to choose whether each post shows its first lines, and the button's label
+   and colours (an empty label means no button: the title links to the post). The preview and test
+   emails show two sample posts.
+4. When the checks pass, choose **Start…**, then **Start**.
+
+From then on, at each check, posts published since you started it that were not sent before go
+out in a new issue, newest first, up to the most you chose (if there are more, the older ones are
+not sent later). Each post shows its title (linked to
+the post), its first lines and a button. Post text is shown as plain text.
+
+Each issue is sent like a campaign: it is checked first (your plan's emails, the audience, the
+sending domain), and has its own page with its delivery and report. Issues are not in the campaigns
+list: the RSS campaign's page lists the latest ones, and each issue links back to it.
+
+While it is active, the page shows when the feed is checked next and was last read. If the feed
+could not be read, the reason is shown under **Issues**, and the feed is tried again at the next
+check. Checks also wait while your organisation is suspended.
+
+**Pause** to change the email, the feed or the schedule: the feed is not checked meanwhile, and the
+changes are checked when you **Resume**. Checks missed while paused are not made up, but posts
+published meanwhile go in the next issue. **Stop for good** ends it; issues already sent stay.

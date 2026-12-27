@@ -243,7 +243,14 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
     }),
     [readOnly, mergeTags],
   );
-  const ctx: BuilderContextValue = { ...stable, state, device, dropTarget, issuesById };
+  const ctx: BuilderContextValue = {
+    ...stable,
+    state,
+    device,
+    dropTarget,
+    issuesById,
+    allowRss: design.campaign?.kind === 'rss',
+  };
 
   const create = useCreateDesign();
   const saveCopy = () =>

@@ -41,6 +41,8 @@ const detail = (over: Partial<CampaignDetail> = {}): CampaignDetail => ({
   abTest: null,
   dataFields: [],
   pauseCause: null,
+  rss: null,
+  rssParent: null,
   excludeAudienceIds: [],
   excludeSegmentIds: [],
   trackOpens: true,
@@ -743,5 +745,113 @@ describe('transactional emails (ADR-0028)', () => {
     expect(await screen.findByText(/sent once it resumes by itself/)).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Subject' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Stop for good' })).toBeInTheDocument();
+  });
+});
+
+describe('RSS campaigns (ADR-0029)', () => {
+  const settings = {
+    feedUrl: 'https://blog.example/feed.xml',
+    frequency: 'weekly' as const,
+    weekday: 1,
+    hour: 9,
+    timeZone: 'UTC',
+    maxItems: 5,
+  };
+  const rss = (over: Partial<CampaignDetail> = {}) =>
+    detail({
+      kind: 'rss',
+      rss: {
+        settings,
+        nextCheckAt: null,
+        lastCheckedAt: null,
+        lastError: null,
+        issues: [],
+        issueCount: 0,
+      },
+      ...over,
+    });
+
+  it('has a feed and a schedule, no A/B test, and starts', async () => {
+    const sent = open('campaign_manager', rss(), ready, {
+      [`POST /api/campaigns/${ID}/start`]: (body) => {
+        sent.push({ key: 'start', body });
+        return { status: 200, body: { status: 'sending' } };
+      },
+    });
+    const feed = await screen.findByRole('textbox', { name: 'Feed address' });
+    expect(feed).toHaveValue('https://blog.example/feed.xml');
+    expect(screen.getByRole('combobox', { name: 'Audience' })).toBeInTheDocument();
+    expect(screen.queryByText(/Test other subject lines/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Send campaign/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/Each email sent with new posts appears here/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByRole('combobox', { name: 'How often' }), {
+      target: { value: 'daily' },
+    });
+    expect(screen.queryByRole('combobox', { name: 'On' })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'At' }), { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      key: 'patch',
+      body: { rss: { ...settings, frequency: 'daily', hour: 7 } },
+    });
+
+    expect(screen.getByText(/Every Monday at 09:00 \(UTC\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Start…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start this RSS campaign?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Start' }));
+    await waitFor(() => expect(sent.map((s) => s.key)).toContain('start'));
+  });
+
+  it('shows when it checks, the last error and its issues while active', async () => {
+    open(
+      'campaign_manager',
+      rss({
+        status: 'sending',
+        rss: {
+          settings,
+          nextCheckAt: '2027-01-11T09:00:00Z',
+          lastCheckedAt: '2027-01-04T09:00:00Z',
+          lastError: 'The feed could not be read: The address replied HTTP 500.',
+          issues: [
+            {
+              ...detail({
+                id: '88888888-8888-4888-8888-888888888888',
+                name: 'Blog digest · 4 Jan 2027',
+              }),
+              status: 'completed',
+            },
+          ],
+          issueCount: 3,
+        },
+      }),
+    );
+    expect(
+      await screen.findByText(/Active: the feed is checked every Monday at 09:00 \(UTC\)/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop for good' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Feed address' })).toBeDisabled();
+    expect(screen.getByText(/HTTP 500/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Blog digest · 4 Jan 2027' })).toHaveAttribute(
+      'href',
+      '/app/campaigns/88888888-8888-4888-8888-888888888888',
+    );
+    expect(screen.getByText('Showing the latest 1 of 3.')).toBeInTheDocument();
+  });
+
+  it('links an issue to its RSS campaign', async () => {
+    open(
+      'campaign_manager',
+      detail({
+        status: 'completed',
+        rssParent: { id: '99999999-9999-4999-8999-999999999999', name: 'Blog digest' },
+      }),
+    );
+    expect(await screen.findByRole('link', { name: 'Blog digest' })).toHaveAttribute(
+      'href',
+      '/app/campaigns/99999999-9999-4999-8999-999999999999',
+    );
   });
 });

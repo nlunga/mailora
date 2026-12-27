@@ -85,6 +85,7 @@ const LABELS: Record<string, string> = {
   'campaign.paused': 'Campaign paused',
   'campaign.queued': 'Campaign queued',
   'campaign.resumed': 'Campaign resumed',
+  'campaign.rss_issue': 'RSS issue created',
   'campaign.ab_winner_chosen': 'A/B test winner chosen',
   'campaign.scheduled': 'Campaign scheduled',
   'campaign.sending': 'Campaign started sending',

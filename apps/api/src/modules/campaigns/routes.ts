@@ -39,6 +39,11 @@ import {
   type CampaignSummary,
   type CampaignTestSent,
   type EmailDocument,
+  DEFAULT_RSS_SETTINGS,
+  nextRssSlot,
+  withRssBlock,
+  type CampaignRss,
+  type RssSettings,
 } from '@mailora/shared';
 import type { Transaction } from '../../db/client.js';
 import {
@@ -93,7 +98,7 @@ const summaryColumns = {
 type SummaryRow = {
   id: string;
   name: string;
-  kind: 'regular' | 'automation' | 'transactional';
+  kind: 'regular' | 'automation' | 'transactional' | 'rss';
   status: CampaignStatus;
   subject: string;
   audienceId: string | null;
@@ -134,16 +139,19 @@ function summary(row: SummaryRow): CampaignSummary {
   };
 }
 
+/** The kinds people manage here; an RSS campaign's issues are regular campaigns. */
+const MANAGED_KINDS = ['regular', 'transactional', 'rss'] as const;
+
 /**
- * A campaign of this organisation: a regular campaign or a transactional
- * email (ADR-0028). Automation emails (ADR-0013) are campaigns of kind
- * `automation`, managed from their automation: not found here.
+ * A campaign of this organisation: a regular campaign, a transactional email
+ * (ADR-0028) or an RSS campaign (ADR-0029). Automation emails (ADR-0013) are
+ * campaigns of kind `automation`, managed from their automation: not found here.
  */
 const regularCampaign = (organisationId: string, id: string) =>
   and(
     eq(campaigns.organisationId, organisationId),
     eq(campaigns.id, id),
-    inArray(campaigns.kind, ['regular', 'transactional']),
+    inArray(campaigns.kind, [...MANAGED_KINDS]),
   );
 
 /** Either kind: test sends work for automation emails too (ADR-0013). */
@@ -177,11 +185,13 @@ function notEditable(status: CampaignStatus, kind: CampaignKind = 'regular'): Ap
     'CAMPAIGN_LOCKED',
     kind === 'transactional' && status === 'sending'
       ? 'This transactional email is live. Pause it to make changes; requests wait meanwhile.'
-      : kind === 'transactional' && status === 'paused'
-        ? 'Mailora paused this email and resumes it by itself, so it cannot be changed now. Resume it, then pause it to make changes.'
-        : status === 'scheduled'
-          ? 'This campaign is scheduled. Unschedule it to make changes.'
-          : 'This campaign can no longer be changed.',
+      : kind === 'rss' && status === 'sending'
+        ? 'This RSS campaign is active. Pause it to make changes; new posts wait meanwhile.'
+        : (kind === 'transactional' || kind === 'rss') && status === 'paused'
+          ? 'Mailora paused this email and resumes it by itself, so it cannot be changed now. Resume it, then pause it to make changes.'
+          : status === 'scheduled'
+            ? 'This campaign is scheduled. Unschedule it to make changes.'
+            : 'This campaign can no longer be changed.',
   );
 }
 
@@ -192,8 +202,17 @@ function requireSettingsForKind(
 ): void {
   const notHere =
     kind === 'transactional'
-      ? (['audienceId', 'segmentId', 'excludeAudienceIds', 'excludeSegmentIds', 'abTest'] as const)
-      : (['dataFields'] as const);
+      ? ([
+          'audienceId',
+          'segmentId',
+          'excludeAudienceIds',
+          'excludeSegmentIds',
+          'abTest',
+          'rss',
+        ] as const)
+      : kind === 'rss'
+        ? (['dataFields', 'abTest'] as const)
+        : (['dataFields', 'rss'] as const);
   const sent = notHere.filter(
     (k) => input[k] !== undefined && !(k === 'abTest' && input[k] === null),
   );
@@ -202,8 +221,12 @@ function requireSettingsForKind(
       400,
       'VALIDATION_FAILED',
       kind === 'transactional'
-        ? 'A transactional email goes to whoever it is sent to: it has no audience or A/B test.'
-        : 'Data fields belong to transactional emails.',
+        ? 'A transactional email goes to whoever it is sent to: it has no audience, A/B test or feed.'
+        : kind === 'rss'
+          ? 'An RSS campaign sends each issue to its audience: it has no data fields or A/B test.'
+          : sent.includes('rss')
+            ? 'A feed belongs to RSS campaigns.'
+            : 'Data fields belong to transactional emails.',
       Object.fromEntries(sent.map((k) => [k, ['Not for this kind of email']])),
     );
   }
@@ -276,7 +299,7 @@ async function requireCampaignRoom(tx: Transaction, organisationId: string) {
     .where(
       and(
         eq(campaigns.organisationId, organisationId),
-        inArray(campaigns.kind, ['regular', 'transactional']),
+        inArray(campaigns.kind, [...MANAGED_KINDS]),
       ),
     );
   if ((existing?.n ?? 0) >= CAMPAIGN_LIMITS.campaigns) {
@@ -320,6 +343,51 @@ export async function insertCampaign(
     .returning({ id: campaigns.id });
   return row!.id;
 }
+
+/** An RSS campaign's state and latest issues (ADR-0029). */
+async function rssState(
+  tx: Transaction,
+  organisationId: string,
+  row: {
+    id: string;
+    rss: RssSettings | null;
+    rssNextCheckAt: Date | null;
+    rssLastCheckedAt: Date | null;
+    rssLastError: string | null;
+  },
+): Promise<CampaignRss> {
+  const ofParent = and(
+    eq(campaigns.organisationId, organisationId),
+    eq(campaigns.rssParentId, row.id),
+  );
+  const issues = await tx
+    .select(summaryColumns)
+    .from(campaigns)
+    .leftJoin(audiences, audienceJoin(organisationId))
+    .leftJoin(users, eq(users.id, campaigns.updatedByUserId))
+    .where(ofParent)
+    .orderBy(desc(campaigns.createdAt))
+    .limit(RSS_ISSUES_SHOWN);
+  const [total] = await tx.select({ n: count() }).from(campaigns).where(ofParent);
+  return {
+    settings: row.rss!,
+    nextCheckAt: iso(row.rssNextCheckAt),
+    lastCheckedAt: iso(row.rssLastCheckedAt),
+    lastError: row.rssLastError,
+    issues: issues.map(summary),
+    issueCount: total?.n ?? 0,
+  };
+}
+
+async function rssParent(tx: Transaction, organisationId: string, parentId: string) {
+  const [parent] = await tx
+    .select({ id: campaigns.id, name: campaigns.name })
+    .from(campaigns)
+    .where(and(eq(campaigns.organisationId, organisationId), eq(campaigns.id, parentId)));
+  return parent ?? null;
+}
+
+const RSS_ISSUES_SHOWN = 20;
 
 /** Test emails sent by the organisation in the last hour (each recipient counts). */
 /** Delivery progress from the frozen recipients (one indexed scan of the campaign's rows). */
@@ -424,7 +492,9 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           .where(
             and(
               eq(campaigns.organisationId, organisationId),
-              inArray(campaigns.kind, ['regular', 'transactional']),
+              inArray(campaigns.kind, [...MANAGED_KINDS]),
+              // An RSS campaign's issues are listed on its page (ADR-0029).
+              isNull(campaigns.rssParentId),
               archived ? isNotNull(campaigns.archivedAt) : isNull(campaigns.archivedAt),
             ),
           )
@@ -471,6 +541,11 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
             abResults: campaigns.abResults,
             dataFields: campaigns.dataFields,
             pauseCause: campaigns.pauseCause,
+            rss: campaigns.rss,
+            rssNextCheckAt: campaigns.rssNextCheckAt,
+            rssLastCheckedAt: campaigns.rssLastCheckedAt,
+            rssLastError: campaigns.rssLastError,
+            rssParentId: campaigns.rssParentId,
             preheader: sql<string>`coalesce(${emailDesigns.document} -> 'settings' ->> 'preheader', '')`,
           })
           .from(campaigns)
@@ -526,6 +601,8 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           abTest,
           dataFields: row.dataFields,
           pauseCause: row.pauseCause,
+          rss: row.kind === 'rss' && row.rss ? await rssState(tx, organisationId, row) : null,
+          rssParent: row.rssParentId ? await rssParent(tx, organisationId, row.rssParentId) : null,
           failureReason: row.failureReason,
           cancelledAt: iso(row.cancelledAt),
           createdAt: row.createdAt.toISOString(),
@@ -574,12 +651,20 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
         } else {
           document = await withDefaultBrandKit(tx, organisationId, starterDocument());
         }
+        // An RSS campaign starts with the block its posts go in (ADR-0029).
+        if (input.kind === 'rss') document = withRssBlock(document);
         const newId = await insertCampaign(
           tx,
           organisationId,
           auth.user.id,
           // A transactional email has no audience and sends whatever it is sent.
-          { name: input.name, kind: input.kind },
+          {
+            name: input.name,
+            kind: input.kind,
+            ...(input.kind === 'rss' && {
+              rss: { ...DEFAULT_RSS_SETTINGS, timeZone: input.timeZone ?? 'UTC' },
+            }),
+          },
           document,
         );
         await recordAudit(tx, {
@@ -737,6 +822,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
             abTest: c.abTest,
             kind: c.kind,
             dataFields: c.dataFields,
+            rss: c.rss,
           },
           source.document,
         );
@@ -957,6 +1043,9 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       if (campaign.kind === 'transactional') {
         throw wrongStatus('A transactional email is started, not scheduled.');
       }
+      if (campaign.kind === 'rss') {
+        throw wrongStatus('An RSS campaign is started: it then sends on its own schedule.');
+      }
       if (!isCampaignEditable(campaign.status)) {
         throw wrongStatus('Only a draft can be scheduled.');
       }
@@ -1138,9 +1227,10 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       }
       // A transactional email may have been changed while paused: check it
       // again and send the new version from now on (ADR-0028).
-      if (campaign.kind === 'transactional') {
-        await publishTransactional(tx, organisationId, campaign, design.document);
+      if (campaign.kind === 'transactional' || campaign.kind === 'rss') {
+        await publishLive(tx, organisationId, campaign, design.document);
       }
+      const now = new Date();
       await tx
         .update(campaigns)
         .set({
@@ -1148,11 +1238,16 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           pausedAt: null,
           pauseReason: null,
           pauseCause: null,
+          // Checks missed while paused are not made up: the next is on schedule (ADR-0029).
+          ...(campaign.kind === 'rss' && {
+            rssNextCheckAt: nextRssSlot(now, campaign.rss as RssSettings),
+          }),
           updatedByUserId: auth.user.id,
-          updatedAt: new Date(),
+          updatedAt: now,
         })
         .where(regularCampaign(organisationId, id));
-      await wakeDelivery(tx, organisationId, id);
+      // An RSS campaign sends nothing itself.
+      if (campaign.kind !== 'rss') await wakeDelivery(tx, organisationId, id);
       await recordAudit(tx, {
         organisationId,
         actorUserId: auth.user.id,
@@ -1167,31 +1262,49 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
 
   /**
    * Start a transactional email (ADR-0028): after the checks, it accepts
-   * requests through the API until paused or cancelled.
+   * requests through the API until paused or cancelled. Start an RSS campaign
+   * (ADR-0029): its feed is checked on schedule from now on, and posts
+   * published from now on are sent.
    */
   app.post('/api/campaigns/:id/start', async (request) => {
     const auth = await requireAuth(request);
     const { id } = parseInput(idParams, request.params);
     return inActiveOrganisation(app.db, auth, 'campaigns:send', async ({ tx, organisationId }) => {
       const { campaign, design } = await lockCampaign(tx, organisationId, id);
-      if (campaign.kind !== 'transactional') {
-        throw wrongStatus('Only a transactional email is started; schedule a campaign instead.');
+      if (campaign.kind !== 'transactional' && campaign.kind !== 'rss') {
+        throw wrongStatus(
+          'Only a transactional email or an RSS campaign is started; schedule a campaign instead.',
+        );
       }
       if (campaign.status !== 'draft') throw wrongStatus('This email has already been started.');
       if (campaign.archivedAt) throw wrongStatus('Unarchive the email first.');
-      await publishTransactional(tx, organisationId, campaign, design.document);
+      await publishLive(tx, organisationId, campaign, design.document);
       const now = new Date();
       await tx
         .update(campaigns)
-        .set({
-          status: 'sending',
-          queuedAt: now,
-          startedAt: now,
-          // Messages are counted from their rows, not on the campaign (ADR-0028).
-          recipientCount: null,
-          updatedByUserId: auth.user.id,
-          updatedAt: now,
-        })
+        .set(
+          campaign.kind === 'rss'
+            ? {
+                status: 'sending',
+                startedAt: now,
+                rssSince: now,
+                rssSeen: [],
+                rssLastCheckedAt: null,
+                rssLastError: null,
+                rssNextCheckAt: nextRssSlot(now, campaign.rss as RssSettings),
+                updatedByUserId: auth.user.id,
+                updatedAt: now,
+              }
+            : {
+                status: 'sending',
+                queuedAt: now,
+                startedAt: now,
+                // Messages are counted from their rows, not on the campaign (ADR-0028).
+                recipientCount: null,
+                updatedByUserId: auth.user.id,
+                updatedAt: now,
+              },
+        )
         .where(regularCampaign(organisationId, id));
       await recordAudit(tx, {
         organisationId,
@@ -1206,10 +1319,11 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
   });
 
   /**
-   * Check a transactional email and make its current version the one sent:
-   * the stored render is dropped, so delivery renders this version next.
+   * Check a transactional email or RSS campaign and make its current version
+   * the one sent: the stored render is dropped, so delivery renders this
+   * version next, and an RSS campaign's next issues are made from it.
    */
-  async function publishTransactional(
+  async function publishLive(
     tx: Transaction,
     organisationId: string,
     campaign: typeof campaigns.$inferSelect,

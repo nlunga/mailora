@@ -115,6 +115,29 @@ describe('CampaignsPage', () => {
     expect(await screen.findByText('Campaign page')).toBeInTheDocument();
   });
 
+  it('creates an RSS campaign in the browser’s time zone', async () => {
+    const { sent } = open('campaign_manager', []);
+    fireEvent.click(await screen.findByRole('button', { name: 'New campaign' }));
+    const dialog = screen.getByRole('dialog', { name: 'New campaign' });
+    fireEvent.click(within(dialog).getByRole('radio', { name: /RSS campaign/ }));
+    fireEvent.change(within(dialog).getByRole('textbox', { name: 'Campaign name' }), {
+      target: { value: 'Blog digest' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create campaign' }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      name: 'Blog digest',
+      kind: 'rss',
+      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    });
+  });
+
+  it('marks RSS campaigns in the list', async () => {
+    open('campaign_manager', [campaign({ kind: 'rss', status: 'sending', name: 'Digest' })]);
+    expect(await screen.findByText('RSS')).toBeInTheDocument();
+    expect(screen.getByText(/Active: sends new posts/)).toBeInTheDocument();
+  });
+
   it('shows campaigns without editing actions to read-only members', async () => {
     open('analyst', [campaign({})]);
     await screen.findByText('March news');

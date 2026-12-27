@@ -133,6 +133,33 @@ contact), and wakes delivery while sending (`jobs/wake.ts`). Delivery treats the
 stats when marked) but skips the subscription check and the list headers, and clears `data`
 when the message is settled.
 
+## RSS campaigns
+
+ADR-0029. A campaign of kind `rss` has `campaigns.rss` (feed, schedule, time zone, posts per
+email) and state columns `rss_since`, `rss_next_check_at`, `rss_last_checked_at`,
+`rss_last_error` and `rss_seen`. `POST /api/campaigns/:id/start` checks it (`rssIssues` in
+`check.ts`: a feed, valid settings, the `rss` block), stores `sent_document` (`publishLive`) and
+sets the first check with `nextRssSlot`; resume does the same and skips missed slots. Schedule is
+refused; delivery skips the kind, and resume queues no delivery job for it.
+
+`jobs/rss.ts` runs on `campaigns.rss-tick` every 5 minutes: `app_due_rss_campaigns` lists due
+campaigns of active organisations, checked 8 at a time for up to 4 minutes; each is leased (`rss_next_check_at` + 10 minutes), its feed read outside a transaction
+by `protectedFeedFetch` (`fetchImage` with XML headers and a 2 MB limit), parsed by
+`parseFeedItems` (`htmlparser2.parseFeed` in the declared encoding, entities decoded by
+`entities.decodeHTML`, plain text through `cleanFeedText`, links resolved against the feed's
+address and checked by `cleanFeedLink`), and the new posts chosen by `selectNewItems`. Then, under the campaign's row lock
+and only if it is still `sending` with the same settings, `createIssue` inserts a regular campaign
+(`rss_parent_id`, the parent's settings, `expandRssBlocks(sent_document, posts)`), scheduled now,
+and queues its `campaigns.dispatch` job in the same transaction. An exception there is caught:
+`recordFailure` notes an error and sets the next slot. `rss_last_checked_at` is set only by a
+successful read, which is what makes the first one the baseline for undated posts. The list leaves issues out
+(`rss_parent_id is null`); the detail returns `rss` (state and the latest 20 issues) for an RSS
+campaign and `rssParent` for an issue.
+
+The block type `rss` exists only in the document model: the renderer replaces it with
+`SAMPLE_RSS_ITEMS` (`renderEmailDocument`), so previews and test emails show sample posts, and
+`to-mjml`, `plain-text` and `merge` treat it as empty.
+
 ## Test emails
 
 Up to five organisation members at a time (`campaigns.test-email`), with a "[Test]" subject prefix.

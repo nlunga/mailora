@@ -20,6 +20,8 @@ export interface BuilderContextValue {
   /** Lint issues by block, column or row id. */
   issuesById: Map<string, EmailIssue[]>;
   mergeTags: string[];
+  /** An RSS campaign's email: the RSS posts block is offered (ADR-0029). */
+  allowRss: boolean;
 }
 
 export const BuilderContext = createContext<BuilderContextValue | null>(null);
