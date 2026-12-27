@@ -1336,3 +1336,59 @@ Findings, all addressed (AUD-421 to AUD-435):
   a deleted image's file was gone in about 50 s, and `restore.sh` brought the file and its row back.
 - The memory figure (230 MB) is the reviewer's measurement; a flat 40-megapixel test image here
   peaked far lower, so the reviewer's figure is used.
+
+## 2026-12-27: AUD-161, suppressing addresses of deleted contacts on bounce or complaint
+
+- **Problem:** a hard bounce or complaint for a contact deleted since the send matched its recipient
+  row, but the row keeps no address and its `contact_id` is cleared, so nothing was suppressed: a
+  re-import or a re-added contact could be emailed again.
+- **Change:** `parseSesEvent` keeps the addresses SES names (`bouncedRecipients` /
+  `complainedRecipients`, else the message's only `destination`), validated with `emailSchema`,
+  `Name <address>` unwrapped, at most 10. `applyProviderEvent`, for a hard bounce or complaint whose
+  recipient has no contact, adds each address's SHA-256 to `suppressed_addresses` (reason `bounced`
+  or `suppressed`) and marks contacts that have the address now, recording history with
+  `sentToDeletedContact: true`. Those contacts are locked before the recipient row (the existing lock
+  order). No migration: the hashed list and its RLS already exist.
+- **Privacy:** nothing new is kept about the person. Deleting a bounced or suppressed contact already
+  keeps the same hash; this covers the event arriving after the deletion instead of before.
+- **Tests (`delivery.test.ts`):** a soft bounce suppresses nothing; a hard bounce after deletion lists
+  the hash once, however often repeated, and the address comes back suppressed when added again; a
+  complaint marks a contact re-added before it arrived, with history; the destination fallback;
+  another organisation's contact with the same address is untouched. Mutation checks, all caught:
+  the bounce call removed, the complaint call removed, re-added contacts not marked, no unwrapping,
+  no destination fallback.
+- **Docs:** ADR-0010 (events; the deferred item removed), campaign guide, user manual, audit,
+  release readiness, project status.
+
+### Independent review
+
+A separate reviewer (read-only; targeted tests, a parser probe and read-only queries) checked hash
+consistency, trust in the event, locks, semantics, privacy, RLS, tests and docs. Verdict: changes
+required, for one P2. All addressed:
+
+- **P2, AUD-436:** the change preferred the address the bounce or complaint report names (a DSN's
+  Final-Recipient) over the address mailed. Forwarding left the mailed address unsuppressed; a
+  hostile mail server could list other addresses. Now only the message's single destination is
+  used, and a named recipient list must include it.
+- **P3, AUD-437:** a hard bounce or complaint after the contact's address changed marked the contact
+  on its new address and never suppressed the old one. Now the mailed address is suppressed and the
+  contact on another address is left alone (`afterSend: 'address changed'`).
+- **P4:** stale comment and docs, including an overstated "nothing new is stored" (a late event for
+  a contact deleted while active does add a hash; ADR-0010 now says so), the security strategy, the
+  status line, and release readiness still listing AUD-126 and AUD-362 (AUD-438); test gaps
+  (AUD-439); a suspected lock-order gap, closed by locking the linked contact and contacts holding
+  the mailed address in one ordered statement (AUD-440); a contact created at the same moment can
+  show `active` while listed, but is never mailed (AUD-441, accepted).
+- Held up: the hash is computed the same way everywhere (lower-case check constraint, `emailSchema`
+  on every write); organisation isolation through the `SECURITY DEFINER` lookup and forced RLS;
+  idempotency; soft-then-hard and re-add timing; no addresses in logs; the audit arithmetic.
+
+### After the fixes
+
+- `delivery.test.ts`, `delivery-volume.test.ts` and `sns.test.ts`: 64 passed. New: parser cases
+  (normalisation, display names, confirmation by the named list, mismatches, malformed lists, several
+  or no destinations, Delivery and Reject), the forwarding mismatch, the changed address, a hard
+  bounce leaving a suppressed re-added contact alone, and the sending organisation's list in the
+  cross-organisation test. The test fixture now takes the message's destination.
+- Mutation checks, each caught and restored byte for byte: the named list ignored, the changed
+  address ignored, the active-only guard removed, several destinations accepted.

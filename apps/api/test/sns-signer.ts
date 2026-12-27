@@ -69,13 +69,15 @@ export function sesEvent(
   messageId: string,
   extra: Record<string, unknown> = {},
   sentAgoMs = 10 * 60_000,
+  /** The address the message went to (Mailora sends each message to one). */
+  destination = 'someone@example.org',
 ) {
   return JSON.stringify({
     eventType: type,
     mail: {
       timestamp: new Date(Date.now() - sentAgoMs).toISOString(),
       messageId,
-      destination: ['someone@example.org'],
+      destination: [destination],
       commonHeaders: { messageId: '<other@example>' },
     },
     ...extra,

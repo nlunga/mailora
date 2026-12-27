@@ -137,6 +137,23 @@ and nothing else; the change is then made inside that organisation's RLS context
 - Delivery → `delivered_at`. Soft bounce → recorded. Hard (permanent) bounce → recorded and the
   contact's address becomes `bounced`. Complaint → recorded and the address becomes
   `suppressed`. Reject → `failed`.
+- A hard bounce or complaint whose contact was deleted, or changed its address, since the send
+  acts on the address that was mailed. Mailora sends each message to exactly one address, so that
+  is the message's only `destination` (validated and normalised); if the event also lists
+  `bouncedRecipients` / `complainedRecipients` (a DSN's Final-Recipient, which forwarding or a
+  hostile mail server can set to anything), the destination must be among them, else nothing is
+  done. Its SHA-256 goes on the organisation's `suppressed_addresses` (reason `bounced` or
+  `suppressed`), and whichever contact holds that address now is marked (a hard bounce changes only
+  an active one), with `afterSend: 'contact deleted' | 'address changed'` in its history. A contact
+  that moved to another address is left alone (AUD-161, review AUD-436, AUD-437).
+- Privacy: this is the same hash that deleting a bounced, suppressed or unsubscribed contact keeps.
+  It is new only for a contact deleted while active (for example on an erasure request) whose late
+  bounce or complaint then arrives: the organisation keeps a one-way hash of an address it may not
+  mail, the minimum needed to honour the suppression.
+- The linked contact and any contact holding the mailed address are locked in one statement, in
+  id order, before the recipient row. A contact created at the very moment the event is applied
+  can stay `active` while its address is listed; it is still never mailed, because recipient
+  selection and the send-time check both look at the hash (AUD-441, accepted).
 - Each change applies once (conditional updates), so repeated SNS deliveries add one history
   entry, not several. Events for mail Mailora did not send are acknowledged and ignored, except
   that one for mail sent in the last 2 minutes gets a 503 so SNS redelivers it (about 20 seconds
@@ -160,9 +177,6 @@ stay; one that failed before sending anything (the email could not be rendered) 
 - Per-organisation provider settings and sending quotas (billing / super-admin slices).
 - Bounce handling for plain SMTP providers (asynchronous bounce emails need an inbound mailbox).
 - Soft-bounce thresholds (several soft bounces → bounced).
-- Suppressing the address when a bounce or complaint arrives for a contact deleted meanwhile:
-  deleting a contact is how a person's data is erased, so keeping a record of their address is a
-  product decision for the privacy work (audit register).
 
 ## Consequences
 

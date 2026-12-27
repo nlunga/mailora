@@ -7,6 +7,11 @@
  *   Temporary (soft) bounces are recorded only.
  * - Complaint: `complained_at`, and the address becomes `suppressed`.
  * - Reject: the provider dropped the message after accepting it (`failed`).
+ * - A hard bounce or complaint whose contact was deleted, or changed its
+ *   address, since the send puts the address that was mailed (the message's
+ *   only destination, see `SesEvent.recipient`) on the organisation's
+ *   suppression list as a hash, and marks whichever contact holds that address
+ *   now; a contact that moved to another address is left alone (AUD-161).
  *
  * Each change applies once however often the provider repeats the event
  * (conditional updates), so contact history gets one entry per change.
@@ -14,12 +19,12 @@
  * Locks are taken contact first, then the recipient row, the same order as
  * unsubscribing and deleting a contact, so they never deadlock each other.
  */
-import { and, eq, sql } from 'drizzle-orm';
-import type { Database } from '../db/client.js';
-import { campaignRecipients, contacts } from '../db/schema/index.js';
+import { and, eq, ne, or, sql } from 'drizzle-orm';
+import type { Database, Transaction } from '../db/client.js';
+import { campaignRecipients, contacts, suppressedAddresses } from '../db/schema/index.js';
 import { withTenant } from '../db/tenant.js';
 import { markCampaignChanged } from '../modules/analytics/dirty.js';
-import { recordContactEvents } from '../modules/contacts/service.js';
+import { emailHash, recordContactEvents } from '../modules/contacts/service.js';
 import type { SesEvent } from './sns.js';
 
 /** `retry`: no match yet for mail sent moments ago; the caller asks SNS to send it again. */
@@ -51,6 +56,48 @@ async function findRecipient(db: Database, messageIds: string[]) {
   return null;
 }
 
+type EventContext = { organisationId: string; actorUserId: null; ipAddress: null };
+
+/**
+ * The contact behind a send no longer holds the address that was mailed (it
+ * was deleted, or its address changed) (AUD-161): suppress that address, and
+ * mark any contact that holds it now (locked by the caller before the
+ * recipient row).
+ */
+async function suppressMailedAddress(
+  tx: Transaction,
+  ctx: EventContext,
+  address: string,
+  reason: 'bounced' | 'suppressed',
+  metadata: Record<string, unknown>,
+) {
+  const now = new Date();
+  await tx
+    .insert(suppressedAddresses)
+    .values({ organisationId: ctx.organisationId, emailHash: emailHash(address), reason })
+    .onConflictDoNothing();
+  const changed = await tx
+    .update(contacts)
+    .set({ emailStatus: reason, emailStatusChangedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(contacts.organisationId, ctx.organisationId),
+        eq(contacts.email, address),
+        reason === 'bounced'
+          ? eq(contacts.emailStatus, 'active')
+          : ne(contacts.emailStatus, 'suppressed'),
+      ),
+    )
+    .returning({ id: contacts.id });
+  if (changed.length > 0) {
+    await recordContactEvents(
+      tx,
+      ctx,
+      changed.map((c) => ({ contactId: c.id, kind: reason, source: 'system' as const, metadata })),
+    );
+  }
+}
+
 export async function applyProviderEvent(db: Database, event: SesEvent): Promise<EventOutcome> {
   if (event.type === 'Other') return 'ignored';
   const found = await findRecipient(db, event.messageIds);
@@ -73,25 +120,42 @@ export async function applyProviderEvent(db: Database, event: SesEvent): Promise
     db,
     { organisationId: found.organisationId, userId: null },
     async (tx): Promise<EventOutcome> => {
-      const ctx = { organisationId: found.organisationId, actorUserId: null, ipAddress: null };
+      const ctx: EventContext = {
+        organisationId: found.organisationId,
+        actorUserId: null,
+        ipAddress: null,
+      };
       // The campaign's figures change: the analytics rollup picks it up.
       await markCampaignChanged(tx, found.organisationId, found.campaignId);
+      // The address the linked contact holds now (read under its lock).
+      let heldAddress: string | null = null;
       if (type === 'Bounce' || type === 'Complaint') {
-        // Contact before recipient (see above).
+        // Contact before recipient (see above): the linked contact and any
+        // contact holding the mailed address, in one statement in id order, so
+        // a deletion committing in between still leaves the latter locked.
         const [link] = await tx.select({ contactId: r.contactId }).from(r).where(recipient);
-        if (link?.contactId) {
-          await tx
-            .select({ id: contacts.id })
+        const which = [
+          link?.contactId ? eq(contacts.id, link.contactId) : undefined,
+          event.recipient ? eq(contacts.email, event.recipient) : undefined,
+        ].filter((c) => c !== undefined);
+        if (link && which.length > 0) {
+          const locked = await tx
+            .select({ id: contacts.id, email: contacts.email })
             .from(contacts)
-            .where(
-              and(
-                eq(contacts.organisationId, found.organisationId),
-                eq(contacts.id, link.contactId),
-              ),
-            )
+            .where(and(eq(contacts.organisationId, found.organisationId), or(...which)))
+            .orderBy(contacts.id)
             .for('update');
+          heldAddress = locked.find((c) => c.id === link.contactId)?.email ?? null;
         }
       }
+      /** Whether the mailed address must be handled apart from the linked contact. */
+      const elsewhere = (
+        contactId: string | null,
+      ): 'contact deleted' | 'address changed' | null => {
+        if (!event.recipient) return null;
+        if (!contactId) return 'contact deleted';
+        return heldAddress !== null && heldAddress !== event.recipient ? 'address changed' : null;
+      };
       switch (type) {
         case 'Delivery': {
           const done = await tx
@@ -125,7 +189,14 @@ export async function applyProviderEvent(db: Database, event: SesEvent): Promise
             )
             .returning({ contactId: r.contactId });
           if (!row) return 'duplicate';
-          if (hard && row.contactId) {
+          const afterSend = hard ? elsewhere(row.contactId) : null;
+          if (afterSend && event.recipient) {
+            await suppressMailedAddress(tx, ctx, event.recipient, 'bounced', {
+              campaignId: found.campaignId,
+              bounceSubType: event.bounceSubType,
+              afterSend,
+            });
+          } else if (hard && row.contactId) {
             const changed = await tx
               .update(contacts)
               .set({ emailStatus: 'bounced', emailStatusChangedAt: now, updatedAt: now })
@@ -157,7 +228,15 @@ export async function applyProviderEvent(db: Database, event: SesEvent): Promise
             .where(and(recipient, sql`${r.complainedAt} is null`))
             .returning({ contactId: r.contactId });
           if (!row) return 'duplicate';
-          if (row.contactId) {
+          const afterSend = elsewhere(row.contactId);
+          if (afterSend && event.recipient) {
+            await suppressMailedAddress(tx, ctx, event.recipient, 'suppressed', {
+              campaignId: found.campaignId,
+              reason: 'complaint',
+              feedbackType: event.complaintFeedbackType,
+              afterSend,
+            });
+          } else if (row.contactId) {
             const changed = await tx
               .update(contacts)
               .set({ emailStatus: 'suppressed', emailStatusChangedAt: now, updatedAt: now })

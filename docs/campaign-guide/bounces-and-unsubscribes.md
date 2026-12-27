@@ -32,9 +32,14 @@ A bounce is a message the recipient's mail server refused.
 | **Hard** (address does not exist) | Typo, closed account      | Marks the address **bounced**; it receives nothing again from any audience |
 | **Soft** (temporary)              | Mailbox full, server busy | Records it; the address stays active                                       |
 
-Bounces are reported back automatically with Amazon SES. With an SMTP relay, the relay handles
-bounces and keeps its own suppression list: check its dashboard, and suppress bad addresses in
-Mailora by hand.
+Bounces are reported back automatically with Amazon SES. A hard bounce or a spam complaint can
+arrive after you have deleted the contact or changed its address: Mailora then still puts the
+address that was emailed on your suppression list (as a one-way hash, never the address itself),
+and if a contact has that address now, it is marked too. A contact that moved to a new address keeps
+it. Either way the address cannot be emailed again by mistake, for example after an import.
+
+With an SMTP relay, the relay handles bounces and keeps its own suppression list: check its
+dashboard, and suppress bad addresses in Mailora by hand.
 
 Messages the provider itself refused (shown as **Not sent** with the reason) are not bounces and do
 not mark the address.

@@ -123,4 +123,51 @@ describe('SES events', () => {
     expect(parseSesEvent('not json')).toBeNull();
     expect(parseSesEvent('"text"')).toBeNull();
   });
+
+  it('takes the address mailed from the single destination, confirmed by any named recipient', () => {
+    const at = (
+      type: 'Bounce' | 'Complaint' | 'Delivery' | 'Reject',
+      destination: unknown,
+      named?: unknown,
+    ) => {
+      const key = type === 'Complaint' ? 'complaint' : 'bounce';
+      const list = type === 'Complaint' ? 'complainedRecipients' : 'bouncedRecipients';
+      return parseSesEvent(
+        JSON.stringify({
+          eventType: type,
+          mail: { messageId: 'm', destination },
+          [key]: named === undefined ? {} : { [list]: named },
+        }),
+      )?.recipient;
+    };
+    // The destination, normalised; a display name is unwrapped.
+    expect(at('Bounce', [' Ann@Example.ORG '])).toBe('ann@example.org');
+    expect(at('Complaint', ['Ann Example <ann@example.org>'])).toBe('ann@example.org');
+    // Confirmed by the named recipients when there are some.
+    expect(at('Bounce', ['ann@example.org'], [{ emailAddress: 'ANN@example.org' }])).toBe(
+      'ann@example.org',
+    );
+    expect(
+      at(
+        'Bounce',
+        ['ann@example.org'],
+        [{ emailAddress: 'x@y.org' }, { emailAddress: 'ann@example.org' }],
+      ),
+    ).toBe('ann@example.org');
+    // A named recipient that is not the destination (forwarding, a hostile server): nothing.
+    expect(at('Bounce', ['ann@example.org'], [{ emailAddress: 'fwd@example.com' }])).toBeNull();
+    expect(at('Complaint', ['ann@example.org'], [])).toBeNull();
+    expect(at('Bounce', ['ann@example.org'], 'ann@example.org')).toBeNull();
+    expect(at('Bounce', ['ann@example.org'], [null, 7, 'ann@example.org'])).toBeNull();
+    // Not exactly one valid destination: nothing.
+    expect(at('Bounce', ['ann@example.org', 'bob@example.org'])).toBeNull();
+    expect(at('Bounce', [])).toBeNull();
+    expect(at('Bounce', 'ann@example.org')).toBeNull();
+    expect(at('Bounce', [42])).toBeNull();
+    expect(at('Bounce', ['not an address'])).toBeNull();
+    expect(at('Bounce', ['ü@example.org'])).toBeNull();
+    // Only bounces and complaints carry it.
+    expect(at('Delivery', ['ann@example.org'])).toBeNull();
+    expect(at('Reject', ['ann@example.org'])).toBeNull();
+  });
 });

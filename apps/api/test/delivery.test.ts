@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type {
   CampaignDetail,
@@ -785,9 +786,13 @@ describe('SES events', () => {
     expect((await notify(eveBounce('Permanent'))).statusCode).toBe(200);
     expect(await contactState(s.eve)).toBe('bounced');
 
-    const complaint = sesEvent('Complaint', 'ses-ann', {
-      complaint: { complaintFeedbackType: 'abuse' },
-    });
+    const complaint = sesEvent(
+      'Complaint',
+      'ses-ann',
+      { complaint: { complaintFeedbackType: 'abuse' } },
+      undefined,
+      'ann@example.org',
+    );
     expect((await notify(complaint)).statusCode).toBe(200);
     expect((await notify(complaint)).statusCode).toBe(200);
     expect(await contactState(s.ann)).toBe('suppressed');
@@ -819,6 +824,162 @@ describe('SES events', () => {
     // Mail Mailora did not send (platform email, other systems): accepted, ignored.
     expect((await notify(sesEvent('Bounce', 'not-ours', { bounce: {} }))).statusCode).toBe(200);
     expect((await notify(JSON.stringify({ eventType: 'Open', mail: {} }))).statusCode).toBe(200);
+  });
+
+  describe('for a contact deleted since the send (AUD-161)', () => {
+    const listed = async (orgId: string) =>
+      (
+        await ctx.owner.query<{ email_hash: string; reason: string }>(
+          `select email_hash, reason::text from suppressed_addresses where organisation_id = $1
+           order by reason`,
+          [orgId],
+        )
+      ).rows;
+    const hashOf = (email: string) => createHash('sha256').update(email).digest('hex');
+    const remove = async (t: Tenant, id: string) =>
+      expect((await t.api('DELETE', `/api/contacts/${id}`)).statusCode).toBe(204);
+    const eveBounce = (bounceType: string, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        eventType: 'Bounce',
+        mail: {
+          messageId: 'ses-unknown',
+          destination: ['eve@example.net'],
+          commonHeaders: { messageId: '<eve-1@alice.example>' },
+        },
+        bounce: { bounceType, bounceSubType: 'General', ...extra },
+      });
+
+    it('puts a hard-bounced address on the suppression list, so it comes back suppressed', async () => {
+      const { t, s } = await delivered();
+      await remove(t, s.eve);
+      expect(await listed(t.orgId)).toEqual([]);
+      // A soft bounce suppresses nothing.
+      expect((await notify(eveBounce('Transient'))).statusCode).toBe(200);
+      expect(await listed(t.orgId)).toEqual([]);
+      const hard = eveBounce('Permanent', {
+        bouncedRecipients: [{ emailAddress: 'Eve Example <EVE@example.net>' }],
+      });
+      expect((await notify(hard)).statusCode).toBe(200);
+      expect((await notify(hard)).statusCode).toBe(200);
+      expect(await listed(t.orgId)).toEqual([
+        { email_hash: hashOf('eve@example.net'), reason: 'bounced' },
+      ]);
+      // Added again, the address comes back suppressed and is never emailed (AUD-046).
+      const again = await t.api('POST', '/api/contacts', { email: 'eve@example.net' });
+      expect(again.statusCode, again.body).toBe(201);
+      expect(await contactState(again.json<{ id: string }>().id)).toBe('suppressed');
+    });
+
+    it('marks a contact added again with the address before the complaint arrived', async () => {
+      const { t, s, id } = await delivered();
+      await remove(t, s.ann);
+      const added = await t.api('POST', '/api/contacts', { email: 'ann@example.org' });
+      expect(added.statusCode, added.body).toBe(201);
+      const annAgain = added.json<{ id: string }>().id;
+      expect(await contactState(annAgain)).toBe('active');
+
+      const complaint = sesEvent(
+        'Complaint',
+        'ses-ann',
+        {
+          complaint: {
+            complaintFeedbackType: 'abuse',
+            complainedRecipients: [{ emailAddress: 'ann@example.org' }],
+          },
+        },
+        undefined,
+        'ann@example.org',
+      );
+      expect((await notify(complaint)).statusCode).toBe(200);
+      expect((await notify(complaint)).statusCode).toBe(200);
+      expect(await contactState(annAgain)).toBe('suppressed');
+      expect(await listed(t.orgId)).toEqual([
+        { email_hash: hashOf('ann@example.org'), reason: 'suppressed' },
+      ]);
+      const events = await ctx.owner.query(
+        `select kind, metadata from contact_events where contact_id = $1 and kind = 'suppressed'`,
+        [annAgain],
+      );
+      expect(events.rows).toEqual([
+        {
+          kind: 'suppressed',
+          metadata: {
+            campaignId: id,
+            reason: 'complaint',
+            feedbackType: 'abuse',
+            afterSend: 'contact deleted',
+          },
+        },
+      ]);
+    });
+
+    it("uses the message's only destination when the event names no recipient", async () => {
+      const { t, s } = await delivered();
+      await remove(t, s.eve);
+      expect((await notify(eveBounce('Permanent'))).statusCode).toBe(200);
+      expect(await listed(t.orgId)).toEqual([
+        { email_hash: hashOf('eve@example.net'), reason: 'bounced' },
+      ]);
+    });
+
+    it('suppresses nothing in another organisation', async () => {
+      const { t, s } = await delivered();
+      const other = await tenant(ctx);
+      const theirs = await other.api('POST', '/api/contacts', { email: 'eve@example.net' });
+      expect(theirs.statusCode).toBe(201);
+      await remove(t, s.eve);
+      expect((await notify(eveBounce('Permanent'))).statusCode).toBe(200);
+      expect(await listed(t.orgId)).toEqual([
+        { email_hash: hashOf('eve@example.net'), reason: 'bounced' },
+      ]);
+      expect(await listed(other.orgId)).toEqual([]);
+      expect(await contactState(theirs.json<{ id: string }>().id)).toBe('active');
+    });
+
+    it('acts only on the address that was mailed, not one the bounce report names', async () => {
+      const { t, s } = await delivered();
+      await remove(t, s.eve);
+      const other = await t.api('POST', '/api/contacts', { email: 'fwd@example.com' });
+      // Forwarding, or a hostile mail server: the report names someone else.
+      const forwarded = eveBounce('Permanent', {
+        bouncedRecipients: [{ emailAddress: 'fwd@example.com' }],
+      });
+      expect((await notify(forwarded)).statusCode).toBe(200);
+      expect(await listed(t.orgId)).toEqual([]);
+      expect(await contactState(other.json<{ id: string }>().id)).toBe('active');
+    });
+
+    it('suppresses the old address when the contact changed address since the send', async () => {
+      const { t, s, id } = await delivered();
+      const changed = await t.api('PATCH', `/api/contacts/${s.eve}`, {
+        email: 'eve.new@example.net',
+      });
+      expect(changed.statusCode, changed.body).toBe(200);
+      expect((await notify(eveBounce('Permanent'))).statusCode).toBe(200);
+      // The contact's new address never bounced: it is left alone.
+      expect(await contactState(s.eve)).toBe('active');
+      expect(await listed(t.orgId)).toEqual([
+        { email_hash: hashOf('eve@example.net'), reason: 'bounced' },
+      ]);
+      const again = await t.api('POST', '/api/contacts', { email: 'eve@example.net' });
+      expect(await contactState(again.json<{ id: string }>().id)).toBe('suppressed');
+      void id;
+    });
+
+    it('does not turn a suppressed re-added contact into a bounced one', async () => {
+      const { t, s } = await delivered();
+      await remove(t, s.eve);
+      const added = await t.api('POST', '/api/contacts', { email: 'eve@example.net' });
+      const eveAgain = added.json<{ id: string }>().id;
+      await ctx.owner.query(`update contacts set email_status = 'suppressed' where id = $1`, [
+        eveAgain,
+      ]);
+      expect((await notify(eveBounce('Permanent'))).statusCode).toBe(200);
+      expect(await contactState(eveAgain)).toBe('suppressed');
+      expect(await listed(t.orgId)).toEqual([
+        { email_hash: hashOf('eve@example.net'), reason: 'bounced' },
+      ]);
+    });
   });
 
   it('refuses anything that is not a verified message from an allowed topic', async () => {

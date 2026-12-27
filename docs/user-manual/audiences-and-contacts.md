@@ -58,7 +58,10 @@ From here you can:
 - **Suppress**: stop all email to the address in every audience without deleting the contact (and
   remove the suppression later);
 - **Delete permanently**: removes the contact, their subscriptions and history. Their address stays on
-  the suppression list if it was suppressed, so a later import cannot bring it back.
+  the suppression list if it was suppressed, so a later import cannot bring it back. The same
+  happens if a hard bounce or a spam complaint for an email sent before the deletion arrives
+  afterwards: Mailora keeps a one-way hash of the address (never the address itself) so that it is
+  not emailed again.
 
 ## Act on several contacts
 

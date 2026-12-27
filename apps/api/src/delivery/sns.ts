@@ -14,6 +14,7 @@
  */
 import { createVerify, X509Certificate } from 'node:crypto';
 import { z } from 'zod';
+import { emailSchema } from '@mailora/shared';
 import { normaliseMessageId } from './message-id.js';
 
 export const snsMessageSchema = z.object({
@@ -136,8 +137,11 @@ export async function verifySnsMessage(
 
 /**
  * What Mailora needs from an SES event (notification or event publishing
- * format). Addresses in the event are not read: one message goes to one
- * recipient, so the message id identifies them.
+ * format). The message id identifies the send. Mailora sends each message to
+ * exactly one address (no cc or bcc), so the message's `destination` is the
+ * address that was mailed; the event's own recipient list (a DSN's
+ * Final-Recipient, which forwarding or a hostile mail server can make anything)
+ * is used only to confirm it.
  */
 export interface SesEvent {
   type: 'Bounce' | 'Complaint' | 'Delivery' | 'Reject' | 'Other';
@@ -148,6 +152,35 @@ export interface SesEvent {
   timestamp: Date | null;
   /** When the provider accepted the message. */
   sentAt: Date | null;
+  /**
+   * For bounces and complaints, the address that was mailed, normalised: the
+   * message's only destination, and only if the event's recipient list (when
+   * it has one) includes it. Null otherwise. Used when the contact has been
+   * deleted, or its address changed, since the send (AUD-161).
+   */
+  recipient: string | null;
+}
+
+/** A valid, normalised address (a `Name <address>` form is unwrapped), or null. */
+function address(value: unknown): string | null {
+  const text = short(value, 400);
+  if (!text) return null;
+  const parsed = emailSchema.safeParse(/<([^<>]+)>\s*$/.exec(text)?.[1] ?? text);
+  return parsed.success ? parsed.data : null;
+}
+
+/** The address mailed: the single destination, confirmed by the named recipients if any. */
+function mailedAddress(destination: unknown, named: unknown): string | null {
+  if (!Array.isArray(destination) || destination.length !== 1) return null;
+  const mailed = address(destination[0]);
+  if (!mailed || named === undefined) return mailed;
+  if (!Array.isArray(named)) return null;
+  const listedAddresses = named
+    .slice(0, 50)
+    .map((r) =>
+      r && typeof r === 'object' ? address((r as Record<string, unknown>).emailAddress) : null,
+    );
+  return listedAddresses.includes(mailed) ? mailed : null;
 }
 
 const short = (v: unknown, max = 100) => (typeof v === 'string' ? v.slice(0, max) : null);
@@ -183,9 +216,16 @@ export function parseSesEvent(message: string): SesEvent | null {
     kind === 'Bounce' || kind === 'Complaint' || kind === 'Delivery' || kind === 'Reject'
       ? kind
       : 'Other';
+  const recipient =
+    type === 'Bounce'
+      ? mailedAddress(mail.destination, bounce.bouncedRecipients)
+      : type === 'Complaint'
+        ? mailedAddress(mail.destination, complaint.complainedRecipients)
+        : null;
   return {
     type,
     messageIds: [...new Set(ids)],
+    recipient,
     bounceType: short(bounce.bounceType, 40),
     bounceSubType: short(bounce.bounceSubType, 40),
     complaintFeedbackType: short(complaint.complaintFeedbackType, 40),
