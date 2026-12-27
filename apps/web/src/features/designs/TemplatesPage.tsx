@@ -27,6 +27,7 @@ import { SelectField } from '../../components/ui/SelectField';
 import { Spinner } from '../../components/ui/Spinner';
 import { TextField } from '../../components/ui/TextField';
 import { api } from '../../lib/api';
+import { TabList, tabPanelProps } from '../../components/ui/Tabs';
 import { cn } from '../../lib/cn';
 import { timeAgo } from '../../lib/time';
 import { useCan, useSession } from '../auth/session';
@@ -116,26 +117,30 @@ export default function TemplatesPage() {
       {error && <Alert tone="danger">{error}</Alert>}
 
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-        <div role="tablist" aria-label="Template source" className="flex gap-1">
-          {tabs.map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              role="tab"
-              aria-selected={tab === t.value}
-              onClick={() => setParams(t.value === 'yours' ? { tab: 'yours' } : {})}
-              className={cn(
-                'h-9 rounded-md px-3 text-sm font-medium',
-                tab === t.value
-                  ? 'bg-ink-900 text-white'
-                  : 'text-ink-600 hover:bg-ink-100 hover:text-ink-900',
-              )}
-            >
-              {t.label}
-              {t.count !== undefined && <span className="ml-1.5 opacity-70">{t.count}</span>}
-            </button>
-          ))}
-        </div>
+        <TabList
+          id="templates"
+          label="Template source"
+          className="flex gap-1"
+          value={tab}
+          onChange={(v) => setParams(v === 'yours' ? { tab: 'yours' } : {})}
+          tabs={tabs.map((t) => ({
+            value: t.value,
+            label: (
+              <>
+                {t.label}
+                {t.count !== undefined && <span className="ml-1.5 opacity-70">{t.count}</span>}
+              </>
+            ),
+          }))}
+          tabClassName={(selected) =>
+            cn(
+              'h-9 rounded-md px-3 text-sm font-medium',
+              selected
+                ? 'bg-ink-900 text-white'
+                : 'text-ink-600 hover:bg-ink-100 hover:text-ink-900',
+            )
+          }
+        />
         <div className="flex flex-col gap-2 sm:flex-row">
           <TextField
             label="Search templates"
@@ -157,63 +162,65 @@ export default function TemplatesPage() {
         </div>
       </div>
 
-      {tab === 'library' ? (
-        <Gallery
-          loading={library.isPending}
-          error={library.error?.message}
-          empty="No templates match your search."
-        >
-          {libraryItems.map((t) => (
-            <TemplateCard
-              key={t.key}
-              name={t.name}
-              category={t.category}
-              description={t.description}
-              thumbnail={<DesignThumbnail doc={t.document} />}
-              actions={
-                <>
-                  {canWrite && (
-                    <Button size="sm" onClick={() => setUsing({ kind: 'library', template: t })}>
-                      Use template
+      <div {...tabPanelProps('templates', tab)}>
+        {tab === 'library' ? (
+          <Gallery
+            loading={library.isPending}
+            error={library.error?.message}
+            empty="No templates match your search."
+          >
+            {libraryItems.map((t) => (
+              <TemplateCard
+                key={t.key}
+                name={t.name}
+                category={t.category}
+                description={t.description}
+                thumbnail={<DesignThumbnail doc={t.document} />}
+                actions={
+                  <>
+                    {canWrite && (
+                      <Button size="sm" onClick={() => setUsing({ kind: 'library', template: t })}>
+                        Use template
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      aria-label={`Preview ${t.name}`}
+                      onClick={() => setPreviewing({ kind: 'library', template: t })}
+                    >
+                      Preview
                     </Button>
-                  )}
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    aria-label={`Preview ${t.name}`}
-                    onClick={() => setPreviewing({ kind: 'library', template: t })}
-                  >
-                    Preview
-                  </Button>
-                </>
-              }
-            />
-          ))}
-        </Gallery>
-      ) : (
-        <Gallery
-          loading={own.isPending}
-          error={own.error?.message}
-          empty={
-            own.data?.length
-              ? 'No templates match your search.'
-              : canWrite
-                ? 'No saved templates yet. In the builder, use “Save as template” to keep any email as a starting point.'
-                : 'Templates your team saves will appear here.'
-          }
-        >
-          {ownItems.map((t) => (
-            <OwnTemplateCard
-              key={t.id}
-              template={t}
-              canWrite={canWrite}
-              onUse={() => setUsing({ kind: 'own', template: t })}
-              onPreview={() => setPreviewing({ kind: 'own', template: t })}
-              onError={setError}
-            />
-          ))}
-        </Gallery>
-      )}
+                  </>
+                }
+              />
+            ))}
+          </Gallery>
+        ) : (
+          <Gallery
+            loading={own.isPending}
+            error={own.error?.message}
+            empty={
+              own.data?.length
+                ? 'No templates match your search.'
+                : canWrite
+                  ? 'No saved templates yet. In the builder, use “Save as template” to keep any email as a starting point.'
+                  : 'Templates your team saves will appear here.'
+            }
+          >
+            {ownItems.map((t) => (
+              <OwnTemplateCard
+                key={t.id}
+                template={t}
+                canWrite={canWrite}
+                onUse={() => setUsing({ kind: 'own', template: t })}
+                onPreview={() => setPreviewing({ kind: 'own', template: t })}
+                onError={setError}
+              />
+            ))}
+          </Gallery>
+        )}
+      </div>
 
       {using && <UseTemplateDialog source={using} onClose={() => setUsing(null)} />}
       {previewing && <PreviewDialog source={previewing} onClose={() => setPreviewing(null)} />}

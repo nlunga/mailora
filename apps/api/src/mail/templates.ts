@@ -195,23 +195,28 @@ export function emailChangeTakenTemplate(input: { signInUrl: string }): Rendered
 }
 
 /**
- * To the previous address once the change is confirmed. There is no undo link
- * (AUD-387); the notice sent when the change was requested is the chance to
- * stop it.
+ * To the previous address once the change is confirmed, with a link that puts
+ * the address back and signs everyone out (AUD-387).
  */
-export function emailChangedTemplate(input: { name: string; newEmail: string }): RenderedEmail {
+export function emailChangedTemplate(input: {
+  name: string;
+  newEmail: string;
+  undoUrl: string;
+  validDays: number;
+}): RenderedEmail {
   const subject = 'Your Mailora email address was changed';
   return {
     subject,
-    text: `Hi ${input.name},\n\nThe email address for your Mailora account was changed to ${input.newEmail}. Sign-in, password reset and account emails now go there.\n\nIf this wasn't you, contact whoever runs this Mailora service at once, so they can lock the account.\n`,
+    text: `Hi ${input.name},\n\nThe email address for your Mailora account was changed to ${input.newEmail}. Sign-in, password reset and account emails now go there.\n\nIf this wasn't you, put this address back and sign everyone out (the link works for ${input.validDays} days):\n\n${input.undoUrl}\n\nThen choose a new password from the link we send here, and tell whoever runs this Mailora service.\n`,
     html: layout({
       preheader: 'Sign-in and account emails now go to the new address.',
       heading: subject,
       paragraphs: [
         `Hi ${escapeHtml(input.name)},`,
         `The email address for your Mailora account was changed to <strong>${escapeHtml(input.newEmail)}</strong>. Sign-in, password reset and account emails now go there.`,
-        "If this wasn't you, contact whoever runs this Mailora service at once, so they can lock the account.",
+        `If this wasn't you, put this address back and sign everyone out. The link works for ${input.validDays} days; then choose a new password from the link we send here, and tell whoever runs this Mailora service.`,
       ],
+      action: { label: 'This wasn’t me: undo the change', url: input.undoUrl },
       footnote: 'You are receiving this security notice at your previous address.',
     }),
   };

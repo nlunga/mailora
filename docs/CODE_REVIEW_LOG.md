@@ -1456,3 +1456,72 @@ Approve with follow-ups. Recorded as AUD-442 to AUD-452 and handled:
 Migration 0038 had not left this machine, so it was rewritten rather than followed by another; it
 was undone on the local development and test databases and applied again. Mutation checks on the
 new protections, both caught: the resend without `contact_id`, the purge without its 90-day floor.
+
+## 2026-12-27: Open-findings pass (ADR-0023, migrations 0039 and 0040)
+
+### Scope
+
+Every finding still open on the register: AUD-002, AUD-037, AUD-055, AUD-131, AUD-134, AUD-177,
+AUD-178, AUD-183, AUD-203, AUD-228, AUD-229, AUD-235, AUD-250, AUD-311, AUD-339, AUD-373, AUD-387,
+AUD-399, AUD-400, AUD-451, and the sending-domain E2E test that sometimes failed.
+
+Choices made in this pass, where the register left them open:
+
+- a server-rendered SVG QR code (`qrcode`, MIT) rather than a browser library (AUD-399);
+- an organisation setting that requires two-factor sign-in, plus a column on the admin users page
+  (AUD-400);
+- an undo link in the notice to the previous address (AUD-387);
+- Nginx limits per session with a per-address ceiling (AUD-339);
+- a PostgreSQL store for the shared limits instead of Redis (ADR-0023).
+
+### Self-review
+
+- **Shared limits:** the table is unlogged and the application role has no access to it; the
+  counting functions use `SECURITY DEFINER` with a pinned `search_path`; a refused hit is not
+  counted; keys are hashed before they leave the process; the tenancy test checks the grants.
+- **Two-factor requirement:** enforced in `inActiveOrganisation`, so every organisation route is
+  covered, and the account routes stay reachable. Enabling it requires that the caller already uses
+  two-factor.
+- **Tests:** written for each fix (see TESTING_STRATEGY, "Open-findings pass").
+- **Paystack:** checked against Paystack's official OpenAPI description, since the documentation
+  site refused automated reading. Two request fields were corrected. The webhook header and event
+  names are still unconfirmed (AUD-250 stays partly fixed).
+- **Mutation checks, all caught:** the two-factor requirement turned off; the undo token accepted as
+  a confirm token; SES signing as well.
+
+### Independent review
+
+Request changes: one P1, one P2, three P3s and seven P4s, recorded as AUD-453 to AUD-464.
+
+- **AUD-453 (P1), fixed:** the undo did not shut out whoever made the change.
+  - They knew the password, and it kept working. The undo now replaces the password with an unknown
+    one.
+  - It now also turns off two-factor sign-in turned on from 24 hours before the change, through
+    `app_mfa_clear_for_undo` (migration 0040). That function works only in the transaction that has
+    just used the link.
+  - A second change deleted the owner's link. Undo links are now dated at their change: older ones
+    survive, and using one kills the newer ones.
+  - A late notice could mint a link after the owner's undo. The worker now sends none in that case.
+  - Tests cover A→B→C with the attacker undoing first, the late notice, both two-factor cases and
+    the password. Four mutation checks caught.
+- **AUD-454 (P2), fixed:**
+  - The shared per-host ceiling is now read before either counter is taken, so held calls no longer
+    spend the organisation's allowance.
+  - The ceiling went from 600 to 6,000 a minute.
+  - Held deliveries say "Waiting" in the log.
+  - Mutation-checked.
+- **AUD-455 (P3), fixed:** session-free paths keep the per-address Nginx limit whatever cookie is
+  sent. Checked with `nginx -t` and a location probe in a container.
+- **AUD-456 (P3), fixed:** menu items are out of the tab order.
+- **AUD-457 (P3), fixed:** a locked account cannot be undone.
+- **AUD-458 to AUD-462 (P4), fixed:**
+  - a test comment now asserts the real behaviour;
+  - the counter test uses an hour's window;
+  - a wrong key from an address already over the limit is answered after a read, with no write;
+  - only a readable kit becomes the default;
+  - two-factor status is shown only to managers.
+- **AUD-463 (P4), accepted and documented:** API keys are not asked for two-factor.
+- **AUD-464 (P4), no change:** the reviewer could not verify the digests offline; they were read
+  from the registry.
+
+The fixes were verified by tests and mutation checks, but not re-reviewed.

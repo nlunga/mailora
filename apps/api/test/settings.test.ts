@@ -193,6 +193,183 @@ describe('email change', () => {
     expect((await audit('auth.email_changed'))[0]!.metadata).toEqual({ from: email, to: next });
   });
 
+  it('lets the previous address undo the change, signing everyone out (AUD-387)', async () => {
+    const { api, email, cookie } = await signedIn();
+    const next = uniqueEmail('taken-over');
+    await api('POST', '/api/account/email', { email: next, currentPassword: STRONG_PASSWORD });
+    await deliverQueuedEmails(ctx, mailer);
+    await post('/api/auth/email-change/confirm', { token: mailer.token(next, '/confirm-email') });
+    const other = await login(next, STRONG_PASSWORD);
+    expect(other.statusCode).toBe(200);
+    await deliverQueuedEmails(ctx, mailer);
+    // The notice to the previous address carries the undo link.
+    const undo = mailer.token(email, '/undo-email-change');
+    expect(mailer.last(email).text).toContain('7 days');
+
+    const res = await post('/api/auth/email-change/undo', { token: undo });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toEqual({ status: 'email_restored', email, mfaTurnedOff: false });
+    // Every session ended, the one that made the change included.
+    expect((await as(ctx.app, cookie)('GET', '/api/auth/me')).statusCode).toBe(401);
+    const sessions = await ctx.owner.query(
+      'select 1 from sessions s join users u on u.id = s.user_id where u.email = $1',
+      [email],
+    );
+    expect(sessions.rowCount).toBe(0);
+    expect((await login(next, STRONG_PASSWORD)).statusCode).toBe(401);
+    // Whoever changed it knew the password: it no longer works, even with the
+    // restored address. A reset link goes there and sets the next one.
+    expect((await login(email, STRONG_PASSWORD)).statusCode).toBe(401);
+    mailer.sent.length = 0;
+    await deliverQueuedEmails(ctx, mailer);
+    const reset = await post('/api/auth/password-reset/confirm', {
+      token: mailer.token(email, '/reset-password'),
+      password: NEW_PASSWORD,
+    });
+    expect(reset.statusCode, reset.body).toBeLessThan(300);
+    expect((await login(email, NEW_PASSWORD)).statusCode).toBe(200);
+    expect((await audit('auth.email_change_undone'))[0]!.metadata).toEqual({
+      from: next,
+      to: email,
+      mfaTurnedOff: false,
+    });
+    // Used once.
+    const again = await post('/api/auth/email-change/undo', { token: undo });
+    expect(again.json().error.code).toBe('TOKEN_INVALID');
+    // An undo token is not a confirm token, nor the reverse.
+    expect((await post('/api/auth/email-change/confirm', { token: undo })).json().error.code).toBe(
+      'TOKEN_INVALID',
+    );
+  });
+
+  it("keeps the owner's link through a second change, and kills the links of later changes (AUD-387 review)", async () => {
+    const { api, email } = await signedIn();
+    const b = uniqueEmail('attacker-b');
+    const c = uniqueEmail('attacker-c');
+    const change = async (from: string, to: string) => {
+      const me = as(ctx.app, sessionCookie(await login(from, STRONG_PASSWORD)));
+      await me('POST', '/api/account/email', { email: to, currentPassword: STRONG_PASSWORD });
+      await deliverQueuedEmails(ctx, mailer);
+      await post('/api/auth/email-change/confirm', { token: mailer.token(to, '/confirm-email') });
+      await deliverQueuedEmails(ctx, mailer);
+    };
+    void api;
+    await change(email, b);
+    const ownerUndo = mailer.token(email, '/undo-email-change');
+    await change(b, c);
+    const attackerUndo = mailer.token(b, '/undo-email-change');
+    // The attacker undoes to B first: that does not void the owner's older link.
+    expect((await post('/api/auth/email-change/undo', { token: attackerUndo })).statusCode).toBe(
+      200,
+    );
+    const res = await post('/api/auth/email-change/undo', { token: ownerUndo });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().email).toBe(email);
+  });
+
+  it('voids links for later changes once an earlier one is undone, and sends none late (AUD-387 review)', async () => {
+    const { email } = await signedIn();
+    const b = uniqueEmail('late-b');
+    const c = uniqueEmail('late-c');
+    const me = as(ctx.app, sessionCookie(await login(email, STRONG_PASSWORD)));
+    await me('POST', '/api/account/email', { email: b, currentPassword: STRONG_PASSWORD });
+    await deliverQueuedEmails(ctx, mailer);
+    await post('/api/auth/email-change/confirm', { token: mailer.token(b, '/confirm-email') });
+    await deliverQueuedEmails(ctx, mailer);
+    const ownerUndo = mailer.token(email, '/undo-email-change');
+    // B -> C is confirmed, but its notice (with an undo link for B) is still queued.
+    const asB = as(ctx.app, sessionCookie(await login(b, STRONG_PASSWORD)));
+    await asB('POST', '/api/account/email', { email: c, currentPassword: STRONG_PASSWORD });
+    await deliverQueuedEmails(ctx, mailer);
+    await post('/api/auth/email-change/confirm', { token: mailer.token(c, '/confirm-email') });
+    expect((await post('/api/auth/email-change/undo', { token: ownerUndo })).statusCode).toBe(200);
+    mailer.sent.length = 0;
+    await deliverQueuedEmails(ctx, mailer);
+    // The late notice to B is not sent: no undo link reaches an address the account left.
+    expect(mailer.sent.filter((m) => m.to === b)).toHaveLength(0);
+    const live = await ctx.owner.query(
+      `select 1 from user_tokens t join users u on u.id = t.user_id
+       where u.email = $1 and t.purpose = 'email_change_undo' and t.used_at is null`,
+      [email],
+    );
+    expect(live.rowCount).toBe(0);
+  });
+
+  it("turns off two-factor set up around the change, keeps the owner's older one, and refuses locked accounts (AUD-387 review)", async () => {
+    const moved = async () => {
+      const account = await signedIn();
+      const next = uniqueEmail('mfa-move');
+      await account.api('POST', '/api/account/email', {
+        email: next,
+        currentPassword: STRONG_PASSWORD,
+      });
+      await deliverQueuedEmails(ctx, mailer);
+      await post('/api/auth/email-change/confirm', { token: mailer.token(next, '/confirm-email') });
+      await deliverQueuedEmails(ctx, mailer);
+      return { ...account, undo: mailer.token(account.email, '/undo-email-change') };
+    };
+    const mfaOn = async (userId: string, since: string) => {
+      await ctx.owner.query(
+        `update users set mfa_enabled_at = now() - $2::interval where id = $1`,
+        [userId, since],
+      );
+      await ctx.owner.query(
+        `insert into user_mfa (user_id, totp_secret, confirmed_at) values ($1, '\\x00', now())`,
+        [userId],
+      );
+    };
+    const mfaState = async (userId: string) =>
+      (
+        await ctx.owner.query<{ on: boolean; n: number }>(
+          `select u.mfa_enabled_at is not null as on,
+                  (select count(*)::int from user_mfa m where m.user_id = u.id) as n
+           from users u where u.id = $1`,
+          [userId],
+        )
+      ).rows[0];
+    // Turned on after the change (by whoever made it): turned off by the undo.
+    const recent = await moved();
+    await mfaOn(recent.me.user.id, '0 seconds');
+    const off = await post('/api/auth/email-change/undo', { token: recent.undo });
+    expect(off.json().mfaTurnedOff).toBe(true);
+    expect(await mfaState(recent.me.user.id)).toEqual({ on: false, n: 0 });
+
+    // The owner's own, from long before: kept.
+    const old = await moved();
+    await mfaOn(old.me.user.id, '30 days');
+    const kept = await post('/api/auth/email-change/undo', { token: old.undo });
+    expect(kept.json().mfaTurnedOff).toBe(false);
+    expect(await mfaState(old.me.user.id)).toEqual({ on: true, n: 1 });
+
+    // A locked account moves nowhere.
+    const locked = await moved();
+    await ctx.owner.query('update users set locked_at = now() where id = $1', [locked.me.user.id]);
+    const refused = await post('/api/auth/email-change/undo', { token: locked.undo });
+    expect(refused.json().error.code).toBe('TOKEN_INVALID');
+  });
+
+  it('cannot turn two-factor off outside an undo (AUD-387 review)', async () => {
+    const { me } = await signedIn();
+    await expect(
+      ctx.database.pool.query('select app_mfa_clear_for_undo($1)', [me.user.id]),
+    ).rejects.toThrow(/no undo link was used/);
+  });
+
+  it('refuses to undo onto an address another account now uses (AUD-387)', async () => {
+    const { api, email } = await signedIn();
+    const next = uniqueEmail('moved-away');
+    await api('POST', '/api/account/email', { email: next, currentPassword: STRONG_PASSWORD });
+    await deliverQueuedEmails(ctx, mailer);
+    await post('/api/auth/email-change/confirm', { token: mailer.token(next, '/confirm-email') });
+    await deliverQueuedEmails(ctx, mailer);
+    const undo = mailer.token(email, '/undo-email-change');
+    // Someone registers the freed address meanwhile.
+    await register(ctx.app, { email });
+    const res = await post('/api/auth/email-change/undo', { token: undo });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.code).toBe('EMAIL_TAKEN');
+  });
+
   it('keeps only the newest link working, and a cancelled change has none', async () => {
     const { api } = await signedIn();
     const first = uniqueEmail('first');

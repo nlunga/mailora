@@ -102,6 +102,19 @@ describe('provider error classification', () => {
   });
 });
 
+const message: DeliveryMessage = {
+  from: { name: 'Alice "Org"', address: 'news@alice.example' },
+  replyTo: 'help@alice.example',
+  to: 'ann@example.org',
+  subject: 'Hello Ann',
+  html: '<p>Hello</p>',
+  text: 'Hello',
+  headers: {
+    'List-Unsubscribe': '<https://app.example/api/unsubscribe/abc>',
+    'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+  },
+};
+
 describe('SMTP adapter', () => {
   const received: ParsedMail[] = [];
   let rejectNext: number | null = null;
@@ -134,19 +147,6 @@ describe('SMTP adapter', () => {
     port = (server.server.address() as { port: number }).port;
   });
   afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
-
-  const message: DeliveryMessage = {
-    from: { name: 'Alice "Org"', address: 'news@alice.example' },
-    replyTo: 'help@alice.example',
-    to: 'ann@example.org',
-    subject: 'Hello Ann',
-    html: '<p>Hello</p>',
-    text: 'Hello',
-    headers: {
-      'List-Unsubscribe': '<https://app.example/api/unsubscribe/abc>',
-      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
-    },
-  };
 
   it('sends with the one-click unsubscribe headers and returns the Message-ID', async () => {
     const provider = await createDeliveryProvider({
@@ -230,6 +230,47 @@ describe('SMTP adapter', () => {
     });
     try {
       expect(await provider.send(message)).toMatchObject({ ok: false, kind: 'temporary' });
+    } finally {
+      provider.close();
+    }
+  });
+});
+
+describe('SES adapter (AUD-183)', () => {
+  it('sends the raw message without Mailora’s own DKIM signature, in the configuration set', async () => {
+    const key = await generateDkimKey();
+    const sent: Array<{ input: Record<string, unknown> }> = [];
+    const provider = await createDeliveryProvider(
+      { kind: 'ses', region: 'eu-west-1', configurationSet: 'mailora-events' },
+      {
+        sesClient: {
+          async send(command) {
+            sent.push(command as { input: Record<string, unknown> });
+            return { MessageId: 'ses-message-1' };
+          },
+        },
+      },
+    );
+    try {
+      const outcome = await provider.send({
+        ...message,
+        dkim: {
+          domainName: 'alice.example',
+          keySelector: key.selector,
+          privateKey: key.privateKeyPem,
+        },
+      });
+      expect(outcome).toEqual({ ok: true, messageId: 'ses-message-1' });
+      expect(sent).toHaveLength(1);
+      const input = sent[0]!.input as {
+        ConfigurationSetName?: string;
+        Content: { Raw: { Data: Uint8Array | string } };
+      };
+      expect(input.ConfigurationSetName).toBe('mailora-events');
+      const raw = Buffer.from(input.Content.Raw.Data).toString('utf8');
+      // SES signs with the domain's key itself (BYODKIM): no second signature.
+      expect(raw).not.toMatch(/^dkim-signature:/im);
+      expect(raw).toMatch(/^list-unsubscribe-post:/im);
     } finally {
       provider.close();
     }

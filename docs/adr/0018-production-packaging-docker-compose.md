@@ -148,6 +148,7 @@ Not verified: Let's Encrypt issuance and renewal, a real VPS's memory and CPU un
 
 ## Consequences
 
+- The base images are pinned by digest since the open-findings pass (AUD-311); moving a pin is a deliberate monthly step (`docs/deployment/operations.md`, "Updating base images").
 - Deployment is reproducible from the repository and two env files; recovery needs the latest
   backup and those env files.
 - The recovery point is the last daily backup. Unsubscribes and suppressions made since are lost

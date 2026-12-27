@@ -339,6 +339,12 @@ function MembersTable({
                     {isMe && <span className="ml-1.5 text-ink-400">(you)</span>}
                   </p>
                   <p className="break-all text-ink-500">{m.email}</p>
+                  {/* Who would be asked to set it up if it were required (AUD-400). */}
+                  {m.mfaEnabled !== null && (
+                    <p className="mt-1 text-xs text-ink-500">
+                      {m.mfaEnabled ? 'Two-factor sign-in on' : 'Two-factor sign-in off'}
+                    </p>
+                  )}
                 </td>
                 <td className="px-5 py-3.5">
                   <div className="flex flex-col items-start gap-2">

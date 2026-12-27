@@ -1,8 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  hasPermission,
   createOrganisationSchema,
+  organisationSecuritySchema,
   renameOrganisationSchema,
   switchOrganisationSchema,
   type MemberSummary,
@@ -121,6 +123,60 @@ export async function organisationRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
+  // Two-factor sign-in for every member (AUD-400). Only someone who uses it
+  // can require it, so the change can never shut its maker out.
+  app.put(
+    '/api/organisation/security',
+    { config: { rateLimit: { max: 30, timeWindow: '1 hour', keyGenerator: userRateLimitKey } } },
+    async (request) => {
+      const auth = await requireAuth(request);
+      const result = await inActiveOrganisation(
+        app.db,
+        auth,
+        'organisation:update',
+        async ({ tx, organisationId }) => {
+          const input = parseInput(organisationSecuritySchema, request.body);
+          if (input.organisationId !== organisationId) {
+            throw new AppError(
+              409,
+              'ORGANISATION_SWITCHED',
+              'You switched organisation in another tab. Reload the page and try again.',
+            );
+          }
+          if (input.requireMfa && !auth.user.mfaEnabled) {
+            throw new AppError(
+              409,
+              'MFA_SETUP_FIRST',
+              'Turn on two-factor sign-in for your own account first.',
+            );
+          }
+          const changed = await tx
+            .update(organisations)
+            .set({ requireMfa: input.requireMfa, updatedAt: new Date() })
+            .where(
+              and(
+                eq(organisations.id, organisationId),
+                ne(organisations.requireMfa, input.requireMfa),
+              ),
+            )
+            .returning({ id: organisations.id });
+          if (changed.length > 0) {
+            await recordAudit(tx, {
+              organisationId,
+              actorUserId: auth.user.id,
+              action: input.requireMfa
+                ? 'organisation.mfa_required'
+                : 'organisation.mfa_not_required',
+              ipAddress: clientMeta(request).ipAddress,
+            });
+          }
+          return organisationId;
+        },
+      );
+      return buildMeResponse(app, { ...auth, activeOrganisationId: result });
+    },
+  );
+
   app.get('/api/organisation/members', async (request) => {
     const auth = await requireAuth(request);
     const { cursor, limit } = parseInput(membersQuery, request.query);
@@ -128,7 +184,10 @@ export async function organisationRoutes(app: FastifyInstance): Promise<void> {
       app.db,
       auth,
       'members:read',
-      async ({ tx, organisationId }) => {
+      async ({ tx, organisationId, role }) => {
+        // Who uses two-factor sign-in tells which accounts are weaker, so only
+        // those who manage the organisation (and its requirement) see it.
+        const showMfa = hasPermission(role, 'organisation:update');
         // Keyset pagination on (name, user id) (AUD-011).
         const after = cursor ? decodeCursor(cursor) : null;
         // Explicit organisation filter: the memberships RLS policy also exposes
@@ -140,6 +199,7 @@ export async function organisationRoutes(app: FastifyInstance): Promise<void> {
             email: users.email,
             role: memberships.role,
             joinedAt: memberships.createdAt,
+            mfaEnabled: sql<boolean>`${users.mfaEnabledAt} is not null`,
           })
           .from(memberships)
           .innerJoin(users, eq(users.id, memberships.userId))
@@ -153,9 +213,11 @@ export async function organisationRoutes(app: FastifyInstance): Promise<void> {
           )
           .orderBy(asc(users.name), asc(users.id))
           .limit(limit + 1);
-        const items: MemberSummary[] = rows
-          .slice(0, limit)
-          .map((r) => ({ ...r, joinedAt: r.joinedAt.toISOString() }));
+        const items: MemberSummary[] = rows.slice(0, limit).map((r) => ({
+          ...r,
+          joinedAt: r.joinedAt.toISOString(),
+          mfaEnabled: showMfa ? r.mfaEnabled : null,
+        }));
         const last = items[items.length - 1];
         return {
           members: items,

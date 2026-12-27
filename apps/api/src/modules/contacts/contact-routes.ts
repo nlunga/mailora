@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, lt, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   bulkContactActionSchema,
@@ -10,7 +10,9 @@ import {
   effectiveState,
   subscriptionUpdateSchema,
   suppressSchema,
+  CONTACT_HISTORY_PAGE,
   type ContactDetail,
+  type ContactEventPage,
   type ContactSummary,
   type Page,
   type SubscriptionStatus,
@@ -24,6 +26,7 @@ import {
   customFields,
   users,
 } from '../../db/schema/index.js';
+import type { Transaction } from '../../db/client.js';
 import { recordAudit } from '../../lib/audit.js';
 import { emitWebhookEvents, eraseContactWebhookData } from '../webhooks/emit.js';
 import { findPgError, parseInput } from '../../lib/errors.js';
@@ -65,6 +68,51 @@ import {
 
 const idParams = z.object({ id: z.uuid() });
 const subscriptionParams = z.object({ id: z.uuid(), audienceId: z.uuid() });
+/** Without `before`, the newest page (as in the detail). */
+const historyQuery = z.object({ before: z.coerce.number().int().positive().optional() });
+
+/** A page of a contact's history, newest first, older than `before` when given. */
+async function contactHistory(
+  tx: Transaction,
+  organisationId: string,
+  contactId: string,
+  before: number | null,
+): Promise<ContactEventPage> {
+  const rows = await tx
+    .select({
+      id: contactEvents.id,
+      kind: contactEvents.kind,
+      audienceName: audiences.name,
+      source: contactEvents.source,
+      actorName: users.name,
+      metadata: contactEvents.metadata,
+      createdAt: contactEvents.createdAt,
+    })
+    .from(contactEvents)
+    .leftJoin(audiences, eq(audiences.id, contactEvents.audienceId))
+    .leftJoin(users, eq(users.id, contactEvents.actorUserId))
+    .where(
+      and(
+        eq(contactEvents.organisationId, organisationId),
+        eq(contactEvents.contactId, contactId),
+        ...(before === null ? [] : [lt(contactEvents.id, before)]),
+      ),
+    )
+    .orderBy(desc(contactEvents.id))
+    .limit(CONTACT_HISTORY_PAGE + 1);
+  const page = rows.slice(0, CONTACT_HISTORY_PAGE);
+  return {
+    events: page.map((e) => ({
+      ...e,
+      audienceName:
+        e.audienceName ??
+        (typeof e.metadata.audienceName === 'string' ? e.metadata.audienceName : null),
+      createdAt: e.createdAt.toISOString(),
+    })),
+    next: rows.length > CONTACT_HISTORY_PAGE ? page[page.length - 1]!.id : null,
+  };
+}
+
 export async function contactRoutes(app: FastifyInstance): Promise<void> {
   const eventContext = (
     organisationId: string,
@@ -230,24 +278,7 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
             ),
           )
           .orderBy(sql`lower(${audiences.name})`);
-        const events = await tx
-          .select({
-            id: contactEvents.id,
-            kind: contactEvents.kind,
-            audienceName: audiences.name,
-            source: contactEvents.source,
-            actorName: users.name,
-            metadata: contactEvents.metadata,
-            createdAt: contactEvents.createdAt,
-          })
-          .from(contactEvents)
-          .leftJoin(audiences, eq(audiences.id, contactEvents.audienceId))
-          .leftJoin(users, eq(users.id, contactEvents.actorUserId))
-          .where(
-            and(eq(contactEvents.organisationId, organisationId), eq(contactEvents.contactId, id)),
-          )
-          .orderBy(desc(contactEvents.id))
-          .limit(100);
+        const history = await contactHistory(tx, organisationId, id, null);
         return {
           id: c.id,
           email: c.email,
@@ -269,14 +300,30 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
             subscribedAt: s.subscribedAt?.toISOString() ?? null,
             unsubscribedAt: s.unsubscribedAt?.toISOString() ?? null,
           })),
-          events: events.map((e) => ({
-            ...e,
-            audienceName:
-              e.audienceName ??
-              (typeof e.metadata.audienceName === 'string' ? e.metadata.audienceName : null),
-            createdAt: e.createdAt.toISOString(),
-          })),
+          events: history.events,
+          eventsNext: history.next,
         };
+      },
+    );
+  });
+
+  /** Older history, a page at a time (AUD-055). */
+  app.get('/api/contacts/:id/events', async (request) => {
+    const auth = await requireAuth(request);
+    const { id } = parseInput(idParams, request.params);
+    const { before } = parseInput(historyQuery, request.query);
+    return inActiveOrganisation(
+      app.db,
+      auth,
+      'contacts:read',
+      async ({ tx, organisationId }): Promise<ContactEventPage> => {
+        const [c] = await tx
+          .select({ id: contacts.id })
+          .from(contacts)
+          .where(and(eq(contacts.id, id), eq(contacts.organisationId, organisationId)))
+          .limit(1);
+        if (!c) throw contactNotFound();
+        return contactHistory(tx, organisationId, id, before ?? null);
       },
     );
   });

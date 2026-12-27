@@ -28,6 +28,7 @@ import { Alert } from '../../../components/ui/Alert';
 import { Button } from '../../../components/ui/Button';
 import { FullPageLoading, FullPageMessage } from '../../../components/ui/FullPageState';
 import { cn } from '../../../lib/cn';
+import { useMenuKeyboard } from '../../../lib/use-menu-keyboard';
 import { timeAgo } from '../../../lib/time';
 import { useCan, useSession } from '../../auth/session';
 import { useCustomFields } from '../../contacts/api';
@@ -768,20 +769,17 @@ function MoreMenu({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const { triggerRef, menuRef, onKeyDown } = useMenuKeyboard(open, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     window.addEventListener('mousedown', close);
-    window.addEventListener('keydown', esc);
-    return () => {
-      window.removeEventListener('mousedown', close);
-      window.removeEventListener('keydown', esc);
-    };
+    return () => window.removeEventListener('mousedown', close);
   }, [open]);
   return (
     <div ref={ref} className="relative">
       <Button
+        ref={triggerRef}
         variant="secondary"
         size="sm"
         aria-expanded={open}
@@ -793,6 +791,9 @@ function MoreMenu({
       </Button>
       {open && (
         <div
+          ref={menuRef}
+          onKeyDown={onKeyDown}
+          aria-label="More actions"
           role="menu"
           className="absolute right-0 z-50 mt-1 w-64 rounded-md border border-ink-200 bg-white p-1 shadow-lg"
         >
@@ -922,16 +923,12 @@ function ExportMenu({ doc, name }: { doc: EmailDocument; name: string }) {
       .replace(/^-|-$/g, '')
       .toLowerCase() || 'email';
 
+  const { triggerRef, menuRef, onKeyDown } = useMenuKeyboard(open, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     window.addEventListener('mousedown', close);
-    window.addEventListener('keydown', esc);
-    return () => {
-      window.removeEventListener('mousedown', close);
-      window.removeEventListener('keydown', esc);
-    };
+    return () => window.removeEventListener('mousedown', close);
   }, [open]);
 
   const rendered = async (format: 'html' | 'text') => {
@@ -955,6 +952,7 @@ function ExportMenu({ doc, name }: { doc: EmailDocument; name: string }) {
   return (
     <div ref={ref} className="relative">
       <Button
+        ref={triggerRef}
         variant="secondary"
         size="sm"
         aria-expanded={open}
@@ -966,6 +964,9 @@ function ExportMenu({ doc, name }: { doc: EmailDocument; name: string }) {
       </Button>
       {open && (
         <div
+          ref={menuRef}
+          onKeyDown={onKeyDown}
+          aria-label="Export"
           role="menu"
           className="absolute right-0 z-50 mt-1 w-64 rounded-md border border-ink-200 bg-white p-1 shadow-lg"
         >

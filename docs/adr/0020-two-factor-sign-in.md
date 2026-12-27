@@ -56,7 +56,7 @@ sessions and password hashes), so it is accepted.
 1. `POST /api/account/mfa/setup` needs the **current password** (an open session alone cannot
    attach someone else's phone). The server makes a 160-bit secret and shows it once, with its
    `otpauth://` address. The page shows the key to type into the app and a link that opens the app
-   on a phone. There is no QR code yet (AUD-399).
+   on a phone, and a QR code of the address drawn on the server as SVG (`qrcode`, AUD-399).
 2. `POST /api/account/mfa/enable` with a code from the app turns it on, stores ten new recovery
    codes and returns them, shown once (`XXXXX-XXXXX`, 50 bits each). Every other session of the
    user ends: one opened before the second step existed should not outlive it. The user is emailed.
@@ -100,9 +100,11 @@ How to check identity is left to whoever runs the server.
 ## Consequences
 
 - The brief's "multi-factor authentication support" is met, and AUD-362 is closed.
-- An attacker needs the password and the phone (or a recovery code). AUD-387 (no undo link from
-  the old address after an email change) matters less for accounts that use it.
-- It is optional: an organisation cannot yet require it of its team, and the admin users list does
-  not show who has it on (AUD-400).
+- An attacker needs the password and the phone (or a recovery code).
+- It is optional per person. Since the open-findings pass an owner or admin who uses it can require
+  it of the organisation (`organisations.require_mfa`); members without it then get `403
+MFA_REQUIRED` from the organisation's data and the app shows only account settings until they
+  turn it on. Owners, admins and platform administrators see who has it on (AUD-400, AUD-462). API
+  keys are not asked for it (AUD-463).
 - Clock drift of more than 30 seconds on the server makes codes fail; production hosts should run
   time synchronisation (already expected for TLS and DKIM).

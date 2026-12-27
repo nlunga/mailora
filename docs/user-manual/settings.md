@@ -26,7 +26,10 @@ your role.
   **Send confirmation link**. Mailora emails a link to the new address and, at once, a notice to
   your current address. Open the link within 24 hours and choose **Confirm new address**; until
   then you keep signing in with the old address, and **Cancel change** stops it. Once confirmed,
-  your previous address gets a notice. If the new address already has a Mailora account, that
+  your previous address gets a notice with a link, **This wasn’t me: undo the change**, that works
+  for 7 days: it puts the old address back, signs everyone out, stops the password working and
+  sends a link to choose a new one. Two-factor sign-in turned on around the time of the change is
+  turned off too (turn it on again once you are back in). If the new address already has a Mailora account, that
   address is sent a notice instead of a link, and nothing changes.
 - **Didn't ask for a change?** If your current address gets a notice you did not expect, reset
   your password at once (**Forgot password?** on the sign-in page): that cancels the change and
@@ -51,15 +54,21 @@ organisation name merge field (from the next email sent, including the rest of a
 sending). Invoices already issued keep the name they were issued with. If you switched organisation
 in another tab, the rename is refused: reload the page and try again.
 
+**Two-factor sign-in:** an owner or admin can tick **Require two-factor sign-in for everyone**,
+once they use two-factor sign-in themselves. Anyone in the organisation without it then sees only
+a message asking them to turn it on (with a link to their account settings) until they do. The
+**Team** page shows owners and admins who has it on. API keys keep working, as they belong to the
+organisation rather than to a person.
+
 ## Two-factor sign-in
 
 Two-factor sign-in asks for a code from an authenticator app on your phone as well as your password,
 so a stolen password alone is not enough. Any authenticator app works (Google Authenticator,
-Microsoft Authenticator, 1Password and others). It is optional, and on **Your account**:
+Microsoft Authenticator, 1Password and others). It is optional unless your organisation requires it, and on **Your account**:
 
 1. Enter your **Current password** and choose **Set up two-factor sign-in**.
 2. In your authenticator app, add an account and type the key shown (on your phone, **Open it in
-   your authenticator app** does it for you). There is no QR code to scan yet.
+   your authenticator app** does it for you), or scan the QR code with the app.
 3. Enter the 6-digit **Code from the app** and choose **Turn on**.
 4. Mailora shows ten **recovery codes**, once. Save them somewhere safe, such as a password manager
    (**Copy codes** helps), then choose **I have saved them**. Each code signs you in once if you
@@ -93,8 +102,8 @@ command line (see [Single VPS deployment](../deployment/single-vps.md)). They si
 - **Organisations**: find an organisation, see its plan, usage, members and sending domains,
   **Assign a plan**, and **Suspend** or **Reactivate** it;
 - **Users**: find a person and **Lock** or **Unlock** their account, **Sign out** their sessions, or
-  **Reset two-factor** for someone who lost their phone and recovery codes (check who they are
-  first; they are emailed);
+  **Reset two-factor** for someone who lost their phone and recovery codes (shown only for people
+  who have it on; check who they are first; they are emailed);
 - **Plans**: each plan's name, **Price a month (R, VAT included)**, limits and whether it is **Sold
   in the app**;
 - **Settings**: whether **New accounts can sign up**, an **Announcement** shown to everyone, and

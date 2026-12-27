@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, ne, sql } from 'drizzle-orm';
 import {
   changeEmailSchema,
   changePasswordSchema,
@@ -15,7 +15,7 @@ import { confirmPassword } from './confirm-password.js';
 import { hashPassword } from './password.js';
 import { buildMeResponse } from './routes.js';
 import { cancelPendingEmailChange } from './email-change.js';
-import { consumeEmailChangeToken } from './tokens.js';
+import { consumeEmailChangeToken, newRawToken } from './tokens.js';
 
 /**
  * Account settings for the signed-in user (slice 22a, AUD-362): name,
@@ -157,7 +157,12 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
     },
     async (request) => {
       const { token } = parseInput(confirmEmailChangeSchema, request.body);
-      let changed: { userId: string; previousEmail: string; email: string } | null;
+      let changed: {
+        userId: string;
+        previousEmail: string;
+        email: string;
+        changedAt: Date;
+      } | null;
       try {
         changed = await app.db.transaction(async (tx) => {
           const link = await consumeEmailChangeToken(tx, token);
@@ -208,7 +213,12 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
             metadata: { from: before.email, to: before.pendingEmail },
             ipAddress: clientMeta(request).ipAddress,
           });
-          return { userId, previousEmail: before.email, email: before.pendingEmail };
+          return {
+            userId,
+            previousEmail: before.email,
+            email: before.pendingEmail,
+            changedAt: new Date(),
+          };
         });
       } catch (err) {
         // Another account took the address after the link was sent.
@@ -230,10 +240,121 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
       }
       await enqueuePlatformEmailAfterCommit(
         app.jobs,
-        { kind: 'email-changed', userId: changed.userId, previousEmail: changed.previousEmail },
+        {
+          kind: 'email-changed',
+          userId: changed.userId,
+          previousEmail: changed.previousEmail,
+          changedAt: changed.changedAt.toISOString(),
+        },
         request.log,
       );
       return { status: 'email_changed', email: changed.email };
+    },
+  );
+
+  // From the notice sent to the previous address (AUD-387): puts that address
+  // back and shuts out whoever changed it. They knew the password (changing the
+  // address needs it), so the password is replaced by an unknown one; every
+  // session, pending sign-in and pending link ends; two-factor sign-in turned on
+  // around or after the change goes; links to undo later changes die, while
+  // those for earlier ones stay. A password reset link then goes to the restored
+  // address. Like the confirm link, the token arrives in the body and nothing
+  // happens until the page's button is pressed.
+  app.post(
+    '/api/auth/email-change/undo',
+    {
+      config: { rateLimit: { max: app.config.AUTH_RATE_LIMIT_PER_MINUTE, timeWindow: '1 minute' } },
+    },
+    async (request) => {
+      const { token } = parseInput(confirmEmailChangeSchema, request.body);
+      // Nobody knows this password: the reset link sets the next one.
+      const unknownPassword = await hashPassword(newRawToken());
+      let undone: { userId: string; email: string; mfaTurnedOff: boolean } | null;
+      try {
+        undone = await app.db.transaction(async (tx) => {
+          const link = await consumeEmailChangeToken(tx, token, 'email_change_undo');
+          if (!link?.address) return null;
+          const { userId, address, createdAt } = link;
+          const [before] = await tx
+            .select({ email: users.email, lockedAt: users.lockedAt })
+            .from(users)
+            .where(eq(users.id, userId))
+            .for('update')
+            .limit(1);
+          // A locked account moves nowhere, as for the confirm link (AUD-389).
+          if (!before || before.lockedAt) return null;
+          await tx
+            .update(users)
+            .set({
+              email: address,
+              pendingEmail: null,
+              pendingEmailExpiresAt: null,
+              passwordHash: unknownPassword,
+              // The link reached this inbox, so the address is proven again.
+              emailVerifiedAt: sql`now()`,
+              updatedAt: new Date(),
+            })
+            .where(eq(users.id, userId));
+          const mfa = (
+            await tx.execute<{ cleared: boolean }>(
+              sql`select app_mfa_clear_for_undo(${userId}) as cleared`,
+            )
+          ).rows[0];
+          // Links to undo later changes would hand the account back.
+          await tx
+            .delete(userTokens)
+            .where(
+              and(
+                eq(userTokens.userId, userId),
+                eq(userTokens.purpose, 'email_change_undo'),
+                isNull(userTokens.usedAt),
+                gt(userTokens.createdAt, createdAt),
+              ),
+            );
+          await tx.delete(sessions).where(eq(sessions.userId, userId));
+          await tx.delete(mfaChallenges).where(eq(mfaChallenges.userId, userId));
+          // Links sent to the address being left no longer apply.
+          await tx
+            .delete(userTokens)
+            .where(
+              and(
+                eq(userTokens.userId, userId),
+                inArray(userTokens.purpose, [
+                  'password_reset',
+                  'email_verification',
+                  'email_change',
+                ]),
+                isNull(userTokens.usedAt),
+              ),
+            );
+          await recordAudit(tx, {
+            organisationId: null,
+            actorUserId: userId,
+            action: 'auth.email_change_undone',
+            metadata: { from: before.email, to: address, mfaTurnedOff: mfa?.cleared === true },
+            ipAddress: clientMeta(request).ipAddress,
+          });
+          return { userId, email: address, mfaTurnedOff: mfa?.cleared === true };
+        });
+      } catch (err) {
+        if (isUniqueViolation(err, 'users_email_key')) {
+          throw new AppError(
+            409,
+            'EMAIL_TAKEN',
+            'Another account now uses this address, so it cannot be put back. Contact whoever runs this Mailora service.',
+          );
+        }
+        throw err;
+      }
+      if (!undone) {
+        throw new AppError(400, 'TOKEN_INVALID', 'This link is invalid, used or has expired.');
+      }
+      await enqueuePlatformEmailAfterCommit(
+        app.jobs,
+        { kind: 'password-reset', userId: undone.userId },
+        request.log,
+      );
+      return { status: 'email_restored', email: undone.email, mfaTurnedOff: undone.mfaTurnedOff };
     },
   );
 }

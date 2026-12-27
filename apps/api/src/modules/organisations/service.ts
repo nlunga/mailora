@@ -29,7 +29,7 @@ export async function createOrganisationWithOwner(
     metadata: { name: input.name },
     ipAddress: input.ipAddress,
   });
-  return { id, name: input.name, slug, role: 'owner' };
+  return { id, name: input.name, slug, role: 'owner', requireMfa: false };
 }
 
 /** Suspended organisations the user belongs to (ADR-0017): named, so the app can say why. */
@@ -56,6 +56,7 @@ export function listOrganisationsForUser(
       name: organisations.name,
       slug: organisations.slug,
       role: memberships.role,
+      requireMfa: organisations.requireMfa,
     })
     .from(memberships)
     .innerJoin(organisations, eq(organisations.id, memberships.organisationId))

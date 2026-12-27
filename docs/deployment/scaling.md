@@ -45,7 +45,7 @@ Watch the admin portal's Monitoring page and its warnings (memory under 15% avai
 | Queue backlog: campaigns take longer than expected, automation steps late                                                    | Raise `DELIVERY_RATE_PER_SECOND` within the provider's rate; then a second worker (below)                                       |
 | Database CPU or IO high while the API is slow                                                                                | Move PostgreSQL to its own server (below)                                                                                       |
 | Database connections over 80%                                                                                                | Add PgBouncer, or lower `DB_POOL_MAX`                                                                                           |
-| More traffic than one API process serves                                                                                     | A second API instance (below; needs a shared rate-limit store first)                                                            |
+| More traffic than one API process serves                                                                                     | A second API instance (below)                                                                                                   |
 
 ## Step 1: a bigger server (4 GB)
 
@@ -109,9 +109,9 @@ when doubling workers to keep the same total rate. Each worker adds 5 database c
 
 ## Step 4: more than one API instance
 
-Sessions already live in PostgreSQL. Before running a second API process, move the in-memory rate
-limits (sign-in, forms, API keys: AUD-228, AUD-235) to a shared store, then put the instances behind
-Nginx's `upstream mailora_api` block.
+Sessions already live in PostgreSQL, and the form and API key limits are counted there (ADR-0023).
+The sign-in throttle and per-route limits stay per process, so with two instances a client gets up
+to twice those small allowances; put the instances behind Nginx's `upstream mailora_api` block.
 
 ## Later
 

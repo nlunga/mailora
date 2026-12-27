@@ -326,7 +326,13 @@ export type PlatformEmailJob =
    * Notice to the address the account just left. The one job that carries an
    * address: once the change commits, the database no longer has it.
    */
-  | { kind: 'email-changed'; userId: string; previousEmail: string }
+  | {
+      kind: 'email-changed';
+      userId: string;
+      previousEmail: string;
+      /** When the change was confirmed: dates the undo link (AUD-387). */
+      changedAt?: string;
+    }
   /** Two-factor sign-in notices (slice 22b). */
   | { kind: 'mfa-changed'; userId: string; change: MfaChange }
   | { kind: 'invitation'; organisationId: string; invitationId: string }

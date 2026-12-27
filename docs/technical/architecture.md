@@ -24,12 +24,12 @@ flowchart LR
   W -.->|render thread| W
 ```
 
-| Process    | Entry point              | Does                                                                                                           |
-| ---------- | ------------------------ | -------------------------------------------------------------------------------------------------------------- |
-| Nginx      | `deploy/nginx/`          | TLS, HTTP/2, the built web app, security headers, per-address rate limits, proxies `/api/` and `/f/`           |
-| API        | `apps/api/src/server.ts` | Every HTTP request: the web app, the super-admin portal, the public API, forms, tracking and provider webhooks |
-| Worker     | `apps/api/src/worker.ts` | All background work: imports, sending, automations, webhooks, analytics roll-ups, billing, monitoring          |
-| PostgreSQL | `deploy/postgres/`       | All data, sessions, rate-limit counters for forms, and the job queues (pg-boss, schema `pgboss`)               |
+| Process    | Entry point              | Does                                                                                                                 |
+| ---------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| Nginx      | `deploy/nginx/`          | TLS, HTTP/2, the built web app, security headers, per-session and per-address rate limits, proxies `/api/` and `/f/` |
+| API        | `apps/api/src/server.ts` | Every HTTP request: the web app, the super-admin portal, the public API, forms, tracking and provider webhooks       |
+| Worker     | `apps/api/src/worker.ts` | All background work: imports, sending, automations, webhooks, analytics roll-ups, billing, monitoring                |
+| PostgreSQL | `deploy/postgres/`       | All data, sessions, rate-limit counters for forms, and the job queues (pg-boss, schema `pgboss`)                     |
 
 The API never sends a campaign or calls a customer's URL itself: it records the intent in the same
 transaction as the change (a job, an outbox row), and the worker acts on it. A rolled-back change
@@ -127,12 +127,12 @@ the same rule.
 
 ## Growing beyond one server
 
-| When                                       | Step                                                                                 |
-| ------------------------------------------ | ------------------------------------------------------------------------------------ |
-| Sending or automations fall behind         | A second worker process (same image); workers share the queues through PostgreSQL    |
-| The database competes with the app for CPU | PostgreSQL on its own server; PgBouncer when connections near their limit            |
-| More traffic than one API process serves   | More API instances, after moving the in-memory rate-limit counters to a shared store |
-| Large media                                | Images in S3-compatible object storage (with the image library)                      |
+| When                                       | Step                                                                              |
+| ------------------------------------------ | --------------------------------------------------------------------------------- |
+| Sending or automations fall behind         | A second worker process (same image); workers share the queues through PostgreSQL |
+| The database competes with the app for CPU | PostgreSQL on its own server; PgBouncer when connections near their limit         |
+| More traffic than one API process serves   | More API instances; abuse limits are already shared (ADR-0023)                    |
+| Large media                                | Images in S3-compatible object storage (with the image library)                   |
 
 Measured limits and the order to grow in: [Resources and scaling](../deployment/scaling.md) and
 [Load tests](../performance/LOAD_TESTS.md).

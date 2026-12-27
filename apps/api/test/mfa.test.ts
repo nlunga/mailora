@@ -18,6 +18,7 @@ import {
   resetDatabase,
   type TestContext,
 } from './helpers.js';
+import { memberWithRole } from './tenant-helpers.js';
 
 /** Two-factor sign-in (slice 22b, ADR-0020). */
 let ctx: TestContext;
@@ -405,5 +406,100 @@ describe('database guards', () => {
     await expect(
       ctx.database.pool.query(`select app_mfa_begin($1, '\\x0102'::bytea)`, [userId]),
     ).rejects.toThrow(/WEAK_SECRET/);
+  });
+});
+
+describe('setup QR code (AUD-399)', () => {
+  it('returns the otpauth address drawn as an SVG', async () => {
+    const account = await signedIn();
+    const setup = await account.api('POST', '/api/account/mfa/setup', {
+      currentPassword: STRONG_PASSWORD,
+    });
+    const body = setup.json<MfaSetupResponse>();
+    expect(body.qrSvg).toMatch(/^<svg[^>]*xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
+    expect(body.qrSvg).toContain('<path');
+    // Only the QR drawing: no script or links an image could carry.
+    expect(body.qrSvg).not.toMatch(/<script|href=|on[a-z]+=/i);
+  });
+});
+
+describe('an organisation that requires it (AUD-400)', () => {
+  it('only someone using it can require it; members without it are refused until they turn it on', async () => {
+    const { owner, api: member, cookie } = await memberWithRole(ctx, 'analyst');
+    const require = (on: boolean) =>
+      owner.api('PUT', '/api/organisation/security', {
+        organisationId: owner.orgId,
+        requireMfa: on,
+      });
+    const first = await require(true);
+    expect(first.statusCode).toBe(409);
+    expect(first.json<{ error: { code: string } }>().error.code).toBe('MFA_SETUP_FIRST');
+
+    await ctx.owner.query('update users set mfa_enabled_at = now() where id = $1', [owner.userId]);
+    const on = await require(true);
+    expect(on.statusCode, on.body).toBe(200);
+    expect(on.json<MeResponse>().activeOrganisation!.requireMfa).toBe(true);
+    expect(await audit('organisation.mfa_required')).toHaveLength(1);
+    // Saying it again changes and audits nothing.
+    expect((await require(true)).statusCode).toBe(200);
+    expect(await audit('organisation.mfa_required')).toHaveLength(1);
+
+    // The member: refused the organisation's data, but can still reach their account.
+    const contacts = await member('GET', '/api/contacts');
+    expect(contacts.statusCode).toBe(403);
+    expect(contacts.json<{ error: { code: string } }>().error.code).toBe('MFA_REQUIRED');
+    const me = await member('GET', '/api/auth/me');
+    expect(me.statusCode).toBe(200);
+    expect(me.json<MeResponse>().activeOrganisation!.requireMfa).toBe(true);
+    expect((await member('GET', '/api/account/mfa')).statusCode).toBe(200);
+    // The owner, who uses it, is let in; the member list shows who does.
+    const members = await owner.api('GET', '/api/organisation/members');
+    expect(members.statusCode).toBe(200);
+    const list = members.json<{ members: Array<{ userId: string; mfaEnabled: boolean }> }>()
+      .members;
+    expect(list.find((m) => m.userId === owner.userId)?.mfaEnabled).toBe(true);
+    expect(list.filter((m) => !m.mfaEnabled)).toHaveLength(1);
+
+    // Once the member turns it on, they are let in.
+    const memberId = (await member('GET', '/api/auth/me')).json<MeResponse>().user.id;
+    await ctx.owner.query('update users set mfa_enabled_at = now() where id = $1', [memberId]);
+    expect((await member('GET', '/api/contacts')).statusCode).toBe(200);
+    // While it is required, even an owner without it is refused, this setting included.
+    await ctx.owner.query('update users set mfa_enabled_at = null where id = $1', [owner.userId]);
+    const without = await require(false);
+    expect(without.statusCode).toBe(403);
+    expect(without.json<{ error: { code: string } }>().error.code).toBe('MFA_REQUIRED');
+    await ctx.owner.query('update users set mfa_enabled_at = now() where id = $1', [owner.userId]);
+    expect((await require(false)).json<MeResponse>().activeOrganisation!.requireMfa).toBe(false);
+    expect(await audit('organisation.mfa_not_required')).toHaveLength(1);
+    void cookie;
+  });
+
+  it('is changed only by those who may update the organisation, in their own organisation', async () => {
+    const { owner, api: member } = await memberWithRole(ctx, 'admin');
+    const analyst = await memberWithRole(ctx, 'analyst');
+    const refused = await analyst.api('PUT', '/api/organisation/security', {
+      organisationId: analyst.owner.orgId,
+      requireMfa: false,
+    });
+    expect(refused.statusCode).toBe(403);
+    const wrongOrg = await owner.api('PUT', '/api/organisation/security', {
+      organisationId: analyst.owner.orgId,
+      requireMfa: false,
+    });
+    expect(wrongOrg.statusCode).toBe(409);
+    // Who uses it is shown only to those who manage the organisation.
+    const seen = await analyst.api('GET', '/api/organisation/members');
+    expect(seen.statusCode).toBe(200);
+    const rows = seen.json<{ members: Array<{ mfaEnabled: boolean | null }> }>().members;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((m) => m.mfaEnabled === null)).toBe(true);
+    const managed = await owner.api('GET', '/api/organisation/members');
+    expect(
+      managed
+        .json<{ members: Array<{ mfaEnabled: boolean | null }> }>()
+        .members.every((m) => typeof m.mfaEnabled === 'boolean'),
+    ).toBe(true);
+    expect((await member('GET', '/api/auth/me')).statusCode).toBe(200);
   });
 });

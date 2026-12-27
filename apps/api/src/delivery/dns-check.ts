@@ -91,33 +91,39 @@ export async function checkSpf(
     return { status: 'invalid', detail: 'allows_everyone', lookups: null };
   }
 
-  // Count lookups through includes and redirects (bounded), and look for the include.
+  // Count lookups through includes and redirects, following every one at any
+  // depth until the limit is passed, as a receiver would; each fetch follows a
+  // counted lookup, so at most 11 are made even for a record that includes
+  // itself. Also look for the required include (AUD-177).
   let lookups = 0;
-  let fetched = 0;
   let included = false;
   let failed = false;
   const want = requiredInclude?.toLowerCase();
-  const walk = async (terms: string[], depth: number): Promise<void> => {
+  const walk = async (terms: string[]): Promise<void> => {
+    // RFC 7208 §6.1: a redirect is ignored when the record has an `all`.
+    const hasAll = terms.some((t) => /^[+?~-]?all$/i.test(t));
     for (const term of terms) {
       if (!LOOKUP_TERM.test(term)) continue;
+      const redirect = /^redirect=(.+)$/i.exec(term)?.[1];
+      if (redirect && hasAll) continue;
       lookups += 1;
-      const target = /^[+?~-]?include:(.+)$/i.exec(term)?.[1] ?? /^redirect=(.+)$/i.exec(term)?.[1];
+      const target = /^[+?~-]?include:(.+)$/i.exec(term)?.[1] ?? redirect;
       if (!target) continue;
       if (want && target.toLowerCase() === want) included = true;
-      if (lookups > MAX_LOOKUPS || depth >= 5 || fetched >= MAX_LOOKUPS) continue;
+      if (lookups > MAX_LOOKUPS) return;
       // Macros cannot be expanded here; they are counted but not followed.
       if (target.includes('%')) continue;
-      fetched += 1;
       const nested = await spfOf(target.toLowerCase());
       if ('error' in nested) {
         failed = true;
         continue;
       }
       if (nested.records.length !== 1) continue;
-      await walk(nested.records[0]!.trim().split(/\s+/).slice(1), depth + 1);
+      await walk(nested.records[0]!.trim().split(/\s+/).slice(1));
+      if (lookups > MAX_LOOKUPS) return;
     }
   };
-  await walk(rootTerms, 0);
+  await walk(rootTerms);
   if (lookups > MAX_LOOKUPS) return { status: 'invalid', detail: 'too_many_lookups', lookups };
   if (want && !included) {
     // An unreachable include might have been the one: say so rather than guess.
@@ -145,11 +151,19 @@ export async function checkDmarc(
     const records = result.records.filter((r) => /^v=DMARC1\s*(;|$)/i.test(r.trim()));
     if (records.length === 0) continue;
     if (records.length > 1) return { status: 'invalid', detail: 'multiple_records' };
-    const policy = tags(records[0]!).get('p')?.toLowerCase();
-    if (policy === 'none' || policy === 'quarantine' || policy === 'reject') {
-      return { status: policy, detail: null };
+    const t = tags(records[0]!);
+    const policy = t.get('p')?.toLowerCase();
+    if (policy !== 'none' && policy !== 'quarantine' && policy !== 'reject') {
+      return { status: 'invalid', detail: 'syntax' };
     }
-    return { status: 'invalid', detail: 'syntax' };
+    // A record found at a parent applies its subdomain policy, `sp=`, when it
+    // has a valid one (RFC 7489 §6.3, AUD-178).
+    const sub = i > 0 ? t.get('sp')?.toLowerCase() : undefined;
+    const applied = sub === 'none' || sub === 'quarantine' || sub === 'reject' ? sub : policy;
+    // Strict DKIM alignment: only mail from exactly this domain passes when
+    // signed with its key, so Mailora signs no subdomain sender with it.
+    const strict = t.get('adkim')?.toLowerCase() === 's';
+    return { status: applied, detail: strict ? 'strict_alignment' : null };
   }
   return { status: 'missing', detail: null };
 }

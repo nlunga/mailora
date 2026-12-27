@@ -75,6 +75,8 @@ export const DOMAIN_CHECK_DETAILS = [
   'provider_refused',
   'provider_error',
   'provider_dkim_failed',
+  // DMARC asks for strict DKIM alignment (adkim=s): only the exact domain is signed (AUD-178).
+  'strict_alignment',
 ] as const;
 export type DomainCheckDetail = (typeof DOMAIN_CHECK_DETAILS)[number];
 

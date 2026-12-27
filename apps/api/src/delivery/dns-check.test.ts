@@ -85,6 +85,43 @@ describe('SPF check', () => {
     });
     expect(dns.asked.length).toBeLessThanOrEqual(11);
   });
+
+  it('follows includes past five levels, as receivers do (AUD-177)', async () => {
+    const zone: Record<string, string[]> = { 'example.com': ['v=spf1 include:l1.example -all'] };
+    for (let i = 1; i < 8; i += 1)
+      zone[`l${i}.example`] = [`v=spf1 include:l${i + 1}.example -all`];
+    zone['l8.example'] = ['v=spf1 include:mailora.example a mx -all'];
+    // Eight levels deep and 11 lookups: over the limit, where depth 5 used to stop counting.
+    expect(await checkSpf(fakeDns(zone), 'example.com')).toMatchObject({
+      status: 'invalid',
+      detail: 'too_many_lookups',
+    });
+    zone['l8.example'] = ['v=spf1 include:mailora.example -all'];
+    expect(await checkSpf(fakeDns(zone), 'example.com', 'mailora.example')).toEqual({
+      status: 'ok',
+      detail: null,
+      lookups: 9,
+    });
+  });
+
+  it('ignores a redirect beside an `all`, and follows one without (AUD-177)', async () => {
+    const zone = {
+      'example.com': ['v=spf1 include:a.example ~all redirect=other.example'],
+      'a.example': ['v=spf1 -all'],
+      'other.example': ['v=spf1 include:mailora.example -all'],
+    };
+    expect(await checkSpf(fakeDns(zone), 'example.com', 'mailora.example')).toEqual({
+      status: 'not_included',
+      detail: null,
+      lookups: 1,
+    });
+    zone['example.com'] = ['v=spf1 include:a.example redirect=other.example'];
+    expect(await checkSpf(fakeDns(zone), 'example.com', 'mailora.example')).toEqual({
+      status: 'ok',
+      detail: null,
+      lookups: 3,
+    });
+  });
 });
 
 describe('DMARC check', () => {
@@ -99,6 +136,26 @@ describe('DMARC check', () => {
     expect(
       await checkDmarc(fakeDns({ '_dmarc.example.com': ['v=DMARC1; p=none'] }), 'example.com'),
     ).toEqual({ status: 'none', detail: null });
+  });
+
+  it('applies a parent’s subdomain policy and flags strict DKIM alignment (AUD-178)', async () => {
+    const dns = fakeDns({ '_dmarc.example.com': ['v=DMARC1; p=reject; sp=none; adkim=s'] });
+    // For a subdomain the parent's sp= applies; at the domain itself, p=.
+    expect(await checkDmarc(dns, 'news.example.com')).toEqual({
+      status: 'none',
+      detail: 'strict_alignment',
+    });
+    expect(await checkDmarc(dns, 'example.com')).toEqual({
+      status: 'reject',
+      detail: 'strict_alignment',
+    });
+    // An invalid sp= falls back to p=.
+    expect(
+      await checkDmarc(
+        fakeDns({ '_dmarc.example.com': ['v=DMARC1; p=quarantine; sp=bogus'] }),
+        'news.example.com',
+      ),
+    ).toEqual({ status: 'quarantine', detail: null });
   });
 
   it('reports missing, invalid and duplicate records, and lookup failures', async () => {

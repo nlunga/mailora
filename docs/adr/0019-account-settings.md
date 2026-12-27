@@ -82,7 +82,10 @@ emails, the unsubscribe page and the organisation-name merge field (AUD-395).
 - The brief's "user profiles" item is met; "multi-factor authentication support" waits for 22b.
 - An attacker who has both a session and the password can ask to move the account. The owner is
   warned at the current address at once, and a password reset (or an administrator's lock) stops
-  it. Once confirmed, the previous address is told but has no link to undo it (AUD-387).
+  it. Once confirmed, the previous address is told, with a link (7 days, one use) that restores it,
+  replaces the password with an unknown one (whoever made the change knew it), ends every session,
+  voids pending links and the undo links of later changes, turns off two-factor sign-in turned on
+  around or after the change, and sends a password reset (AUD-387, AUD-453).
   Two-factor sign-in (22b) narrows this further.
 - Neither the email-change form nor the session reveals which addresses have accounts;
   registration still does (AUD-004, kept by the owner).

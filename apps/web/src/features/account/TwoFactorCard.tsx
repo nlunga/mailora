@@ -118,7 +118,16 @@ function Setup({ onCodes }: { onCodes: (codes: string[]) => void }) {
       <ol className="flex list-decimal flex-col gap-3 pl-5 text-sm text-ink-700">
         <li>
           In an authenticator app (such as Google Authenticator, Microsoft Authenticator or
-          1Password), add an account and enter this key:
+          1Password), add an account and scan this code:
+          {/* Drawn by the server; shown as an image, never as markup (AUD-399). */}
+          <img
+            src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(setup.qrSvg)}`}
+            alt="QR code for your authenticator app"
+            width={176}
+            height={176}
+            className="mt-2 block rounded-md border border-ink-200 bg-white p-1"
+          />
+          <span className="mt-2 block">Or enter this key:</span>
           <code
             data-testid="mfa-secret"
             className="mt-2 block rounded-md bg-ink-50 px-3 py-2 font-mono text-base tracking-wider text-ink-900 select-all"

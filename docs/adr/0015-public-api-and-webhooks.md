@@ -77,5 +77,5 @@ Shopify, WooCommerce, WordPress and Zapier are reached through this API and webh
 - API keys are long-lived bearer secrets: anyone who has one acts as the organisation within its scopes. Hashing at rest, scopes, expiry, one-click revocation, the request log and `last_used_at` limit the damage of a leak; there is no IP allow-list yet.
 - Webhooks make the **worker** call customer-chosen addresses, as automation webhooks already do; the same firewall advice applies (ADR-0013).
 - Payloads in the delivery log hold personal data (emails and names) for up to 30 days, until the contact is deleted (then erased, AUD-234).
-- Rate limits are per API process (as AUD-228).
+- Rate limits were per API process at first; since ADR-0023 they are shared through PostgreSQL, and webhook calls are limited per host.
 - New tables: `api_keys`, `api_request_logs`, `webhook_endpoints`, `webhook_deliveries`, `commerce_events`.

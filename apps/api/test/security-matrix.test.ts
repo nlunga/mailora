@@ -50,6 +50,7 @@ const PUBLIC = new Map<string, string>([
   ['POST /api/auth/password-reset/request', 'forgotten password'],
   ['POST /api/auth/password-reset/confirm', 'emailed one-time token'],
   ['POST /api/auth/email-change/confirm', 'emailed one-time token, opened from the new inbox'],
+  ['POST /api/auth/email-change/undo', 'emailed one-time token, opened from the previous inbox'],
   ['POST /api/auth/mfa', 'the sign-in challenge cookie a right password set (slice 22b)'],
   ['POST /api/invitations/preview', 'emailed invitation token'],
   ['POST /api/invitations/accept-new', 'emailed invitation token'],

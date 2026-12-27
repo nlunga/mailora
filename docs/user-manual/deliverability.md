@@ -21,6 +21,10 @@ receivers can tell the mail is really yours.
    the recommended DMARC record, and an SPF record when the server's email provider needs one.
 3. Publish them, then choose **Check now**. DNS changes can take from a few minutes to a few hours.
 
+If your DMARC record asks for **strict alignment** (`adkim=s`), Mailora says so on the domain page,
+and that domain then signs only mail sent from its own exact domain: to send from a subdomain such
+as `news.example.com`, add and verify that subdomain too.
+
 ![A domain and its DNS records](../screenshots/deliverability/domain-records.png)
 
 Mailora also checks domains itself: new ones hourly, verified ones twice a day. If the DKIM record later disappears, campaigns from that domain

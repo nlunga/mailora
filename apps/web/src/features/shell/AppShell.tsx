@@ -491,6 +491,46 @@ function BillingBanner() {
   );
 }
 
+/** Pages still open to someone the organisation asks for two-factor sign-in. */
+const OPEN_WITHOUT_MFA = ['/app/settings/account', '/app/organisations/new'];
+
+/**
+ * The organisation requires two-factor sign-in and the user has not turned it
+ * on (AUD-400): every page but account settings explains, and the API refuses
+ * the organisation's data until then.
+ */
+function MfaGate({ children }: { children: ReactNode }) {
+  const me = useSession();
+  const { pathname } = useLocation();
+  const blocked =
+    me.activeOrganisation?.requireMfa === true &&
+    !me.user.mfaEnabled &&
+    !OPEN_WITHOUT_MFA.some((p) => pathname.startsWith(p));
+  if (!blocked) return <>{children}</>;
+  return (
+    <section
+      aria-labelledby="mfa-required-title"
+      className="mx-auto flex max-w-lg flex-col gap-3 rounded-lg border border-ink-200 bg-white p-6"
+    >
+      <h1 id="mfa-required-title" className="text-lg font-semibold text-ink-900">
+        Turn on two-factor sign-in
+      </h1>
+      <p className="text-sm text-ink-700">
+        {me.activeOrganisation!.name} asks everyone to use two-factor sign-in. Turn it on for your
+        account to continue.
+      </p>
+      <div>
+        <Link
+          to="/app/settings/account"
+          className="inline-flex items-center rounded-md bg-brand-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-brand-700"
+        >
+          Go to your account settings
+        </Link>
+      </div>
+    </section>
+  );
+}
+
 export function AppShell() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -587,7 +627,9 @@ export function AppShell() {
       <VerificationBanner />
       <BillingBanner />
       <main id="main" tabIndex={-1} className="mx-auto max-w-6xl px-4 py-8 sm:px-6 lg:px-8">
-        <Outlet />
+        <MfaGate>
+          <Outlet />
+        </MfaGate>
       </main>
     </div>
   );

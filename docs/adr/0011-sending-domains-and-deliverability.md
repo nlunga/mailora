@@ -84,12 +84,15 @@ The `domains.check` queue (`stately`, `singletonKey` = domain id) runs a check:
 The worker uses the system resolver with a 5-second timeout and 2 tries.
 
 - **DKIM:** the record at the selector must contain our public key (`mismatch` otherwise).
-- **SPF** is informational. The check counts DNS-querying mechanisms recursively (limit 10,
-  depth 5, macros not followed) and flags multiple records, syntax errors and `+all`. When
+- **SPF** is informational. The check follows and counts DNS-querying mechanisms recursively
+  until the limit of 10 lookups (macros not followed; a `redirect=` beside an `all` is ignored,
+  AUD-177) and flags multiple records, syntax errors and `+all`. When
   `SENDING_SPF_INCLUDE` is configured it must be present. With SES, SPF alignment comes from a
   custom MAIL FROM domain, which is out of scope here. DKIM alignment alone satisfies DMARC.
-- **DMARC:** looked up at `_dmarc.<domain>`, then at parent domains. A starting policy
-  `v=DMARC1; p=none; adkim=r; aspf=r` is suggested.
+- **DMARC:** looked up at `_dmarc.<domain>`, then at parent domains; a record found at a parent
+  applies its `sp=` when valid. A starting policy `v=DMARC1; p=none; adkim=r; aspf=r` is
+  suggested. A record with `adkim=s` (strict alignment) is reported, and such a domain signs only
+  mail from its own exact domain, never from a subdomain (AUD-178).
 
 A lookup that fails (timeout, server failure) keeps the previous status rather than taking a
 working domain out of service. So does a provider outage (AUD-168). The SES registration runs

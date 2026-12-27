@@ -27,6 +27,7 @@ import {
   useContact,
   useCustomFields,
   useDeleteContact,
+  useOlderContactEvents,
   useRemoveSubscription,
   useSetContactTags,
   useSetSubscription,
@@ -87,7 +88,7 @@ export default function ContactDetailPage() {
             canWrite={canWrite}
           />
           <SubscriptionsCard contact={c} canWrite={canWrite} />
-          <HistoryCard events={c.events} />
+          <HistoryCard contactId={c.id} events={c.events} next={c.eventsNext ?? null} />
         </div>
         <div className="flex flex-col gap-6">
           <TagsCard key={c.tags.map((t) => t.id).join()} contact={c} canWrite={canWrite} />
@@ -513,12 +514,24 @@ const FIELD_LABELS: Record<string, string> = {
   attributes: 'custom fields',
 };
 
-function HistoryCard({ events }: { events: ContactEventSummary[] }) {
+function HistoryCard({
+  contactId,
+  events,
+  next,
+}: {
+  contactId: string;
+  events: ContactEventSummary[];
+  next: number | null;
+}) {
+  const [wanted, setWanted] = useState(false);
+  const older = useOlderContactEvents(contactId, next, wanted);
+  const all = [...events, ...(older.data?.pages.flatMap((p) => p.events) ?? [])];
+  const more = wanted ? older.isPending || older.hasNextPage : next !== null;
   return (
     <Card className="p-5 sm:p-6">
       <h2 className="mb-4 text-base font-semibold text-ink-900">History</h2>
       <ol className="flex flex-col gap-4">
-        {events.map((e) => {
+        {all.map((e) => {
           const text = EVENT_TEXT[e.kind]({
             ...e,
             metadata: {
@@ -548,6 +561,22 @@ function HistoryCard({ events }: { events: ContactEventSummary[] }) {
           );
         })}
       </ol>
+      {older.isError && (
+        <Alert tone="danger" className="mt-4">
+          {older.error.message}
+        </Alert>
+      )}
+      {more && (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="mt-4"
+          loading={older.isFetching}
+          onClick={() => (wanted ? void older.fetchNextPage() : setWanted(true))}
+        >
+          Show earlier history
+        </Button>
+      )}
     </Card>
   );
 }

@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  ContactEventPage,
   AudienceInput,
   AudienceSummary,
   BulkContactAction,
@@ -57,6 +58,22 @@ export function useContact(id: string) {
     queryKey: ['organisation', orgId, 'contacts', 'detail', id],
     queryFn: () => api<ContactDetail>(`/api/contacts/${id}`),
     enabled: Boolean(orgId),
+  });
+}
+
+/**
+ * Older history after the detail's first page (AUD-055), loaded only when
+ * asked for: `start` is the detail's `eventsNext`.
+ */
+export function useOlderContactEvents(id: string, start: number | null, enabled: boolean) {
+  const orgId = useOrgKey();
+  return useInfiniteQuery({
+    queryKey: ['organisation', orgId, 'contacts', 'detail', id, 'events', start],
+    queryFn: ({ pageParam }) =>
+      api<ContactEventPage>(`/api/contacts/${id}/events?before=${pageParam}`),
+    initialPageParam: start ?? 0,
+    getNextPageParam: (last) => last.next ?? undefined,
+    enabled: Boolean(orgId) && enabled && start !== null,
   });
 }
 

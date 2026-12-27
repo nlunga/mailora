@@ -4,7 +4,7 @@
 #   2. keeps the running images as :previous (for rollback.sh), but only while
 #      the running release is healthy, so a failed update run again never
 #      replaces a good :previous with a broken one,
-#   3. pulls security updates of the base images (Node, Nginx, PostgreSQL),
+#   3. pulls the base images at their pinned digests (Node, Nginx, PostgreSQL),
 #      builds new images, applies migrations, restarts, and waits for health.
 #
 #   git pull && deploy/scripts/update.sh

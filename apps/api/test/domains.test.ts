@@ -16,6 +16,8 @@ import {
   type DomainCheckDeps,
 } from '../src/jobs/domains.js';
 import { QUEUES, type DomainCheckJob } from '../src/jobs/queue.js';
+import { withTenant } from '../src/db/tenant.js';
+import { readyDomainForSender } from '../src/modules/domains/service.js';
 import { sendingDomainsDue } from '../src/jobs/session-cleanup.js';
 import { insertReadyDomain, testDkimKey, testSecretBox } from './domain-fixtures.js';
 import { createTestContext, resetDatabase, type TestContext } from './helpers.js';
@@ -243,6 +245,27 @@ describe('sending domains API', () => {
     );
     expect(jobs.rows).toEqual([{ data: { domain: 'alice.example', selector: d.dkim.selector } }]);
     expect(await auditActions(d.id)).toEqual(['sending_domain.created', 'sending_domain.deleted']);
+  });
+});
+
+describe('which domain signs a sender (AUD-178)', () => {
+  it('covers subdomains, except under strict DKIM alignment, and says so', async () => {
+    const t = await tenant(ctx);
+    const { id } = await insertReadyDomain(ctx.owner, t.orgId, 'example.com');
+    const signer = (from: string) =>
+      withTenant(ctx.database.db, { organisationId: t.orgId, userId: null }, (tx) =>
+        readyDomainForSender(tx, t.orgId, from),
+      ).then((d) => d?.domain ?? null);
+    expect(await signer('news@mail.example.com')).toBe('example.com');
+    await ctx.owner.query(
+      `update sending_domains set dmarc_detail = 'strict_alignment' where id = $1`,
+      [id],
+    );
+    expect(await signer('hello@example.com')).toBe('example.com');
+    expect(await signer('news@mail.example.com')).toBeNull();
+    const [view] = (await t.api('GET', '/api/sending-domains')).json<{ domains: SendingDomain[] }>()
+      .domains;
+    expect(view!.issues.map((i) => i.code)).toContain('DMARC_STRICT_ALIGNMENT');
   });
 });
 

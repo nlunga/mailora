@@ -1,4 +1,5 @@
 import type { FastifyBaseLogger, FastifyInstance, FastifyReply } from 'fastify';
+import QRCode from 'qrcode';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import {
   mfaDisableSchema,
@@ -163,7 +164,15 @@ export async function mfaRoutes(app: FastifyInstance): Promise<void> {
         throw err;
       }
       reply.header('cache-control', 'no-store');
-      return { secret, uri: totpUri(secret, auth.user.email, 'Mailora') };
+      const uri = totpUri(secret, auth.user.email, 'Mailora');
+      // Drawn here, so the web app needs no QR library (AUD-399). Medium error
+      // correction scans reliably from a screen.
+      const qrSvg = await QRCode.toString(uri, {
+        type: 'svg',
+        errorCorrectionLevel: 'M',
+        margin: 2,
+      });
+      return { secret, uri, qrSvg };
     },
   );
 

@@ -3,7 +3,7 @@
  * (enforced by a partial unique index). New designs start with the default.
  */
 import type { FastifyInstance } from 'fastify';
-import { and, asc, count, eq, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   BRAND_LIMITS,
@@ -62,29 +62,35 @@ export async function brandRoutes(app: FastifyInstance): Promise<void> {
       app.db,
       auth,
       'templates:read',
-      async ({ tx, organisationId }): Promise<BrandKitSummary[]> => {
+      async ({ tx, organisationId }) => {
         const rows = await tx
           .select()
           .from(brandKits)
           .where(eq(brandKits.organisationId, organisationId))
           .orderBy(asc(brandKits.name), asc(brandKits.id))
           .limit(BRAND_LIMITS.kits);
-        return rows.flatMap((row) => {
+        const readable: BrandKitSummary[] = [];
+        // A kit stored in a shape this release cannot read is listed apart, so
+        // it can be deleted rather than taking a place unseen (AUD-131).
+        const unreadable: Array<{ id: string; name: string }> = [];
+        for (const row of rows) {
           const kit = brandKitSchema.safeParse(row.kit);
-          if (!kit.success) return [];
-          return [
-            {
-              id: row.id,
-              name: row.name,
-              isDefault: row.isDefault,
-              kit: kit.data,
-              updatedAt: row.updatedAt.toISOString(),
-            },
-          ];
-        });
+          if (!kit.success) {
+            unreadable.push({ id: row.id, name: row.name });
+            continue;
+          }
+          readable.push({
+            id: row.id,
+            name: row.name,
+            isDefault: row.isDefault,
+            kit: kit.data,
+            updatedAt: row.updatedAt.toISOString(),
+          });
+        }
+        return { readable, unreadable };
       },
     );
-    return { brandKits: kits };
+    return { brandKits: kits.readable, unreadable: kits.unreadable };
   });
 
   app.post('/api/brand-kits', async (request, reply) => {
@@ -189,8 +195,25 @@ export async function brandRoutes(app: FastifyInstance): Promise<void> {
       const [row] = await tx
         .delete(brandKits)
         .where(and(eq(brandKits.organisationId, organisationId), eq(brandKits.id, id)))
-        .returning({ name: brandKits.name });
+        .returning({ name: brandKits.name, isDefault: brandKits.isDefault });
       if (!row) throw notFound('Brand kit not found.');
+      // The default goes to the most recently changed kit left that this
+      // version can read, so new designs stay branded (AUD-131); with none,
+      // there is no default.
+      if (row.isDefault) {
+        const left = await tx
+          .select({ id: brandKits.id, kit: brandKits.kit })
+          .from(brandKits)
+          .where(eq(brandKits.organisationId, organisationId))
+          .orderBy(desc(brandKits.updatedAt), brandKits.id);
+        const next = left.find((k) => brandKitSchema.safeParse(k.kit).success);
+        if (next) {
+          await tx
+            .update(brandKits)
+            .set({ isDefault: true })
+            .where(and(eq(brandKits.organisationId, organisationId), eq(brandKits.id, next.id)));
+        }
+      }
       await recordAudit(tx, {
         organisationId,
         actorUserId: auth.user.id,

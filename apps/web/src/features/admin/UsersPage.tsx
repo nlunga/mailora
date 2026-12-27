@@ -69,7 +69,8 @@ export default function UsersPage() {
                     <span className="font-medium text-ink-900">{u.name}</span>{' '}
                     {u.isAdmin && <Badge tone="brand">admin</Badge>}{' '}
                     {u.locked && <Badge tone="danger">locked</Badge>}{' '}
-                    {!u.emailVerified && <Badge>unverified</Badge>}
+                    {!u.emailVerified && <Badge>unverified</Badge>}{' '}
+                    {u.mfaEnabled && <Badge tone="success">two-factor</Badge>}
                     <p className="text-xs text-ink-500">{u.email}</p>
                   </td>
                   <td className="px-3 py-2 tabular-nums">{u.organisations}</td>
@@ -92,13 +93,16 @@ export default function UsersPage() {
                         >
                           {u.locked ? 'Unlock' : 'Lock'}
                         </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setAction({ kind: 'mfa-reset', user: u })}
-                        >
-                          Reset two-factor
-                        </Button>
+                        {/* Only someone who has it on can have it reset (AUD-400). */}
+                        {u.mfaEnabled && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setAction({ kind: 'mfa-reset', user: u })}
+                          >
+                            Reset two-factor
+                          </Button>
+                        )}
                       </>
                     )}
                   </td>

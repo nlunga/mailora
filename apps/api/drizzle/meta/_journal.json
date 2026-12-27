@@ -274,6 +274,20 @@
       "when": 1798372872859,
       "tag": "0038_retention_and_erasure",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1798375587974,
+      "tag": "0039_shared_limits_and_account_security",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798378128978,
+      "tag": "0040_email_change_undo_hardening",
+      "breakpoints": true
     }
   ]
 }

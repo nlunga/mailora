@@ -412,6 +412,18 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
   and TOTP secrets checked; `update.sh` and `rollback.sh`; a worker crash and restart.
 - Not yet verified: Let's Encrypt issuance and renewal, a real VPS, delivery through a real provider.
 
+## Open-findings pass (2026-12-27)
+
+- `retention-purges.test.ts`: finished invitations purged after 30 days, pending and recent ones kept (AUD-037); the shared counter: two counters with one scope share a window, a refused hit is not stored, keys are stored only as 32-byte hashes, the application role cannot read the table, old windows are purged (AUD-228).
+- `webhooks.test.ts` and `automations.test.ts`: a call over the per-host limit is held 30 seconds without spending an attempt or counting against the endpoint, then sent as attempt 1; the database limit per organisation and host and per host, host compared lower-cased (AUD-203).
+- `mfa.test.ts`: the setup QR code is an SVG with no script or links (AUD-399); requiring two-factor sign-in needs it on the caller, refuses members without it with `MFA_REQUIRED` while account routes still answer, and is changed only by those who may update the organisation (AUD-400). `admin.test.ts`: the users list shows who has it on.
+- `settings.test.ts`: the undo link restores the address, ends every session, sends a reset link, is used once, is not a confirm token, and is refused once another account took the address (AUD-387).
+- `contacts.test.ts` history paging (AUD-055); `sections-brand.test.ts` default promotion and unreadable kits (AUD-131); `dns-check.test.ts` and `domains.test.ts` SPF lookups, `sp=`, strict alignment (AUD-177, AUD-178); `providers.test.ts` SES without Mailora's DKIM signature (AUD-183); `migration-0038.test.ts` (AUD-451).
+- Web: `Tabs.test.tsx` (tab and menu keyboard, AUD-134), `UsersPage.test.tsx` (AUD-373), `AppShell.test.tsx` gate, `OrganisationSettingsPage.test.tsx`, `UndoEmailChangePage.test.tsx`, `TwoFactorCard.test.tsx`, contact history and brand kit pages.
+- E2E: the embed pop-up keeps Tab inside until closed (AUD-229); the domain test reads the record values only.
+- Mutation checks: the two-factor requirement turned off, the undo token accepted as a confirm token, SES signing as well; each caught.
+- After the independent review: `settings.test.ts` A→B→C with the attacker undoing first, a late notice sending no link, two-factor turned off only when set up around the change, the old password refused, locked accounts refused, `app_mfa_clear_for_undo` refused outside an undo; `webhooks.test.ts` held calls not spending the organisation's allowance and showing "Waiting"; `sections-brand.test.ts` no unreadable default; `mfa.test.ts` an owner without two-factor refused, two-factor status hidden from analysts; `Tabs.test.tsx` menu items out of the tab order. Mutation checks, all caught: password kept, newer undo links kept, late link sent, locked account allowed, ceiling read skipped.
+
 ## Email in tests (slice 5)
 
 - **API integration tests:**

@@ -16,6 +16,7 @@ import type { Database } from '../db/client.js';
 import { withTenant } from '../db/tenant.js';
 import { recordAudit } from '../lib/audit.js';
 import type { SecretBox } from '../lib/secret-box.js';
+import { OUTBOUND_LIMITS, type OutboundLimit } from '../lib/rate-store.js';
 import type { WebhookRequest, WebhookResult } from '../modules/automations/webhook.js';
 import { WEBHOOK_ENDPOINT_CONTEXT } from '../modules/webhooks/emit.js';
 
@@ -23,6 +24,8 @@ export interface WebhookDeliveryDeps {
   db: Database;
   secretBox: SecretBox;
   sendWebhook: (request: WebhookRequest) => Promise<WebhookResult>;
+  /** Whether a request may go to this address now (AUD-203); absent, always. */
+  outboundLimit?: OutboundLimit;
   concurrency?: number;
   /** Ids and error names only. */
   onError?: (err: unknown, context: { deliveryId: number }) => void;
@@ -148,7 +151,7 @@ async function deliverOne(
   deps: WebhookDeliveryDeps,
   organisationId: string,
   id: number,
-): Promise<'succeeded' | 'retrying' | 'failed' | 'skipped'> {
+): Promise<'succeeded' | 'retrying' | 'failed' | 'skipped' | 'held'> {
   const c = await claim(deps.db, organisationId, id);
   if (!c) return 'skipped';
   let secret: string;
@@ -172,6 +175,19 @@ async function deliverOne(
       0,
     );
   }
+  // Too many requests to this host just now: give the attempt back and try
+  // again shortly, without counting a failure against the endpoint (AUD-203).
+  if (deps.outboundLimit && !(await deps.outboundLimit(organisationId, c.url))) {
+    await withTenant(deps.db, { organisationId, userId: null }, (tx) =>
+      tx.execute(sql`
+        update webhook_deliveries
+        set attempts = attempts - 1,
+            next_attempt_at = now() + make_interval(secs => ${OUTBOUND_LIMITS.holdSeconds}),
+            error = 'Waiting: many requests went to this address in the last minute. Sending again shortly.'
+        where organisation_id = ${organisationId} and id = ${c.id} and status = 'pending'`),
+    );
+    return 'held';
+  }
   const started = performance.now();
   let result: WebhookResult;
   try {
@@ -193,10 +209,12 @@ export interface WebhookTickOutcome {
   retrying: number;
   failed: number;
   errors: number;
+  /** Held back by the per-host limit (AUD-203). */
+  held: number;
 }
 
 export async function handleWebhookTick(deps: WebhookDeliveryDeps): Promise<WebhookTickOutcome> {
-  const out: WebhookTickOutcome = { succeeded: 0, retrying: 0, failed: 0, errors: 0 };
+  const out: WebhookTickOutcome = { succeeded: 0, retrying: 0, failed: 0, held: 0, errors: 0 };
   const started = Date.now();
   const concurrency = Math.max(1, Math.min(deps.concurrency ?? 4, 16));
   while (Date.now() - started < TICK_BUDGET_MS) {

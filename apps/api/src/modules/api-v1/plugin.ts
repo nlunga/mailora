@@ -24,7 +24,7 @@ import { withTenant } from '../../db/tenant.js';
 import { clientKey } from '../../lib/client-key.js';
 import { AppError, forbidden } from '../../lib/errors.js';
 import { clientMeta } from '../../lib/http.js';
-import { WindowCounter } from '../../lib/window-counter.js';
+import { databaseRateCounter, type RateCounter } from '../../lib/rate-store.js';
 import type { EventContext } from '../contacts/service.js';
 import { hashApiKey } from '../integrations/keys.js';
 
@@ -86,17 +86,24 @@ export function inApiScope<T>(
 }
 
 export interface ApiV1Options {
-  perKey?: WindowCounter;
-  perIpBadKey?: WindowCounter;
+  perKey?: RateCounter;
+  perIpBadKey?: RateCounter;
 }
 
 /** Register the v1 hooks on `app` (an encapsulated plugin holding the v1 routes). */
 export function registerApiV1Hooks(app: FastifyInstance, options: ApiV1Options = {}): void {
+  // Counted in the database, so the limits hold across API processes (AUD-235).
   const perKey =
-    options.perKey ?? new WindowCounter(INTEGRATION_LIMITS.requestsPerMinute, 60_000, 10_000);
+    options.perKey ??
+    databaseRateCounter(app.db, 'api_key', INTEGRATION_LIMITS.requestsPerMinute, 60_000);
   const perIpBadKey =
     options.perIpBadKey ??
-    new WindowCounter(INTEGRATION_LIMITS.badKeyRequestsPerMinute, 60_000, 50_000);
+    databaseRateCounter(
+      app.db,
+      'api_bad_key_ip',
+      INTEGRATION_LIMITS.badKeyRequestsPerMinute,
+      60_000,
+    );
   // last_used_at is written at most once a minute per key.
   const touched = new Map<string, number>();
   // Until when each throttled key's refusals go unlogged.
@@ -131,17 +138,18 @@ export function registerApiV1Hooks(app: FastifyInstance, options: ApiV1Options =
     // The per-IP limit applies only to wrong keys: a valid key keeps working
     // from an address that others sharing it (a platform, a NAT) have
     // tripped (AUD-237). Well-formed keys are always looked up, one indexed
-    // query; malformed ones never reach the database.
+    // query; malformed ones are not. A wrong key is counted in the shared
+    // limit (one statement); an address already over it is answered after a
+    // read, without writing again.
     if (!found) {
-      if (perIpBadKey.isOver(ipKey)) {
+      if ((await perIpBadKey.isOver(ipKey)) || !(await perIpBadKey.take(ipKey)).allowed) {
         throw new AppError(429, 'RATE_LIMITED', 'Too many requests with a wrong API key.');
       }
-      perIpBadKey.hit(ipKey);
       throw invalidKey();
     }
     request.apiKey = found;
 
-    const limit = perKey.take(found.keyId);
+    const limit = await perKey.take(found.keyId);
     const resetSeconds = Math.ceil(limit.resetMs / 1000);
     reply.header('ratelimit-limit', INTEGRATION_LIMITS.requestsPerMinute);
     reply.header('ratelimit-remaining', limit.remaining);

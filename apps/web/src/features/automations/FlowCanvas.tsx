@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   NODE_LABELS,
   NODE_TYPES,
@@ -8,6 +8,7 @@ import {
   type AutomationTrigger,
   type NodeType,
 } from '@mailora/shared';
+import { useMenuKeyboard } from '../../lib/use-menu-keyboard';
 import { cn } from '../../lib/cn';
 import { canMove, slotKey, type Slot } from './graph';
 import { describeNode, describeTrigger, type Lookups } from './labels';
@@ -276,7 +277,7 @@ function InsertPoint({
 }) {
   const [open, setOpen] = useState(false);
   const [over, setOver] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const { triggerRef, menuRef, onKeyDown } = useMenuKeyboard(open, () => setOpen(false));
   const droppable = movingId !== null && canDrop(movingId);
 
   useEffect(() => {
@@ -284,16 +285,9 @@ function InsertPoint({
     const close = (e: MouseEvent) => {
       if (!menuRef.current?.contains(e.target as Node)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
     document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open, menuRef]);
 
   const where =
     slot.parent === null
@@ -340,8 +334,10 @@ function InsertPoint({
       ) : (
         <button
           type="button"
+          ref={triggerRef}
           aria-label={`Add a step ${where}`}
           aria-expanded={open}
+          aria-haspopup="menu"
           onClick={() => setOpen((v) => !v)}
           className={cn(
             'flex size-6 items-center justify-center rounded-full border bg-white text-sm leading-none text-ink-600 shadow-xs hover:border-brand-400 hover:text-brand-700',
@@ -357,6 +353,7 @@ function InsertPoint({
       {open && (
         <div
           ref={menuRef}
+          onKeyDown={onKeyDown}
           role="menu"
           aria-label="Step types"
           className="absolute top-10 z-10 w-56 rounded-md border border-ink-200 bg-white py-1 shadow-lg"

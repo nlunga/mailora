@@ -419,6 +419,7 @@ async function registerAdminRoutes(app: FastifyInstance, billing: BillingDeps): 
       organisations: string;
       last_seen_at: Date | null;
       is_admin: boolean;
+      mfa_enabled: boolean;
     }>(sql`select * from app_admin_users(${token}, ${q.search ?? null},
                    ${after?.createdAt ?? null}::timestamptz, ${after?.id ?? null}::uuid, ${q.limit + 1})`);
     const page = rows.slice(0, q.limit);
@@ -434,6 +435,7 @@ async function registerAdminRoutes(app: FastifyInstance, billing: BillingDeps): 
         organisations: Number(r.organisations),
         lastSeenAt: iso(r.last_seen_at),
         isAdmin: r.is_admin,
+        mfaEnabled: r.mfa_enabled,
       })),
       nextCursor: rows.length > q.limit && last ? encodeCursor(last.created_at, last.id) : null,
     };

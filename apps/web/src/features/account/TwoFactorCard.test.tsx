@@ -36,6 +36,7 @@ function open(enabled: boolean) {
         body: {
           secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP',
           uri: 'otpauth://totp/Mailora:x?secret=J',
+          qrSvg: '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>',
         },
       };
     },
@@ -67,6 +68,10 @@ describe('TwoFactorCard', () => {
     expect(screen.getByText('Two-factor sign-in is off.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'pw' } });
     fireEvent.click(screen.getByRole('button', { name: 'Set up two-factor sign-in' }));
+    // The QR code is an image of the server's SVG, never inserted as markup (AUD-399).
+    const qr = await screen.findByRole('img', { name: 'QR code for your authenticator app' });
+    expect(qr.getAttribute('src')).toMatch(/^data:image\/svg\+xml;charset=utf-8,%3Csvg/);
+    expect(document.querySelector('svg rect')).toBeNull();
     expect(await screen.findByTestId('mfa-secret')).toHaveTextContent(
       'JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP',
     );

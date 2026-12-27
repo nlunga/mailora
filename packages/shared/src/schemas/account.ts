@@ -82,6 +82,13 @@ export const renameOrganisationSchema = z.object({
 });
 export type RenameOrganisationInput = z.infer<typeof renameOrganisationSchema>;
 
+/** Whether every member must use two-factor sign-in (AUD-400). */
+export const organisationSecuritySchema = z.object({
+  organisationId: z.uuid('Choose an organisation'),
+  requireMfa: z.boolean(),
+});
+export type OrganisationSecurityInput = z.infer<typeof organisationSecuritySchema>;
+
 /**
  * Two-factor sign-in (slice 22b). A code is six digits from the authenticator
  * app or a ten-character recovery code; spaces and dashes are ignored.

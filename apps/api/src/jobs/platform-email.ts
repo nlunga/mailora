@@ -24,6 +24,7 @@ import { hashToken } from '../modules/auth/sessions.js';
 import {
   INVITATION_TTL_MS,
   TOKEN_TTL_MS,
+  issueEmailChangeUndoToken,
   issueUserToken,
   newRawToken,
 } from '../modules/auth/tokens.js';
@@ -236,12 +237,38 @@ export async function handlePlatformEmail(
         }),
       );
     }
-    case 'email-changed':
+    case 'email-changed': {
+      // The undo link names the address it restores and is dated at the change
+      // (AUD-387). None is sent once an undo was used after this change: the
+      // account was taken back, and this notice goes to an address it left.
+      const changedAt = job.changedAt ? new Date(job.changedAt) : new Date();
+      const token = await deps.db.transaction(async (tx) => {
+        const [undone] = await tx
+          .select({ id: userTokens.id })
+          .from(userTokens)
+          .where(
+            and(
+              eq(userTokens.userId, user.id),
+              eq(userTokens.purpose, 'email_change_undo'),
+              gt(userTokens.usedAt, changedAt),
+            ),
+          )
+          .limit(1);
+        if (undone) return null;
+        return issueEmailChangeUndoToken(tx, user.id, job.previousEmail, changedAt);
+      });
+      if (!token) return { status: 'skipped', reason: 'an undo was used after this change' };
       return send(
         deps,
         job.previousEmail,
-        emailChangedTemplate({ name: user.name, newEmail: user.email }),
+        emailChangedTemplate({
+          name: user.name,
+          newEmail: user.email,
+          undoUrl: link('/undo-email-change', token),
+          validDays: TOKEN_TTL_MS.email_change_undo / (24 * 3600 * 1000),
+        }),
       );
+    }
     case 'mfa-changed':
       return send(
         deps,

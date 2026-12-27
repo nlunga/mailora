@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  OrganisationSecurityInput,
   ChangeEmailInput,
   ChangePasswordInput,
   MeResponse,
@@ -75,11 +76,38 @@ export function useConfirmEmailChange() {
   });
 }
 
+/** The undo link sent to the previous address (AUD-387). */
+export function useUndoEmailChange() {
+  const session = useSessionUpdate();
+  return useMutation({
+    mutationFn: (token: string) =>
+      api<{ status: 'email_restored'; email: string; mfaTurnedOff: boolean }>(
+        '/api/auth/email-change/undo',
+        {
+          method: 'POST',
+          body: { token },
+        },
+      ),
+    // Every session ended, this browser's included.
+    onSuccess: session.refresh,
+  });
+}
+
 export function useRenameOrganisation() {
   const session = useSessionUpdate();
   return useMutation({
     mutationFn: (input: RenameOrganisationInput) =>
       api<MeResponse>('/api/organisation', { method: 'PATCH', body: input }),
+    onSuccess: session.set,
+  });
+}
+
+/** Whether every member must use two-factor sign-in (AUD-400). */
+export function useOrganisationSecurity() {
+  const session = useSessionUpdate();
+  return useMutation({
+    mutationFn: (input: OrganisationSecurityInput) =>
+      api<MeResponse>('/api/organisation/security', { method: 'PUT', body: input }),
     onSuccess: session.set,
   });
 }

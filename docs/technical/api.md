@@ -63,15 +63,18 @@ A tampered cursor gets `400 INVALID_CURSOR`.
 
 ## Rate limits
 
-| Where                 | Limit                                                           |
-| --------------------- | --------------------------------------------------------------- |
-| Nginx, every request  | 30 a second per IP address, burst 60                            |
-| Sign-in, registration | 10 a minute per IP address, plus a per-account failure throttle |
-| Reports and analytics | 60 a minute per user                                            |
-| Public forms          | Per IP address and per form, plus confirmation-email limits     |
-| Public API            | 120 a minute per key, and the plan's monthly request allowance  |
+| Where                 | Limit                                                                                                                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nginx, every request  | 30 a second per session (per IP address when signed out, and always on sign-in, public API, form and unsubscribe paths), burst 60; at most 150 a second per IP address |
+| Sign-in, registration | 10 a minute per IP address, plus a per-account failure throttle                                                                                                        |
+| Reports and analytics | 60 a minute per user                                                                                                                                                   |
+| Public forms          | Per IP address and per form, plus confirmation-email limits                                                                                                            |
+| Public API            | 120 a minute per key, and the plan's monthly request allowance                                                                                                         |
 
-Limits in the API are counted in memory per process ([Architecture](./architecture.md#growing-beyond-one-server)).
+Form and public API limits are counted in PostgreSQL and shared by every API process (ADR-0023);
+the sign-in and per-route limits are counted in memory per process
+([Architecture](./architecture.md#growing-beyond-one-server)). The worker's calls to webhook
+addresses are limited to 60 a minute per organisation and host and 6,000 a minute per host.
 
 ## Public API (v1)
 

@@ -180,6 +180,13 @@ export function domainIssues(row: SendingDomainRow, options: DomainViewOptions):
     default:
       break;
   }
+  if (row.dmarcDetail === 'strict_alignment') {
+    add(
+      'info',
+      'DMARC_STRICT_ALIGNMENT',
+      `Your DMARC record asks for strict DKIM alignment (adkim=s), so Mailora signs mail sent from ${row.domain} itself but not from its subdomains. Add a subdomain you send from as its own domain.`,
+    );
+  }
   return issues;
 }
 
@@ -223,5 +230,13 @@ export async function readyDomainForSender(
     );
   // Domains are stored in ASCII (punycode): compare the sender's the same way.
   const sender = emailDomain(fromEmail);
-  return coveringDomain(normaliseDomain(sender) ?? sender, rows.filter(isDomainReady));
+  const ascii = (normaliseDomain(sender) ?? sender).toLowerCase();
+  // Under strict DKIM alignment (adkim=s) a domain's key passes only for mail
+  // from exactly that domain, so it does not cover subdomains (AUD-178).
+  return coveringDomain(
+    ascii,
+    rows.filter(
+      (r) => isDomainReady(r) && (r.dmarcDetail !== 'strict_alignment' || r.domain === ascii),
+    ),
+  );
 }

@@ -51,6 +51,10 @@ export const router = createBrowserRouter([
         element: page(() => import('./features/account/ConfirmEmailPage')),
       },
       {
+        path: '/undo-email-change',
+        element: page(() => import('./features/account/UndoEmailChangePage')),
+      },
+      {
         path: '/reset-password',
         element: page(() => import('./features/auth/ResetPasswordPage')),
       },

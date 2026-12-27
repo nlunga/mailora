@@ -295,10 +295,24 @@
             host.remove();
             if (before && before.focus) before.focus();
           }
-          function onKey(e) {
-            if (e.key === 'Escape') close();
-          }
           var root = host.attachShadow({ mode: 'open' });
+          function onKey(e) {
+            if (e.key === 'Escape') return close();
+            if (e.key !== 'Tab') return;
+            // Keep Tab inside the dialog (AUD-229): from the last control back to the
+            // first, and the reverse; focus that left it comes back in.
+            var all = overlay.querySelectorAll(
+              'input:not([disabled]):not([type=hidden]),button:not([disabled]),select:not([disabled]),textarea:not([disabled]),a[href]',
+            );
+            if (!all.length) return;
+            var head = all[0];
+            var tail = all[all.length - 1];
+            var at = root.activeElement;
+            if (e.shiftKey ? at === head || !at : at === tail || !at) {
+              e.preventDefault();
+              (e.shiftKey ? tail : head).focus();
+            }
+          }
           var overlay = el('div', { class: 'o', role: 'dialog', 'aria-modal': 'true' });
           if (def.heading) overlay.setAttribute('aria-labelledby', 'm' + id + 'h');
           else overlay.setAttribute('aria-label', 'Sign up');

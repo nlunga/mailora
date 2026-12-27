@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   BrandKitCreateInput,
+  BrandKitList,
   BrandKitSummary,
   BrandKitUpdateInput,
   DesignCreateInput,
@@ -228,15 +229,20 @@ export const useDeleteSection = () =>
 
 // ---- Brand kits ---------------------------------------------------------------
 
-export function useBrandKits() {
+function useBrandKitList<T>(select: (list: BrandKitList) => T) {
   const orgId = useOrgKey();
   return useQuery({
     queryKey: ['organisation', orgId, 'brand-kits'],
-    queryFn: () =>
-      api<{ brandKits: BrandKitSummary[] }>('/api/brand-kits').then((r) => r.brandKits),
+    queryFn: () => api<BrandKitList>('/api/brand-kits'),
+    select,
     enabled: Boolean(orgId),
   });
 }
+
+export const useBrandKits = () => useBrandKitList((list): BrandKitSummary[] => list.brandKits);
+
+/** Kits the app cannot read (stored by another release): they can only be deleted (AUD-131). */
+export const useUnreadableBrandKits = () => useBrandKitList((list) => list.unreadable ?? []);
 
 function useBrandMutation<TInput, TResult = unknown>(fn: (input: TInput) => Promise<TResult>) {
   const queryClient = useQueryClient();

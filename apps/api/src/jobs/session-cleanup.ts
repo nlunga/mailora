@@ -62,6 +62,33 @@ export async function purgeStaleUserTokens(
   return { deleted, batches, truncated: true };
 }
 
+/** Delete rate-limit windows that have ended (all are an hour or shorter). */
+export async function purgeRateLimitWindows(db: Database): Promise<number> {
+  const result = await db.execute<{ n: number }>(sql`select app_purge_rate_limit_windows() as n`);
+  return Number(result.rows[0]?.n ?? 0);
+}
+
+/**
+ * Delete invitations accepted, revoked or expired more than 30 days ago
+ * (AUD-037), through the owner-rights purge function: they only name an
+ * address and a role. Bounded like the purges above.
+ */
+export async function purgeFinishedInvitations(
+  db: Database,
+  { batchSize = 5_000, maxBatches = 20 }: { batchSize?: number; maxBatches?: number } = {},
+): Promise<number> {
+  let deleted = 0;
+  for (let i = 0; i < maxBatches; i += 1) {
+    const result = await db.execute<{ n: number }>(
+      sql`select app_purge_finished_invitations(${batchSize}) as n`,
+    );
+    const n = Number(result.rows[0]?.n ?? 0);
+    deleted += n;
+    if (n < batchSize) break;
+  }
+  return deleted;
+}
+
 /**
  * Delete expired contact-import row data (the raw CSV cells kept for error
  * reports, and abandoned uploads) through the owner-rights purge function,

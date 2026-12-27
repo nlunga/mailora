@@ -39,12 +39,12 @@ describe('Paystack provider', () => {
     expect(calls[0]!.init.redirect).toBe('error');
     expect(JSON.parse(calls[0]!.init.body as string)).toEqual({
       email: 'owner@example.com',
-      amount: '24900',
+      amount: 24900,
       currency: 'ZAR',
       reference: 'mlr-0123',
       callback_url: 'https://app.example.com/app/settings/billing?reference=mlr-0123',
       plan: 'PLN_abc',
-      metadata: JSON.stringify({ organisationId: 'org-1', reference: 'mlr-0123' }),
+      metadata: { organisationId: 'org-1', reference: 'mlr-0123' },
     });
   });
 

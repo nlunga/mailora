@@ -34,7 +34,9 @@ export async function inActiveOrganisation<T>(
   // the RLS context only once the caller is known to belong to it, so no code
   // ever runs with RLS rights over an organisation the caller is not in.
   return withTenant(db, { organisationId: null, userId: auth.user.id }, async (tx) => {
-    const role = await requireMembership(tx, organisationId, auth.user.id);
+    const { role, requireMfa } = await membershipOf(tx, organisationId, auth.user.id);
+    // The organisation asks every member for two-factor sign-in (AUD-400).
+    if (requireMfa && !auth.user.mfaEnabled) throw mfaRequired();
     if (!hasPermission(role, permission)) throw forbidden();
     await setTenantContext(tx, { organisationId, userId: auth.user.id });
     return fn({ tx, organisationId, role, userId: auth.user.id });
@@ -50,8 +52,27 @@ export async function requireMembership(
   organisationId: string,
   userId: string,
 ): Promise<OrganisationRole> {
+  return (await membershipOf(tx, organisationId, userId)).role;
+}
+
+export const mfaRequired = () =>
+  new AppError(
+    403,
+    'MFA_REQUIRED',
+    'This organisation asks everyone to use two-factor sign-in. Turn it on in your account settings.',
+  );
+
+async function membershipOf(
+  tx: Transaction,
+  organisationId: string,
+  userId: string,
+): Promise<{ role: OrganisationRole; requireMfa: boolean }> {
   const [membership] = await tx
-    .select({ role: memberships.role, status: organisations.status })
+    .select({
+      role: memberships.role,
+      status: organisations.status,
+      requireMfa: organisations.requireMfa,
+    })
     .from(memberships)
     .innerJoin(organisations, eq(organisations.id, memberships.organisationId))
     .where(and(eq(memberships.organisationId, organisationId), eq(memberships.userId, userId)))
@@ -61,5 +82,5 @@ export async function requireMembership(
   if (membership.status !== 'active') {
     throw new AppError(403, 'ORGANISATION_SUSPENDED', 'This organisation is suspended.');
   }
-  return membership.role;
+  return { role: membership.role, requireMfa: membership.requireMfa };
 }

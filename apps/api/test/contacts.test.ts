@@ -108,6 +108,40 @@ describe('audiences, tags and custom fields', () => {
     expect(d.events.map((e) => e.kind)).toEqual(['pending', 'created']);
   });
 
+  it('pages through a long history, newest first, and never shows another organisation its own (AUD-055)', async () => {
+    const { api, orgId } = await tenant();
+    const id = await contact(api, { email: 'long@example.com' });
+    // 249 updates after the "created" event: 250 events in all.
+    await ctx.owner.query(
+      `insert into contact_events (organisation_id, contact_id, kind, source, metadata)
+       select $1, $2, 'updated', 'manual', jsonb_build_object('n', g) from generate_series(1, 249) g`,
+      [orgId, id],
+    );
+    const d = await detail(api, id);
+    expect(d.events).toHaveLength(100);
+    expect(d.eventsNext).toBe(d.events[99]!.id);
+    const page = async (before: number) => {
+      const res = await api('GET', `/api/contacts/${id}/events?before=${before}`);
+      expect(res.statusCode, res.body).toBe(200);
+      return res.json<{ events: Array<{ id: number; kind: string }>; next: number | null }>();
+    };
+    const second = await page(d.eventsNext!);
+    expect(second.events).toHaveLength(100);
+    expect(second.events[0]!.id).toBeLessThan(d.events[99]!.id);
+    const third = await page(second.next!);
+    expect(third.events).toHaveLength(50);
+    expect(third.next).toBeNull();
+    expect(third.events.at(-1)!.kind).toBe('created');
+    const ids = [...d.events, ...second.events, ...third.events].map((e) => e.id);
+    expect(new Set(ids).size).toBe(250);
+
+    expect((await api('GET', `/api/contacts/${id}/events?before=abc`)).statusCode).toBe(400);
+    const other = await tenant('Bob');
+    expect((await other.api('GET', `/api/contacts/${id}/events?before=999999`)).statusCode).toBe(
+      404,
+    );
+  });
+
   it('manages tags with contact counts', async () => {
     const { api } = await tenant();
     const vip = await tag(api, 'VIP');

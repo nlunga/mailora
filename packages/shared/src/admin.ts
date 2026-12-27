@@ -143,6 +143,8 @@ export interface AdminUserRow {
   organisations: number;
   lastSeenAt: string | null;
   isAdmin: boolean;
+  /** Two-factor sign-in is on (AUD-400). */
+  mfaEnabled: boolean;
 }
 
 export interface AdminPlan {

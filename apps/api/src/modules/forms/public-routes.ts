@@ -33,7 +33,7 @@ import {
 } from '@mailora/shared';
 import { withTenant } from '../../db/tenant.js';
 import { AppError } from '../../lib/errors.js';
-import { WindowCounter } from '../../lib/window-counter.js';
+import { databaseRateCounter } from '../../lib/rate-store.js';
 import { quietRoute } from '../analytics/tracking-routes.js';
 import { clientKey } from '../../lib/client-key.js';
 import { hashToken } from '../auth/sessions.js';
@@ -71,8 +71,14 @@ export async function formPublicRoutes(app: FastifyInstance): Promise<void> {
   const embedEtag = `"${createHash('sha256').update(embedSource).digest('base64url').slice(0, 22)}"`;
 
   // Hourly ceilings the rate-limit plugin cannot express alongside its per-minute one.
-  const perIpHour = new WindowCounter(30, 60 * 60 * 1000);
-  const perFormHour = new WindowCounter(FORM_LIMITS.submissionsPerHour, 60 * 60 * 1000, 10_000);
+  // Counted in the database, so the limits hold across API processes (AUD-228).
+  const perIpHour = databaseRateCounter(app.db, 'form_ip', 30, 60 * 60 * 1000);
+  const perFormHour = databaseRateCounter(
+    app.db,
+    'form',
+    FORM_LIMITS.submissionsPerHour,
+    60 * 60 * 1000,
+  );
 
   // The hosted page posts a form. Values are read with URLSearchParams; the
   // last value of a repeated name wins.
@@ -161,12 +167,12 @@ export async function formPublicRoutes(app: FastifyInstance): Promise<void> {
    * 'honeypot' when a bot filled the hidden field: it gets a normal-looking
    * answer and nothing is stored.
    */
-  function screen(
+  async function screen(
     request: FastifyRequest,
     form: LoadedForm,
     body: Record<string, unknown>,
-  ): 'ok' | 'honeypot' {
-    if (!perIpHour.hit(clientKey(request.ip))) {
+  ): Promise<'ok' | 'honeypot'> {
+    if (!(await perIpHour.take(clientKey(request.ip))).allowed) {
       throw new AppError(429, 'RATE_LIMITED', 'Too many sign-ups from here. Try again later.');
     }
     checkOrigin(request, form);
@@ -174,7 +180,7 @@ export async function formPublicRoutes(app: FastifyInstance): Promise<void> {
     if (typeof hp === 'string' && hp.trim() !== '') return 'honeypot';
     const check = checkFormToken(secret, form.row.public_id, body[FORM_TOKEN_FIELD]);
     if (check !== 'ok') throw retry();
-    if (!perFormHour.hit(form.row.id)) {
+    if (!(await perFormHour.take(form.row.id)).allowed) {
       throw new AppError(429, 'RATE_LIMITED', 'This form is very busy. Try again later.');
     }
     return 'ok';
@@ -252,7 +258,7 @@ export async function formPublicRoutes(app: FastifyInstance): Promise<void> {
       const body = asRecord(request.body);
       const form = await load(publicId);
       if (!form) throw unavailable();
-      if (screen(request, form, body) === 'honeypot') return fakeSuccess(form);
+      if ((await screen(request, form, body)) === 'honeypot') return fakeSuccess(form);
       return submitForm(
         { db: app.db, jobs: app.jobs },
         { organisationId: form.organisationId, formId: form.row.id, body, ipAddress: request.ip },
@@ -336,7 +342,7 @@ export async function formPublicRoutes(app: FastifyInstance): Promise<void> {
       let result: PublicSubmitResult;
       try {
         result =
-          screen(request, form, body) === 'honeypot'
+          (await screen(request, form, body)) === 'honeypot'
             ? fakeSuccess(form)
             : await submitForm(
                 { db: app.db, jobs: app.jobs },

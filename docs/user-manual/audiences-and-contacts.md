@@ -48,7 +48,8 @@ To add many people at once, see [Imports and exports](./imports-and-exports.md).
 
 Open a contact to see and change their details, tags and audiences, and their **History**: every
 subscription change, import, form sign-up, unsubscribe and bounce, with when and how it happened.
-This is your record of consent.
+This is your record of consent. The newest 100 events show first; **Show earlier history** loads
+older ones.
 
 ![A contact's page](../screenshots/contacts/contact-detail-desktop.png)
 

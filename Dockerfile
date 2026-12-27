@@ -7,8 +7,9 @@
 #   docker build --target app -t mailora-app .
 #   docker build --target web -t mailora-web .
 
-ARG NODE_IMAGE=node:22-bookworm-slim
-ARG NGINX_IMAGE=nginx:1.29-alpine
+# Pinned by digest (AUD-311): see docs/deployment/operations.md, "Updating base images".
+ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
+ARG NGINX_IMAGE=nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
 
 # ---- build: install everything, compile every workspace ----------------------
 FROM ${NODE_IMAGE} AS build

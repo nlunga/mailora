@@ -20,8 +20,11 @@ owners._
      display reliably in email, with safe fallbacks;
    - **Buttons**: **Button colour**, **Button text**, **Corner radius**.
 3. Tick **Use for new emails (default kit)** to make it the kit chosen in advance wherever a kit is
-   offered. An organisation's first kit is its default.
-4. Watch the **Preview**, then choose **Save brand kit**.
+   offered. An organisation's first kit is its default. If you delete the default kit, the kit
+   changed most recently becomes the default.
+
+If Mailora shows brand kits it **cannot read** (saved by an older version in a form this one no
+longer accepts), they are not used but still take a place in your plan's limit: delete them. 4. Watch the **Preview**, then choose **Save brand kit**.
 
 ![Editing a brand kit](../screenshots/templates/brand-kit-editor.png)
 

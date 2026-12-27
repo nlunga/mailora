@@ -27,10 +27,14 @@ test('add a sending domain, see its DNS records and check result, then remove it
   await page.getByLabel('Domain').fill(domain.toUpperCase());
   await page.getByRole('button', { name: 'Add domain' }).click();
   await page.getByRole('heading', { name: domain }).waitFor();
+  // The record values, not the alert that names the same host once the check fails.
+  const values = page.locator('dd');
   await expect(
-    page.getByText(new RegExp(`mailora-[0-9a-f]{8}\\._domainkey\\.${domain.replace('.', '\\.')}`)),
+    values.filter({
+      hasText: new RegExp(`^mailora-[0-9a-f]{8}\\._domainkey\\.${domain.replace('.', '\\.')}$`),
+    }),
   ).toBeVisible();
-  await expect(page.getByText(/^v=DKIM1; k=rsa; p=/)).toBeVisible();
+  await expect(values.filter({ hasText: /^v=DKIM1; k=rsa; p=/ })).toBeVisible();
 
   // The worker's check completes and the page refreshes by itself. With no
   // network the lookup fails instead: either way the domain is not verified.

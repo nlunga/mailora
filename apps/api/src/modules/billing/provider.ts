@@ -182,12 +182,14 @@ export function createPaystackProvider(options: PaystackOptions): BillingProvide
     async initializeCheckout(input) {
       const json = await call('POST', '/transaction/initialize', {
         email: input.email,
-        amount: String(input.amountMinor),
+        // An integer in the currency's smallest unit; metadata an object (AUD-250,
+        // checked against Paystack's OpenAPI description).
+        amount: input.amountMinor,
         currency: 'ZAR',
         reference: input.reference,
         callback_url: input.callbackUrl,
         ...(input.planCode ? { plan: input.planCode } : {}),
-        metadata: JSON.stringify(input.metadata),
+        metadata: input.metadata,
       });
       const url = str(obj(json?.data).authorization_url);
       if (!url || !url.startsWith('https://')) {

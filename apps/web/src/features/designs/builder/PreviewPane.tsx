@@ -9,6 +9,7 @@ import {
 } from '@mailora/shared';
 import { Alert } from '../../../components/ui/Alert';
 import { Spinner } from '../../../components/ui/Spinner';
+import { TabList, tabPanelProps } from '../../../components/ui/Tabs';
 import { cn } from '../../../lib/cn';
 import { previewEmail } from '../api';
 import { DEVICE_WIDTHS, type Device } from './context';
@@ -84,29 +85,24 @@ export function PreviewPane({
   return (
     <div className="flex min-h-full flex-col">
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-3 border-b border-ink-200 bg-white px-4 py-2">
-        <div role="tablist" aria-label="Preview" className="flex gap-1">
-          {(
-            [
-              ['email', 'Email'],
-              ['text', 'Plain text'],
-              ['issues', `Checks${result ? ` (${result.issues.length})` : ''}`],
-            ] as const
-          ).map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={tab === key}
-              className={cn(
-                'h-8 rounded-md px-3 text-sm font-medium',
-                tab === key ? 'bg-ink-100 text-ink-900' : 'text-ink-600 hover:text-ink-900',
-              )}
-              onClick={() => setTab(key)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <TabList
+          id="preview"
+          label="Preview"
+          className="flex gap-1"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { value: 'email', label: 'Email' },
+            { value: 'text', label: 'Plain text' },
+            { value: 'issues', label: `Checks${result ? ` (${result.issues.length})` : ''}` },
+          ]}
+          tabClassName={(selected) =>
+            cn(
+              'h-8 rounded-md px-3 text-sm font-medium',
+              selected ? 'bg-ink-100 text-ink-900' : 'text-ink-600 hover:text-ink-900',
+            )
+          }
+        />
         <span className="text-xs text-ink-500" aria-live="polite">
           {loading ? (
             <span className="inline-flex items-center gap-1.5">
@@ -129,7 +125,10 @@ export function PreviewPane({
         </Alert>
       )}
       {result && tab === 'email' && (
-        <div className="flex flex-1 justify-center bg-ink-100 p-4">
+        <div
+          {...tabPanelProps('preview', 'email')}
+          className="flex flex-1 justify-center bg-ink-100 p-4"
+        >
           <iframe
             title="Email preview"
             sandbox=""
@@ -141,12 +140,15 @@ export function PreviewPane({
         </div>
       )}
       {result && tab === 'text' && (
-        <pre className="m-4 rounded-md border border-ink-200 bg-white p-4 font-mono text-xs whitespace-pre-wrap text-ink-800">
+        <pre
+          {...tabPanelProps('preview', 'text')}
+          className="m-4 rounded-md border border-ink-200 bg-white p-4 font-mono text-xs whitespace-pre-wrap text-ink-800"
+        >
           {text}
         </pre>
       )}
       {result && tab === 'issues' && (
-        <div className="m-4 max-w-2xl">
+        <div {...tabPanelProps('preview', 'issues')} className="m-4 max-w-2xl">
           <IssueList
             issues={result.issues}
             onSelect={onSelectIssue}

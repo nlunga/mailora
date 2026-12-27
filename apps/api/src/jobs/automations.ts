@@ -25,6 +25,7 @@ import type { SecretBox } from '../lib/secret-box.js';
 import { AppError } from '../lib/errors.js';
 import { startRuns } from '../modules/automations/enrol.js';
 import type { WebhookRequest, WebhookResult } from '../modules/automations/webhook.js';
+import { OUTBOUND_LIMITS, type OutboundLimit } from '../lib/rate-store.js';
 import { mergeAttributes, recordContactEvents } from '../modules/contacts/service.js';
 import { compileSegment } from '../modules/segments/compile.js';
 import { findProblems } from '../modules/segments/service.js';
@@ -39,6 +40,8 @@ export interface AutomationDeps {
     job: { organisationId: string; campaignId: string },
   ) => Promise<void>;
   sendWebhook: (request: WebhookRequest) => Promise<WebhookResult>;
+  /** Whether a request may go to this address now (AUD-203); absent, always. */
+  outboundLimit?: OutboundLimit;
   /** Runs processed at once (AUTOMATION_CONCURRENCY). */
   concurrency: number;
   /** Called with ids and codes only (never addresses) when a run errors. */
@@ -87,6 +90,8 @@ export interface TickOutcome {
   runs: number;
   steps: number;
   webhooks: number;
+  /** Webhook calls held back by the per-host limit (AUD-203). */
+  held: number;
   errors: number;
 }
 
@@ -699,6 +704,18 @@ async function processRun(
       if (claimed && turn === 0) totals.runs += 1;
       totals.steps += steps;
       if (!webhook) return;
+      // Too many requests to this host just now: the run waits and tries
+      // again, without spending one of its attempts (AUD-203).
+      if (deps.outboundLimit && !(await deps.outboundLimit(organisationId, webhook.request.url))) {
+        await withTenant(deps.db, { organisationId, userId: null }, (tx) =>
+          tx.execute(sql`
+            update automation_runs
+            set wake_at = now() + make_interval(secs => ${OUTBOUND_LIMITS.holdSeconds})
+            where organisation_id = ${organisationId} and id = ${runId}`),
+        );
+        totals.held += 1;
+        return;
+      }
       totals.webhooks += 1;
       const result = await deps.sendWebhook(webhook.request);
       const moved = await settleWebhook(deps, organisationId, webhook, result);
@@ -735,7 +752,7 @@ export async function handleAutomationTick(
   const batchSize = options.batchSize ?? 200;
   const budgetMs = options.budgetMs ?? 45_000;
   const started = Date.now();
-  const totals: TickOutcome = { runs: 0, steps: 0, webhooks: 0, errors: 0 };
+  const totals: TickOutcome = { runs: 0, steps: 0, webhooks: 0, held: 0, errors: 0 };
   while (Date.now() - started < budgetMs) {
     const due = (
       await deps.db.execute<{ organisation_id: string; run_id: string | number }>(

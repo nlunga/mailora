@@ -124,13 +124,31 @@ _Verified._ `deploy/scripts/update.sh`:
 1. takes a backup;
 2. keeps the running images as `:previous` for a rollback, but only while the running release is
    healthy, so running a failed update again never replaces a good `:previous` with a broken one;
-3. pulls security updates of the base images (`compose pull postgres`, `compose build --pull` for
-   Node and Nginx), builds, runs migrations and restarts;
+3. pulls the base images at the digests the repository pins (`compose pull postgres`,
+   `compose build --pull` for Node and Nginx), builds, runs migrations and restarts;
 4. waits until the API, the worker and Nginx report healthy and a request through Nginx reaches the
    API.
 
-Run it at least monthly even without a Mailora release, for the base images' security fixes. A
+Run it at least monthly even without a Mailora release, after updating the base images (below). A
 newer PostgreSQL image (same major version, 18) restarts the database for a few seconds.
+
+### Updating base images
+
+The Node, Nginx, PostgreSQL and Certbot images are pinned by digest (AUD-311): `NODE_IMAGE` and
+`NGINX_IMAGE` in the `Dockerfile`, the `postgres` default and the `certbot` image in
+`deploy/compose.yaml`. Two builds of the same commit therefore use the same images, and a security
+fix arrives only when someone moves a pin. Once a month, on a workstation:
+
+```bash
+for i in node:22-bookworm-slim nginx:1.29-alpine postgres:18-alpine certbot/certbot:v5.12.1; do
+  printf '%s ' "$i"; docker buildx imagetools inspect "$i" | grep -m1 '^Digest:'
+done
+```
+
+Replace each `@sha256:…` with the new digest (keep the tag in front, for reading), run
+`npm run check` and the local Compose stack, commit, and then run the update on the server. To try
+an image without changing the repository, set `MAILORA_POSTGRES_IMAGE`, or pass
+`--build-arg NODE_IMAGE=…`.
 
 ```bash
 cd /opt/mailora
@@ -154,6 +172,9 @@ Migration 0038 (step-history retention and webhook erasure) builds an index on
 On a large installation that takes a while and holds up automation runs and webhook sending until
 it ends, so run that update at a quiet time. The first hourly cleanups afterwards clear the backlog
 of old step details, up to 100,000 runs an hour.
+
+Migrations 0039 (shared rate limits, two-factor requirement) and 0040 (email-change undo) are
+quick: they add a column with a default, an unlogged table and functions.
 
 ## Rollbacks
 

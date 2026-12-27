@@ -57,8 +57,9 @@ contain them ([Backup and recovery](./backup-and-recovery.md)).
 ## Known gaps
 
 The live list is in [Security strategy](../SECURITY_STRATEGY.md#known-gaps-tracked-in-the-audit-register-roadmap).
-The most relevant to operators: rate limits are per process and reset on restart; there is no
-second factor for ordinary users yet; public forms have no CAPTCHA; secrets have no rotation
+The most relevant to operators: sign-in and per-route rate limits are per process and reset on
+restart (form, API key and webhook limits are shared, ADR-0023); two-factor sign-in is optional
+unless an organisation requires it; public forms have no CAPTCHA; secrets have no rotation
 procedure yet; plain SMTP relays do not feed bounces back.
 
 ## Reporting a vulnerability

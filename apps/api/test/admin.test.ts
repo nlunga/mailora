@@ -651,6 +651,11 @@ describe('users', () => {
       [t.userId],
     );
     expect(waiting.rows[0]!.n).toBe(1);
+    // The list says who has it on (AUD-400).
+    const listed = (await admin('GET', '/api/admin/users?search=Lost')).json<{
+      data: Array<{ id: string; mfaEnabled: boolean }>;
+    }>().data;
+    expect(listed.find((u) => u.id === t.userId)?.mfaEnabled).toBe(true);
     const noReason = await admin('POST', `/api/admin/users/${t.userId}/mfa-reset`, {});
     expect(noReason.statusCode).toBe(400);
     const reset = await admin('POST', `/api/admin/users/${t.userId}/mfa-reset`, {

@@ -58,24 +58,23 @@ hostile input where it reaches the handlers; what each check covers, and what it
 ## Known gaps (tracked in the audit register / roadmap)
 
 - Public forms have no CAPTCHA: a bot that waits 2 seconds and rotates addresses and IPs can add pending contacts (never sent campaigns) within the rate limits; confirmation emails are bounded per address (ADR-0014).
-- Form rate limits are in memory: correct for one API process only (ADR-0001).
+- Form, API key and outbound (webhook) limits are counted in PostgreSQL and shared by every process (ADR-0023).
 
-- Two-factor sign-in (slice 22b, ADR-0020) is optional: an organisation cannot require it of its team yet, and the admin users list does not show who has it on (AUD-400). Setup shows a key to type, with no QR code (AUD-399).
-- An email address change is announced to the current address as soon as it is requested; a password reset or an administrator's lock cancels it. Once confirmed there is no link to undo it from the previous address (AUD-387). The notice job keeps the previous address in the job queue for up to 7 days (AUD-386).
+- Two-factor sign-in (slice 22b, ADR-0020) is optional per person; an owner or admin who uses it can require it of the whole organisation, and members without it then reach only their account settings until they turn it on (AUD-400). API keys keep working in such an organisation: they belong to the organisation, not to a person (AUD-463). Only owners and admins see who uses two-factor sign-in (AUD-462). Setup shows a QR code drawn on the server (SVG), the key to type and an app link (AUD-399).
+- An email address change is announced to the current address as soon as it is requested; a password reset or an administrator's lock cancels it. Once confirmed, the previous address gets a link, valid 7 days and usable once, that restores it, replaces the password with an unknown one, signs every session out, turns off two-factor sign-in turned on from 24 hours before the change onwards, voids the undo links of later changes (those of earlier changes stay valid, so a second change cannot void the owner's link) and sends a password reset; a locked account is refused (AUD-387, AUD-453, AUD-457). The notice job keeps the previous address in the job queue for up to 7 days (AUD-386).
 - The builder loads design images from the addresses users enter, so the image host sees team members' IP addresses (no referrer is sent). Brand kit logos are image addresses too. An image proxy or uploads to Mailora storage are planned with the image library (slice 11b).
 - Social icons in emails load from Mailjet's CDN unless `EMAIL_SOCIAL_ICON_BASE_URL` points at self-hosted copies (AUD-092). MJML's dependencies carry moderate advisories that Mailora's inputs do not reach (AUD-091). High advisories published in December 2026 for its HTML parsers (`domutils`, `parse5`, `css-what`) are fixed with npm `overrides` in the root `package.json` (AUD-216); re-check them on each MJML release.
 - Registration reveals whether an email is registered (409). Making it uniform means deferring sign-in until the address is verified, which is an owner decision; on 2026-12-25 the owner kept the current behaviour for now (AUD-004).
 - Invitation emails carry organisation and inviter names chosen by users, so content spoofing is mitigated but still possible (AUD-032).
 - Email verification is recorded but not yet required for anything except sending invitations.
 - Audit rows with no organisation can be inserted from any context, and `is_platform_action` is writable by the app role (AUD-023, before the super-admin portal).
-- Rate-limit and login-throttle state is in memory and resets on restart.
+- The login throttle, per-route request limits and the image upload limit are kept in memory per process and reset on restart; the shared limits (ADR-0023) reset only if PostgreSQL crashes (unlogged table).
 - The SPA's CSP allows inline styles and `https:` images (the email preview frame inherits it); scripts are `'self'` only (ADR-0018).
-- Container base images float on their tags until pinned by digest at the first server deployment (AUD-311).
-- Rate-limit store is in-memory (single instance only).
+- Container base images are pinned by digest and updated deliberately (AUD-311, `docs/technical/operations.md`).
 - Unsubscribe tokens have no second accepted key yet: changing `UNSUBSCRIBE_SECRET` breaks links in emails already sent (rotation needs a key list; the token carries a version byte for it).
 - `DATA_ENCRYPTION_KEY` has no rotation procedure yet (the sealed format carries a `v1.` version for it); DKIM keys cannot yet be rotated per domain (a second selector).
 - Plain SMTP providers report bounces by email to the return path, which Mailora does not read yet: only SES (through SNS) feeds bounces and complaints back.
-- Automation webhooks: a customer can make the worker POST to any public HTTPS address, up to the worker's concurrency (2 at once). A per-host rate limit is left for slice 21. Receivers authenticate Mailora by the signature; Mailora does not authenticate receivers beyond TLS. IPv6 addresses are judged on their parsed groups, not their spelling, so translated forms of internal IPv4 addresses (IPv4-compatible, SIIT, local NAT64) are refused (AUD-211). DNS lookups use c-ares within the same 5 s deadline and are cancelled when it passes, so a slow name server cannot hold worker threads (AUD-212).
+- Automation webhooks: a customer can make the worker POST to any public HTTPS address, at most 60 calls a minute per organisation and host and 6,000 a minute per host overall (ADR-0023); calls over it wait 30 seconds. Receivers authenticate Mailora by the signature; Mailora does not authenticate receivers beyond TLS. IPv6 addresses are judged on their parsed groups, not their spelling, so translated forms of internal IPv4 addresses (IPv4-compatible, SIIT, local NAT64) are refused (AUD-211). DNS lookups use c-ares within the same 5 s deadline and are cancelled when it passes, so a slow name server cannot hold worker threads (AUD-212).
 
 ## Rules for contributors
 

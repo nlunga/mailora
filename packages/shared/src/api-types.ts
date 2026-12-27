@@ -53,6 +53,8 @@ export interface OrganisationSummary {
   name: string;
   slug: string;
   role: OrganisationRole;
+  /** Members must use two-factor sign-in to open it (AUD-400). */
+  requireMfa: boolean;
 }
 
 export interface SessionUser {
@@ -81,6 +83,8 @@ export interface MfaSetupResponse {
   secret: string;
   /** The otpauth:// address the QR code carries. */
   uri: string;
+  /** That address as a QR code: an SVG document to show as an image (AUD-399). */
+  qrSvg: string;
 }
 
 export interface RecoveryCodesResponse {
@@ -101,6 +105,11 @@ export interface MemberSummary {
   email: string;
   role: OrganisationRole;
   joinedAt: string;
+  /**
+   * Uses two-factor sign-in (AUD-400); null for callers who cannot update
+   * the organisation.
+   */
+  mfaEnabled: boolean | null;
 }
 
 export interface InvitationSummary {
@@ -193,8 +202,19 @@ export interface ContactDetail extends ContactSummary {
   emailStatusChangedAt: string | null;
   updatedAt: string;
   subscriptions: ContactSubscription[];
+  /** The newest CONTACT_HISTORY_PAGE events. */
   events: ContactEventSummary[];
+  /** Pass as `before` to GET /api/contacts/:id/events for older ones; null when none (AUD-055). */
+  eventsNext: number | null;
 }
+
+/** GET /api/contacts/:id/events?before= : the next older page of a contact's history. */
+export interface ContactEventPage {
+  events: ContactEventSummary[];
+  next: number | null;
+}
+
+export const CONTACT_HISTORY_PAGE = 100;
 
 export interface ImportCounts {
   created: number;
@@ -352,6 +372,12 @@ export interface BrandKitSummary {
   isDefault: boolean;
   kit: BrandKit;
   updatedAt: string;
+}
+
+/** GET /api/brand-kits: kits stored in a shape this release cannot read are listed apart (AUD-131). */
+export interface BrandKitList {
+  brandKits: BrandKitSummary[];
+  unreadable: Array<{ id: string; name: string }>;
 }
 
 export interface SegmentPreview {

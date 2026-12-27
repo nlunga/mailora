@@ -1,4 +1,5 @@
 import type { Logger } from 'pino';
+import { databaseOutboundLimit } from '../lib/rate-store.js';
 import type { PgBoss } from 'pg-boss';
 import type { Database } from '../db/client.js';
 import type { Mailer } from '../mail/mailer.js';
@@ -73,6 +74,8 @@ import {
   purgeIntegrationLogs,
   purgeOldAutomationSteps,
   purgeExpiredImportRows,
+  purgeFinishedInvitations,
+  purgeRateLimitWindows,
   purgeExpiredSessions,
   purgeStaleUserTokens,
 } from './session-cleanup.js';
@@ -167,6 +170,8 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
       if (!job) return;
       const sessions = await purgeExpiredSessions(options.db);
       const tokens = await purgeStaleUserTokens(options.db);
+      const invitations = await purgeFinishedInvitations(options.db);
+      const rateWindows = await purgeRateLimitWindows(options.db);
       const stalledImports = await failStalledImports(options.db);
       const importRows = await purgeExpiredImportRows(options.db);
       const testSends = await purgeOldCampaignTestSends(options.db);
@@ -206,6 +211,8 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
           jobId: job.id,
           sessions,
           tokens,
+          invitations,
+          rateWindows,
           stalledImports,
           importRows,
           testSends,
@@ -519,6 +526,7 @@ async function startAutomations(
     secretBox: options.domains.secretBox,
     concurrency: settings.concurrency,
     sendWebhook: settings.sendWebhook,
+    outboundLimit: databaseOutboundLimit(options.db),
     enqueueDelivery: async (tx, job) => {
       await boss.send(QUEUES.campaignDelivery.name, job, {
         singletonKey: job.campaignId,
@@ -596,6 +604,7 @@ async function startWebhooks(
     secretBox: options.domains.secretBox,
     concurrency: settings.concurrency,
     sendWebhook: settings.sendWebhook,
+    outboundLimit: databaseOutboundLimit(options.db),
     // Ids and error kinds only: never payloads or replies.
     onError: (err, context) =>
       logger.error(

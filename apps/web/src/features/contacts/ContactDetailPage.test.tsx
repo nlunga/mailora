@@ -60,11 +60,18 @@ const detail: ContactDetail = {
       createdAt: '2026-01-01T00:00:00Z',
     },
   ],
+  eventsNext: null,
 };
 
-function open(role: OrganisationRole, onPut?: (body: unknown) => { status: number }) {
+function open(
+  role: OrganisationRole,
+  onPut?: (body: unknown) => { status: number },
+  body: ContactDetail = detail,
+  extra: Parameters<typeof routeFetch>[0] = {},
+) {
   routeFetch({
-    [`GET /api/contacts/${ID}`]: () => ({ status: 200, body: detail }),
+    ...extra,
+    [`GET /api/contacts/${ID}`]: () => ({ status: 200, body }),
     'GET /api/custom-fields': () => ({ status: 200, body: { fields: [] } }),
     'GET /api/audiences': () => ({ status: 200, body: audiencesBody }),
     'GET /api/tags': () => ({ status: 200, body: tagsBody }),
@@ -98,6 +105,31 @@ describe('ContactDetailPage', () => {
     expect(screen.getByText('Subscribed to Newsletter')).toBeInTheDocument();
     expect(screen.getByText(/consent confirmed by team member/)).toBeInTheDocument();
     expect(screen.getByText('Updated first name, custom fields')).toBeInTheDocument();
+  });
+
+  it('loads earlier history a page at a time (AUD-055)', async () => {
+    const older = { ...detail.events[2]!, id: 0, kind: 'created' as const, metadata: {} };
+    open(
+      'owner',
+      undefined,
+      { ...detail, eventsNext: 1 },
+      {
+        [`GET /api/contacts/${ID}/events?before=1`]: () => ({
+          status: 200,
+          body: { events: [older], next: null },
+        }),
+      },
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Show earlier history' }));
+    expect(await screen.findByText('Contact created')).toBeInTheDocument();
+    // That was the last page.
+    expect(screen.queryByRole('button', { name: 'Show earlier history' })).not.toBeInTheDocument();
+  });
+
+  it('offers no earlier history when there is none', async () => {
+    open('owner');
+    await screen.findByText('Unsubscribed from Newsletter');
+    expect(screen.queryByRole('button', { name: 'Show earlier history' })).not.toBeInTheDocument();
   });
 
   it('is read-only for roles without contacts:write', async () => {

@@ -48,8 +48,17 @@ describe('platform email templates', () => {
     expect(change.html).toContain('&lt;b&gt;Ada&lt;/b&gt;');
     expect(change.html).toContain('a&amp;b@example.com');
     expect(change.text).toContain('24 hours');
-    const changed = emailChangedTemplate({ name: 'Ada', newEmail: '<x>@example.com' });
+    const changed = emailChangedTemplate({
+      name: 'Ada',
+      newEmail: '<x>@example.com',
+      undoUrl: 'https://x/undo-email-change?token=u&v',
+      validDays: 7,
+    });
     expect(changed.html).not.toContain('<x>');
+    // The undo link (AUD-387), escaped, in both parts.
+    expect(changed.html).toContain('href="https://x/undo-email-change?token=u&amp;v"');
+    expect(changed.text).toContain('https://x/undo-email-change?token=u&v');
+    expect(changed.text).toContain('7 days');
     const requested = emailChangeRequestedTemplate({
       name: 'Ada',
       newEmail: 'x"y@example.com',

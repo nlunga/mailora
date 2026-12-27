@@ -285,6 +285,9 @@ describe('schema guards', () => {
     expect(await column('images', 'storage_key', 'UPDATE')).toBe(false);
     expect(await column('images', 'bytes', 'UPDATE')).toBe(false);
     expect(await column('organisations', 'id', 'UPDATE')).toBe(false);
+    // The two-factor requirement is set through the API; the status only by administrators (AUD-400).
+    expect(await column('organisations', 'require_mfa', 'UPDATE')).toBe(true);
+    expect(await column('organisations', 'status', 'UPDATE')).toBe(false);
     // Invoice numbers come only from the issuing function (migration 0026).
     const seq = await ctx.owner.query<{ ok: boolean }>(
       `select has_sequence_privilege('mailora_app', 'public.billing_invoice_number_seq', 'USAGE') as ok`,

@@ -119,3 +119,43 @@ test('the embed script works on another website', async ({ page }) => {
     server.close();
   }
 });
+
+test('the pop-up keeps keyboard focus inside until closed (AUD-229)', async ({ page }) => {
+  const { origin, publicId } = await publishedForm(page, 'popup');
+  const html = `<!doctype html><html lang="en"><head><title>Blog</title></head><body>
+<h1>Our blog</h1><a href="#after">A link on the page</a>
+<script src="${origin}/api/f/embed.js" data-mailora-popup="${publicId}" async></script>
+</body></html>`;
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  try {
+    await page.goto(`http://127.0.0.1:${port}/`);
+    const dialog = page.getByRole('dialog');
+    // Opens after the form's delay (a few seconds by default).
+    await expect(dialog).toBeVisible({ timeout: 15_000 });
+    const email = dialog.getByRole('textbox', { name: 'Email address' });
+    await expect(email).toBeFocused();
+    // Tab past the last control comes back to the first, never to the page behind.
+    for (let i = 0; i < 8; i += 1) {
+      await page.keyboard.press('Tab');
+      await expect(page.getByRole('link', { name: 'A link on the page' })).not.toBeFocused();
+    }
+    const close = dialog.getByRole('button', { name: 'Close' });
+    await close.focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(close).not.toBeFocused();
+    await expect(page.getByRole('link', { name: 'A link on the page' })).not.toBeFocused();
+    await email.focus();
+    await page.keyboard.press('Shift+Tab');
+    await expect(email).not.toBeFocused();
+    await expect(page.getByRole('link', { name: 'A link on the page' })).not.toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  } finally {
+    server.close();
+  }
+});

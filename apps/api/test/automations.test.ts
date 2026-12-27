@@ -672,6 +672,39 @@ describe('running automations', () => {
     );
   });
 
+  it('holds a webhook step over the per-host limit without spending an attempt (AUD-203)', async () => {
+    const t = await tenant(ctx);
+    const s = await seeded(t);
+    const { id } = await welcomeSeries(t, s);
+    await publish(t, id);
+    await newSubscriber(t, s);
+    const e = engine();
+    await e.tick();
+    await wakeAll(id);
+    const asked: string[] = [];
+    e.deps.outboundLimit = async (organisationId, url) => {
+      asked.push(`${organisationId === t.orgId} ${url}`);
+      return false;
+    };
+    const out = await e.tick();
+    expect(out.held).toBe(1);
+    expect(e.webhooks).toHaveLength(0);
+    expect(asked).toEqual(['true https://hooks.example.com/in']);
+    const [run] = await runsOf(id);
+    expect(run).toEqual(
+      expect.objectContaining({ status: 'active', node_id: 'nhook', attempts: 0 }),
+    );
+    const wait = new Date(run!.wake_at!).getTime() - Date.now();
+    expect(wait).toBeGreaterThan(20_000);
+    expect(wait).toBeLessThan(40_000);
+    // Once the limit allows it, the call goes out as attempt 1.
+    e.deps.outboundLimit = async () => true;
+    await wakeAll(id);
+    await e.tick();
+    expect(e.webhooks).toHaveLength(1);
+    expect(JSON.parse(e.webhooks[0]!.body).run.attempt).toBe(1);
+  });
+
   it('fails at once when a webhook is refused for good', async () => {
     const t = await tenant(ctx);
     const s = await seeded(t);

@@ -17,14 +17,19 @@ const kit = (id: string, name: string, isDefault: boolean): BrandKitSummary => (
 const A = '55555555-5555-4555-8555-555555555555';
 const B = '66666666-6666-4666-8666-666666666666';
 
-function open(role: OrganisationRole, kits: BrandKitSummary[]) {
+function open(
+  role: OrganisationRole,
+  kits: BrandKitSummary[],
+  unreadable: Array<{ id: string; name: string }> = [],
+) {
   const sent: Array<{ key: string; body: unknown }> = [];
   const record = (key: string, status: number) => (body: unknown) => {
     sent.push({ key, body });
     return { status, body: { id: A } };
   };
   const fetch = routeFetch({
-    'GET /api/brand-kits': () => ({ status: 200, body: { brandKits: kits } }),
+    'GET /api/brand-kits': () => ({ status: 200, body: { brandKits: kits, unreadable } }),
+    [`DELETE /api/brand-kits/${B}`]: record('delete', 204),
     'POST /api/brand-kits': record('create', 201),
     [`PATCH /api/brand-kits/${B}`]: record('patch', 204),
   });
@@ -35,6 +40,15 @@ function open(role: OrganisationRole, kits: BrandKitSummary[]) {
 }
 
 describe('BrandKitsPage', () => {
+  it('lists kits it cannot read apart, offering only to delete them (AUD-131)', async () => {
+    const { sent } = open('designer', [kit(A, 'Main', true)], [{ id: B, name: 'Future kit' }]);
+    expect(await screen.findByText(/saved in a form this version cannot read/)).toBeInTheDocument();
+    // Two presses: arm, then confirm.
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Future kit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Future kit' }));
+    await waitFor(() => expect(sent.map((s) => s.key)).toEqual(['delete']));
+  });
+
   it('creates a kit, refusing unsafe logo addresses', async () => {
     const { sent } = open('designer', []);
     fireEvent.click(await screen.findByRole('button', { name: 'New brand kit' }));

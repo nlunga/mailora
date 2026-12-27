@@ -83,6 +83,8 @@ export const userTokenPurpose = pgEnum('user_token_purpose', [
   'password_reset',
   /** Confirms `users.pending_email` from the new inbox (slice 22a). */
   'email_change',
+  /** Puts the previous address back, from the notice sent to it (AUD-387). */
+  'email_change_undo',
 ]);
 
 /** Global identities. Not tenant-owned: a user may belong to many organisations. */
@@ -122,6 +124,8 @@ export const organisations = pgTable(
     name: text('name').notNull(),
     slug: text('slug').notNull(),
     status: organisationStatus('status').notNull().default('active'),
+    /** Every member must use two-factor sign-in to open the organisation (AUD-400). */
+    requireMfa: boolean('require_mfa').notNull().default(false),
     ...timestamps,
   },
   (t) => [uniqueIndex('organisations_slug_key').on(t.slug)],

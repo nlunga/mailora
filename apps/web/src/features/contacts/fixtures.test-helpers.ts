@@ -10,11 +10,12 @@ export function meAs(role: OrganisationRole): MeResponse {
       pendingEmail: null,
       mfaEnabled: false,
     },
-    organisations: [{ id: 'o1', name: 'Acme', slug: 'acme', role }],
+    organisations: [{ id: 'o1', name: 'Acme', slug: 'acme', role, requireMfa: false }],
     activeOrganisation: {
       id: 'o1',
       name: 'Acme',
       slug: 'acme',
+      requireMfa: false,
       role,
       permissions: permissionsFor(role),
     },

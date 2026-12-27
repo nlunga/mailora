@@ -17,6 +17,12 @@ import { processContactImport } from '../src/modules/imports/process.js';
 import { purgeIntegrationLogs } from '../src/jobs/session-cleanup.js';
 import type { WebhookRequest, WebhookResult } from '../src/modules/automations/webhook.js';
 import { testSecretBox } from './domain-fixtures.js';
+import { WindowCounter } from '../src/lib/window-counter.js';
+import {
+  createOutboundLimit,
+  databaseOutboundLimit,
+  memoryRateCounter,
+} from '../src/lib/rate-store.js';
 import { COOKIE, ORIGIN, createTestContext, resetDatabase, type TestContext } from './helpers.js';
 import { memberWithRole, tenant, type Tenant } from './tenant-helpers.js';
 
@@ -399,16 +405,20 @@ describe('erasure when a contact is deleted (AUD-234)', () => {
     await r2.tick();
     const sent = r2.sent.map((x) => JSON.parse(x.body) as { type: string; data: unknown });
     // The waiting update goes out erased; the deletion goes out with the address.
-    expect(sent).toEqual([
-      expect.objectContaining({
-        type: 'contact.updated',
-        data: { contact: { id: ann }, changed: ['lastName'], erased: true },
-      }),
-      expect.objectContaining({
-        type: 'contact.deleted',
-        data: { contact: { id: ann, email: 'ann@example.org' } },
-      }),
-    ]);
+    // (Deliveries are sent in parallel, so in either order.)
+    expect(sent).toHaveLength(2);
+    expect(sent).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: 'contact.updated',
+          data: { contact: { id: ann }, changed: ['lastName'], erased: true },
+        }),
+        expect.objectContaining({
+          type: 'contact.deleted',
+          data: { contact: { id: ann, email: 'ann@example.org' } },
+        }),
+      ]),
+    );
     // Once delivered, the deletion event is erased too.
     const final = (await payloads(t.orgId)).filter((d) => d.contact_id === ann);
     expect(JSON.stringify(final)).not.toContain('ann@example.org');
@@ -496,6 +506,80 @@ describe('erasure when a contact is deleted (AUD-234)', () => {
       items: [{ name: 'Mug', quantity: 1, unitPrice: 500 }],
     });
     expect(rows[1]!.payload.data.contact).toEqual({ id: ann });
+  });
+});
+
+describe('per-host limit (AUD-203)', () => {
+  it('holds back deliveries over the limit without spending an attempt or failing the endpoint', async () => {
+    const t = await tenant(ctx);
+    const { endpoint: e } = await endpoint(t, ['contact.created']);
+    for (const email of ['a@example.org', 'b@example.org', 'c@example.org']) {
+      await created(t, '/api/contacts', { email });
+    }
+    // Two a minute to this host, for this organisation.
+    const limit = createOutboundLimit(
+      memoryRateCounter(new WindowCounter(2, 60_000)),
+      memoryRateCounter(new WindowCounter(100, 60_000)),
+    );
+    const sent: WebhookRequest[] = [];
+    const out = await handleWebhookTick({
+      db: ctx.app.db,
+      secretBox: testSecretBox,
+      outboundLimit: limit,
+      sendWebhook: async (r) => {
+        sent.push(r);
+        return { ok: true, status: 200 };
+      },
+    });
+    expect(sent).toHaveLength(2);
+    expect(out).toMatchObject({ succeeded: 2, held: 1, failed: 0 });
+    const held = (
+      await ctx.owner.query<{ status: string; attempts: number; wait: number; error: string }>(
+        `select status, attempts, extract(epoch from next_attempt_at - now())::int as wait, error
+         from webhook_deliveries where status = 'pending'`,
+      )
+    ).rows;
+    expect(held).toHaveLength(1);
+    expect(held[0]!.attempts).toBe(0);
+    expect(held[0]!.wait).toBeGreaterThan(20);
+    // The delivery log says why it waits.
+    expect(held[0]!.error).toMatch(/^Waiting: many requests/);
+    const ep = (
+      await ctx.owner.query<{ consecutive_failures: number }>(
+        'select consecutive_failures from webhook_endpoints where id = $1',
+        [e.id],
+      )
+    ).rows[0]!;
+    expect(ep.consecutive_failures).toBe(0);
+  });
+
+  it("does not spend an organisation's allowance on calls the shared ceiling holds back", async () => {
+    const perOrg = new WindowCounter(2, 60_000);
+    const perHost = new WindowCounter(1, 60_000);
+    const limit = createOutboundLimit(memoryRateCounter(perOrg), memoryRateCounter(perHost));
+    const org = '33333333-3333-4333-8333-333333333333';
+    expect(await limit('44444444-4444-4444-8444-444444444444', 'https://busy.example/x')).toBe(
+      true,
+    );
+    // The host is at its ceiling: held, five times over.
+    for (let i = 0; i < 5; i += 1) expect(await limit(org, 'https://busy.example/x')).toBe(false);
+    // The organisation still has its whole allowance for this host.
+    expect(perOrg.isOver(`${org} busy.example`)).toBe(false);
+    expect(perOrg.take(`${org} busy.example`).remaining).toBe(1);
+  });
+
+  it('limits per organisation and host, and per host across organisations, in the database', async () => {
+    const limit = databaseOutboundLimit(ctx.app.db);
+    const a = '11111111-1111-4111-8111-111111111111';
+    const b = '22222222-2222-4222-8222-222222222222';
+    const results: boolean[] = [];
+    for (let i = 0; i < 61; i += 1) results.push(await limit(a, 'https://Hooks.Example.com/x'));
+    // The 61st for one organisation is held; the host is compared lower-cased.
+    expect(results.filter(Boolean)).toHaveLength(60);
+    expect(await limit(a, 'https://hooks.example.com/other')).toBe(false);
+    // Another organisation still has its own share, another host is untouched.
+    expect(await limit(b, 'https://hooks.example.com/x')).toBe(true);
+    expect(await limit(a, 'https://elsewhere.example.com/x')).toBe(true);
   });
 });
 

@@ -86,8 +86,8 @@ and delete rows, and update only `name`, `alt` and `updated_at`.
   it with the other meters.
 - The same optimised image added twice to one organisation returns the existing one (`duplicate:
 true`), by `(organisation_id, sha256)`.
-- 200 uploads and imports together per organisation per hour, counted per attempt (in memory, like
-  the other per-organisation limits, ADR-0001); plus per-user request limits.
+- 200 uploads and imports together per organisation per hour, counted per attempt (in memory, per
+  process, ADR-0001); plus per-user request limits.
 - `templates:read` lists images; `templates:write` adds, renames and deletes them.
 
 The file is written before its row and its row is written in a transaction; if the transaction

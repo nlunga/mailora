@@ -42,7 +42,7 @@ flowchart LR
 | `nginx`    | `mailora-web`        | Nginx with the built web app               | 64 MB        |
 
 There is no Redis: background jobs run on PostgreSQL (pg-boss, ADR-0002), sessions live in
-PostgreSQL, and rate limits are in memory in the single API process.
+PostgreSQL, and the rate limits that guard against abuse are counted in PostgreSQL too (ADR-0023).
 
 Files: `Dockerfile` (targets `app` and `web`), `deploy/compose.yaml`, `deploy/nginx/`,
 `deploy/postgres/`, `deploy/scripts/`, and `deploy/compose.local.yaml` for checking the stack on a

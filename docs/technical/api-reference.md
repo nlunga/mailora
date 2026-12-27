@@ -41,7 +41,7 @@ permission on every organisation route; the web app only hides what a role canno
 
 ## Application API
 
-The 224 routes the web app and the super-admin portal use (session cookie, origin
+The 227 routes the web app and the super-admin portal use (session cookie, origin
 check on changes), plus the public endpoints marked "no session". Paths are as registered;
 `:name` is a path parameter.
 
@@ -83,6 +83,7 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 | Method | Path |
 | ------ | ---- |
 | POST | `/api/auth/email-change/confirm` |
+| POST | `/api/auth/email-change/undo` |
 | POST | `/api/auth/login` |
 | POST | `/api/auth/logout` |
 | GET | `/api/auth/me` |
@@ -174,6 +175,7 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 | GET | `/api/contacts/:id` |
 | PATCH | `/api/contacts/:id` |
 | DELETE | `/api/contacts/:id` |
+| GET | `/api/contacts/:id/events` |
 | PUT | `/api/contacts/:id/subscriptions/:audienceId` |
 | DELETE | `/api/contacts/:id/subscriptions/:audienceId` |
 | POST | `/api/contacts/:id/suppress` |
@@ -319,6 +321,7 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 | GET | `/api/organisation/members` |
 | PATCH | `/api/organisation/members/:userId` |
 | DELETE | `/api/organisation/members/:userId` |
+| PUT | `/api/organisation/security` |
 | GET | `/api/organisations` |
 | POST | `/api/organisations` |
 | POST | `/api/organisations/switch` |

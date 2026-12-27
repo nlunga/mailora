@@ -97,6 +97,6 @@ Forms read and write with the existing `contacts:read` and `contacts:write` perm
 
 - The site visitor's browser talks to the API directly, across origins; CORS without credentials and the cookieless path keep sessions out of it.
 - Nginx must pass `/f/` as well as `/api/` to the API.
-- Rate limits are in memory, correct for the single API process (ADR-0001); a second API instance needs a shared store.
+- Rate limits were in memory at first; since ADR-0023 they are counted in PostgreSQL and shared by every API process.
 - No CAPTCHA: a determined bot that waits 2 seconds and rotates addresses can still add pending contacts. Pending contacts are never sent campaigns, and the per-address confirmation limit bounds the email. Revisit with real traffic.
 - Confirmation emails from the platform address may land in spam more than mail from the organisation's domain.

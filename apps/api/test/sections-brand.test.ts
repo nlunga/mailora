@@ -246,6 +246,58 @@ describe('brand kits', () => {
     expect((await kits(t)).find((k) => k.name === 'Acme')!.kit.colours.primary).toBe('#e8590c');
   });
 
+  it('hands the default on when the default kit is deleted, and lists unreadable kits apart (AUD-131)', async () => {
+    const t = await tenant(ctx);
+    const main = await createKit(t, { name: 'Main', kit: defaultBrandKit() });
+    const older = await createKit(t, { name: 'Older', kit: acme() });
+    const newer = await createKit(t, { name: 'Newer', kit: acme() });
+    await ctx.owner.query(
+      `update brand_kits set updated_at = now() - make_interval(days => case id when $1::uuid then 2 else 1 end)
+       where id in ($1, $2)`,
+      [older, newer],
+    );
+    expect((await t.api('DELETE', `/api/brand-kits/${main}`)).statusCode).toBe(204);
+    expect((await kits(t)).find((k) => k.isDefault)!.id).toBe(newer);
+    // Deleting a kit that is not the default leaves the default alone.
+    expect((await t.api('DELETE', `/api/brand-kits/${older}`)).statusCode).toBe(204);
+    expect((await kits(t)).find((k) => k.isDefault)!.id).toBe(newer);
+
+    // A kit stored in a shape this release cannot read: listed apart, deletable.
+    await ctx.owner.query(`update brand_kits set kit = '{"future": true}' where id = $1`, [newer]);
+    const list = (await t.api('GET', '/api/brand-kits')).json<{
+      brandKits: BrandKitSummary[];
+      unreadable: Array<{ id: string; name: string }>;
+    }>();
+    expect(list.brandKits).toEqual([]);
+    expect(list.unreadable).toEqual([{ id: newer, name: 'Newer' }]);
+    expect((await t.api('DELETE', `/api/brand-kits/${newer}`)).statusCode).toBe(204);
+    expect((await t.api('GET', '/api/brand-kits')).json()).toEqual({
+      brandKits: [],
+      unreadable: [],
+    });
+  });
+
+  it('never hands the default to a kit it cannot read (AUD-131 review)', async () => {
+    const t = await tenant(ctx);
+    const main = await createKit(t, { name: 'Main', kit: defaultBrandKit() });
+    const readable = await createKit(t, { name: 'Readable', kit: acme() });
+    const broken = await createKit(t, { name: 'Broken', kit: acme() });
+    // The unreadable kit is the most recently changed.
+    await ctx.owner.query(
+      `update brand_kits set kit = '{"future": true}', updated_at = now() + interval '1 hour' where id = $1`,
+      [broken],
+    );
+    expect((await t.api('DELETE', `/api/brand-kits/${main}`)).statusCode).toBe(204);
+    expect((await kits(t)).find((k) => k.isDefault)?.id).toBe(readable);
+    // With only unreadable kits left, there is no default.
+    expect((await t.api('DELETE', `/api/brand-kits/${readable}`)).statusCode).toBe(204);
+    const { rows } = await ctx.owner.query<{ n: number }>(
+      'select count(*)::int as n from brand_kits where organisation_id = $1 and is_default',
+      [t.orgId],
+    );
+    expect(rows[0]!.n).toBe(0);
+  });
+
   it('applies the default kit to new designs', async () => {
     const t = await tenant(ctx);
     const id = await createKit(t, { name: 'Acme', kit: acme() });

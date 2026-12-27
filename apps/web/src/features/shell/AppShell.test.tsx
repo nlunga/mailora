@@ -14,11 +14,12 @@ function meAs(role: OrganisationRole): MeResponse {
       pendingEmail: null,
       mfaEnabled: false,
     },
-    organisations: [{ id: 'o1', name: 'Acme', slug: 'acme', role }],
+    organisations: [{ id: 'o1', name: 'Acme', slug: 'acme', role, requireMfa: false }],
     activeOrganisation: {
       id: 'o1',
       name: 'Acme',
       slug: 'acme',
+      requireMfa: false,
       role,
       permissions: permissionsFor(role),
     },
@@ -29,9 +30,11 @@ function open(
   role: OrganisationRole,
   billing?: unknown,
   platform: { status?: unknown; admin?: boolean } = {},
+  me: MeResponse = meAs(role),
+  path = '/app',
 ) {
   routeFetch({
-    'GET /api/auth/me': () => ({ status: 200, body: meAs(role) }),
+    'GET /api/auth/me': () => ({ status: 200, body: me }),
     'GET /api/billing': () => ({ status: 200, body: billing }),
     'GET /api/platform/status': () => ({
       status: 200,
@@ -47,15 +50,53 @@ function open(
     }),
   });
   renderRoutes(
-    [{ path: '/app', element: <AppShell />, children: [{ index: true, element: <p>Home</p> }] }],
-    '/app',
-    (client) => client.setQueryData(['me'], meAs(role)),
+    [
+      {
+        path: '/app',
+        element: <AppShell />,
+        children: [
+          { index: true, element: <p>Home</p> },
+          { path: 'settings/account', element: <p>Account settings</p> },
+        ],
+      },
+    ],
+    path,
+    (client) => client.setQueryData(['me'], me),
   );
 }
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('AppShell', () => {
+  it('asks for two-factor sign-in where the organisation requires it, except in account settings (AUD-400)', async () => {
+    const required = meAs('analyst');
+    required.activeOrganisation!.requireMfa = true;
+    open('analyst', undefined, {}, required);
+    expect(
+      await screen.findByRole('heading', { name: 'Turn on two-factor sign-in' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Home')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to your account settings' })).toHaveAttribute(
+      'href',
+      '/app/settings/account',
+    );
+  });
+
+  it('lets someone the organisation asks for two-factor reach their account settings (AUD-400)', async () => {
+    const required = meAs('analyst');
+    required.activeOrganisation!.requireMfa = true;
+    open('analyst', undefined, {}, required, '/app/settings/account');
+    expect(await screen.findByText('Account settings')).toBeInTheDocument();
+  });
+
+  it('shows pages as usual once two-factor sign-in is on (AUD-400)', async () => {
+    const ready = meAs('analyst');
+    ready.activeOrganisation!.requireMfa = true;
+    ready.user.mfaEnabled = true;
+    open('analyst', undefined, {}, ready);
+    expect(await screen.findByText('Home')).toBeInTheDocument();
+  });
+
   it('shows Billing only to people who can see it', async () => {
     open('analyst');
     expect(await screen.findByText('Home')).toBeInTheDocument();

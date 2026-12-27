@@ -43,7 +43,7 @@ x-app: &app
 
 services:
   postgres:
-    image: ${MAILORA_POSTGRES_IMAGE:-postgres:18-alpine}
+    image: ${MAILORA_POSTGRES_IMAGE:-postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5}
     hostname: mailora-db
     restart: unless-stopped
     command: ['postgres', '-c', 'config_file=/etc/postgresql/postgresql.conf']
@@ -203,7 +203,7 @@ services:
 
   # On demand only: docker compose run --rm certbot certonly ... (see docs/deployment).
   certbot:
-    image: certbot/certbot:v5.12.1
+    image: certbot/certbot:v5.12.1@sha256:413b8d8eecba42541b89c2e0fa9bcc858ac110447371a7f4fd79b789283344dc
     profiles: [certbot]
     networks: [frontend]
     volumes:

@@ -23,7 +23,13 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
 import { useCan } from '../auth/session';
 import { ChooseImageButton } from '../images/ImagePickerDialog';
-import { useBrandKits, useCreateBrandKit, useDeleteBrandKit, useUpdateBrandKit } from './api';
+import {
+  useBrandKits,
+  useCreateBrandKit,
+  useDeleteBrandKit,
+  useUnreadableBrandKits,
+  useUpdateBrandKit,
+} from './api';
 import { ColourInput, NumberInput, SelectInput, TextInput, Toggle } from './builder/fields';
 
 const FONT_OPTIONS = (Object.keys(EMAIL_FONTS) as EmailFont[]).map((value) => ({
@@ -47,9 +53,11 @@ const COLOUR_LABELS: Record<keyof BrandKit['colours'], string> = {
 export default function BrandKitsPage() {
   const canWrite = useCan('templates:write');
   const kits = useBrandKits();
+  const unreadable = useUnreadableBrandKits();
+  const remove = useDeleteBrandKit();
   const [editing, setEditing] = useState<BrandKitSummary | 'new' | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const full = (kits.data?.length ?? 0) >= BRAND_LIMITS.kits;
+  const full = (kits.data?.length ?? 0) + (unreadable.data?.length ?? 0) >= BRAND_LIMITS.kits;
 
   return (
     <div className="flex flex-col gap-6">
@@ -68,6 +76,34 @@ export default function BrandKitsPage() {
         <Alert tone="info">An organisation can have up to {BRAND_LIMITS.kits} brand kits.</Alert>
       )}
       {error && <Alert tone="danger">{error}</Alert>}
+      {(unreadable.data?.length ?? 0) > 0 && (
+        <Alert tone="warning">
+          <p>
+            These brand kits were saved in a form this version cannot read, so they are not used.
+            {canWrite ? ' Delete them to free their places.' : ''}
+          </p>
+          <ul className="mt-2 flex flex-col gap-2">
+            {unreadable.data!.map((k) => (
+              <li key={k.id} className="flex items-center gap-3">
+                <span className="font-medium">{k.name}</span>
+                {canWrite && (
+                  <ConfirmButton
+                    size="sm"
+                    confirmLabel="Confirm delete"
+                    aria-label={`Delete ${k.name}`}
+                    disabled={remove.isPending}
+                    onConfirm={() =>
+                      remove.mutate(k.id, { onError: (err) => setError(err.message) })
+                    }
+                  >
+                    Delete
+                  </ConfirmButton>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      )}
       {kits.isPending && (
         <div className="flex justify-center py-12 text-ink-500">
           <Spinner className="size-5" label="Loading brand kits" />

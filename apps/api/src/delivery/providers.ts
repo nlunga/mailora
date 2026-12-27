@@ -234,8 +234,14 @@ function nodemailerProvider(
   };
 }
 
+/** The part of the SES v2 client the adapter calls: injectable so tests need no AWS (AUD-183). */
+export interface SesClientLike {
+  send(command: unknown): Promise<unknown>;
+}
+
 export async function createDeliveryProvider(
   config: DeliveryProviderConfig,
+  options: { sesClient?: SesClientLike } = {},
 ): Promise<DeliveryProvider> {
   if (config.kind === 'smtp') {
     const transport = nodemailer.createTransport({
@@ -257,11 +263,13 @@ export async function createDeliveryProvider(
   // Loaded only when SES is configured, so other installations do not pay for it.
   const { SESv2Client, SendEmailCommand } = await import('@aws-sdk/client-sesv2');
   // A hung request would hold the only delivery slot: bound connecting and waiting.
-  const sesClient = new SESv2Client({
-    region: config.region,
-    maxAttempts: 1,
-    requestHandler: { connectionTimeout: 5_000, requestTimeout: 30_000 },
-  });
+  const sesClient =
+    options.sesClient ??
+    new SESv2Client({
+      region: config.region,
+      maxAttempts: 1,
+      requestHandler: { connectionTimeout: 5_000, requestTimeout: 30_000 },
+    });
   // nodemailer's SES option type is stricter than the SDK client's own type
   // (its `region` is also a plain string there); the shape is the documented one.
   const createSesTransport = nodemailer.createTransport as (options: object) => MailSender;
