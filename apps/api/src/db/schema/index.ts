@@ -131,9 +131,20 @@ export const organisations = pgTable(
     status: organisationStatus('status').notNull().default('active'),
     /** Every member must use two-factor sign-in to open the organisation (AUD-400). */
     requireMfa: boolean('require_mfa').notNull().default(false),
+    /**
+     * Soft bounces in a row after which an address counts as bounced
+     * (ADR-0030); null: never.
+     */
+    softBounceLimit: smallint('soft_bounce_limit').default(3),
     ...timestamps,
   },
-  (t) => [uniqueIndex('organisations_slug_key').on(t.slug)],
+  (t) => [
+    uniqueIndex('organisations_slug_key').on(t.slug),
+    check(
+      'organisations_soft_bounce_limit',
+      sql`${t.softBounceLimit} is null or ${t.softBounceLimit} between 2 and 10`,
+    ),
+  ],
 );
 
 /** User ↔ organisation link carrying the member's role. Tenant-owned; RLS protected. */
@@ -326,6 +337,8 @@ export const contacts = pgTable(
     /** Address-level deliverability state; overrides every audience subscription. */
     emailStatus: contactEmailStatus('email_status').notNull().default('active'),
     emailStatusChangedAt: timestamp('email_status_changed_at', { withTimezone: true }),
+    /** Soft bounces since the last delivered email (ADR-0030). */
+    softBounces: smallint('soft_bounces').notNull().default(0),
     /**
      * Search keys (AUD-338), kept by PostgreSQL: lower() is not leakproof, so
      * an index on an expression is never used under FORCE RLS, but one on a
@@ -351,6 +364,8 @@ export const contacts = pgTable(
     ),
     // API v1 `updatedSince` sync: oldest change first, keyset by (updated_at, id) (AUD-240).
     index('contacts_org_updated_idx').on(t.organisationId, t.updatedAt, t.id),
+    // Capped in code at 100 (ADR-0030, AUD-526).
+    check('contacts_soft_bounces_range', sql`${t.softBounces} between 0 and 100`),
     // Deliverability counts of bounced and suppressed addresses (slice 14).
     index('contacts_org_inactive_status_idx')
       .on(t.organisationId, t.emailStatus)

@@ -229,6 +229,7 @@ function bodyFor(k: string, ids: Ids): unknown {
     'POST /api/v1/transactional/:id/send': () => ({ to: 'matrix@example.org' }),
     'POST /api/organisations': () => ({ name: 'Second Org' }),
     'PATCH /api/organisation': () => ({ organisationId: ids.orgId, name: 'Renamed Org' }),
+    'PATCH /api/deliverability/settings': () => ({ softBounceLimit: 4 }),
     'PATCH /api/account/profile': () => ({ name: 'Renamed Person' }),
     'POST /api/account/password': () => ({
       currentPassword: STRONG_PASSWORD,

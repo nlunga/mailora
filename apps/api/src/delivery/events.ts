@@ -4,7 +4,9 @@
  * - Delivery: the recipient's `delivered_at`.
  * - Bounce: `bounced_at` and the kind. A permanent (hard) bounce also marks
  *   the contact's address `bounced`, so nothing more is sent to it.
- *   Temporary (soft) bounces are recorded only.
+ *   Temporary (soft) bounces are counted on the contact; as many in a row as
+ *   the organisation's limit also mark it `bounced` (ADR-0030). A delivery
+ *   to the address it still holds starts the count again.
  * - Complaint: `complained_at`, and the address becomes `suppressed`.
  * - Reject: the provider dropped the message after accepting it (`failed`).
  * - A hard bounce or complaint whose contact was deleted, or changed its
@@ -21,7 +23,12 @@
  */
 import { and, eq, ne, or, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../db/client.js';
-import { campaignRecipients, contacts, suppressedAddresses } from '../db/schema/index.js';
+import {
+  campaignRecipients,
+  contacts,
+  organisations,
+  suppressedAddresses,
+} from '../db/schema/index.js';
 import { withTenant } from '../db/tenant.js';
 import { markCampaignChanged } from '../modules/analytics/dirty.js';
 import { emailHash, recordContactEvents } from '../modules/contacts/service.js';
@@ -98,6 +105,61 @@ async function suppressMailedAddress(
   }
 }
 
+/**
+ * Soft bounces that say something about the address (AUD-520). A refusal of
+ * the message itself (its content, an attachment, its size) does not: a
+ * template that trips one company's filter must not mark all its people
+ * bounced. SES's subtypes; other values (a mailbox's DSN) count.
+ */
+const MESSAGE_REFUSALS = new Set(['ContentRejected', 'AttachmentRejected', 'MessageTooLarge']);
+export const countsAsSoftBounce = (subType: string | null) =>
+  !subType || !MESSAGE_REFUSALS.has(subType);
+
+/**
+ * One more soft bounce for a contact (locked by the caller); at the
+ * organisation's limit its address becomes `bounced` (ADR-0030).
+ */
+async function countSoftBounce(
+  tx: Transaction,
+  ctx: EventContext,
+  contactId: string,
+  metadata: Record<string, unknown>,
+) {
+  const [org] = await tx
+    .select({ limit: organisations.softBounceLimit })
+    .from(organisations)
+    .where(eq(organisations.id, ctx.organisationId));
+  const [counted] = await tx
+    .update(contacts)
+    .set({ softBounces: sql`least(${contacts.softBounces} + 1, 100)` })
+    .where(and(eq(contacts.organisationId, ctx.organisationId), eq(contacts.id, contactId)))
+    .returning({ softBounces: contacts.softBounces });
+  const limit = org?.limit ?? null;
+  if (!counted || limit === null || counted.softBounces < limit) return;
+  const now = new Date();
+  const changed = await tx
+    .update(contacts)
+    .set({ emailStatus: 'bounced', emailStatusChangedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(contacts.organisationId, ctx.organisationId),
+        eq(contacts.id, contactId),
+        eq(contacts.emailStatus, 'active'),
+      ),
+    )
+    .returning({ id: contacts.id });
+  if (changed.length > 0) {
+    await recordContactEvents(tx, ctx, [
+      {
+        contactId,
+        kind: 'bounced',
+        source: 'system',
+        metadata: { ...metadata, softBounces: counted.softBounces, limit },
+      },
+    ]);
+  }
+}
+
 export async function applyProviderEvent(db: Database, event: SesEvent): Promise<EventOutcome> {
   if (event.type === 'Other') return 'ignored';
   const found = await findRecipient(db, event.messageIds);
@@ -158,6 +220,27 @@ export async function applyProviderEvent(db: Database, event: SesEvent): Promise
       };
       switch (type) {
         case 'Delivery': {
+          // Contact before recipient (see above). Only a contact that still
+          // holds the mailed address starts its soft-bounce count again, and
+          // only on the first report of this delivery: a late or repeated one
+          // for an older message must not undo newer soft bounces (AUD-523).
+          const [link] = await tx
+            .select({ contactId: r.contactId, deliveredAt: r.deliveredAt })
+            .from(r)
+            .where(recipient);
+          if (link?.contactId && !link.deliveredAt && event.recipient) {
+            await tx
+              .update(contacts)
+              .set({ softBounces: 0 })
+              .where(
+                and(
+                  eq(contacts.organisationId, found.organisationId),
+                  eq(contacts.id, link.contactId),
+                  eq(contacts.email, event.recipient),
+                  sql`${contacts.softBounces} > 0`,
+                ),
+              );
+          }
           const done = await tx
             .update(r)
             .set({ deliveredAt: at })
@@ -195,6 +278,17 @@ export async function applyProviderEvent(db: Database, event: SesEvent): Promise
               campaignId: found.campaignId,
               bounceSubType: event.bounceSubType,
               afterSend,
+            });
+          } else if (
+            !hard &&
+            row.contactId &&
+            event.recipient &&
+            !elsewhere(row.contactId) &&
+            countsAsSoftBounce(event.bounceSubType)
+          ) {
+            await countSoftBounce(tx, ctx, row.contactId, {
+              campaignId: found.campaignId,
+              bounceSubType: event.bounceSubType,
             });
           } else if (hard && row.contactId) {
             const changed = await tx

@@ -272,6 +272,8 @@ export async function updateContact(
   // before it is replaced, as a deletion does, so it cannot be re-created as
   // a fresh subscriber (AUD-238).
   if (changes.email !== undefined) await preserveSuppressions(tx, organisationId, [id]);
+  // Soft bounces belonged to the old address (ADR-0030).
+  if (changes.email !== undefined) changes.softBounces = 0;
   const nowListed =
     changes.email !== undefined &&
     current.emailStatus === 'active' &&

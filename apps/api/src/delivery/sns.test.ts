@@ -166,8 +166,9 @@ describe('SES events', () => {
     expect(at('Bounce', [42])).toBeNull();
     expect(at('Bounce', ['not an address'])).toBeNull();
     expect(at('Bounce', ['ü@example.org'])).toBeNull();
-    // Only bounces and complaints carry it.
-    expect(at('Delivery', ['ann@example.org'])).toBeNull();
+    // Deliveries carry the single destination too (ADR-0030); rejects do not.
+    expect(at('Delivery', [' Ann@Example.ORG '])).toBe('ann@example.org');
+    expect(at('Delivery', ['ann@example.org', 'bob@example.org'])).toBeNull();
     expect(at('Reject', ['ann@example.org'])).toBeNull();
   });
 });

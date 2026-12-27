@@ -118,10 +118,14 @@ with the certificate fetched only from an HTTPS `sns.<region>.amazonaws.com` add
 | Event       | Effect                                            |
 | ----------- | ------------------------------------------------- |
 | Delivery    | `delivered_at` recorded                           |
-| Soft bounce | Recorded                                          |
+| Soft bounce | Recorded; counted on the contact (ADR-0030)       |
 | Hard bounce | Recorded; the contact's address becomes `bounced` |
 | Complaint   | Recorded; the address becomes `suppressed`        |
 | Reject      | Recipient `failed`                                |
+
+Soft bounces are counted in `contacts.soft_bounces`; at the organisation's `soft_bounce_limit` (2–10,
+default 3, null for never) the address becomes `bounced`. A delivery to the address the contact
+still holds resets the count (`countSoftBounce` and the `Delivery` case in `delivery/events.ts`).
 
 Each change applies once, so repeated SNS deliveries add one history entry. With an SMTP relay,
 bounces are handled by the relay and "delivered" is unknown.

@@ -166,3 +166,21 @@ export const DELIVERABILITY_THRESHOLDS = {
   spikeFactor: 5,
   periodDays: 30,
 } as const;
+
+/**
+ * Deliverability settings (ADR-0030): soft bounces in a row after which an
+ * address counts as bounced; null: never.
+ */
+export const SOFT_BOUNCE_LIMITS = { min: 2, max: 10, default: 3 } as const;
+
+export const deliverabilitySettingsSchema = z
+  .object({
+    softBounceLimit: z
+      .number()
+      .int()
+      .min(SOFT_BOUNCE_LIMITS.min)
+      .max(SOFT_BOUNCE_LIMITS.max)
+      .nullable(),
+  })
+  .strict();
+export type DeliverabilitySettings = z.infer<typeof deliverabilitySettingsSchema>;

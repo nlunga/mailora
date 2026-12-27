@@ -156,7 +156,9 @@ export interface SesEvent {
    * For bounces and complaints, the address that was mailed, normalised: the
    * message's only destination, and only if the event's recipient list (when
    * it has one) includes it. Null otherwise. Used when the contact has been
-   * deleted, or its address changed, since the send (AUD-161).
+   * deleted, or its address changed, since the send (AUD-161). For a delivery,
+   * the only destination: a delivery to it resets the contact's soft bounces
+   * only if the contact still holds that address (ADR-0030).
    */
   recipient: string | null;
 }
@@ -221,7 +223,9 @@ export function parseSesEvent(message: string): SesEvent | null {
       ? mailedAddress(mail.destination, bounce.bouncedRecipients)
       : type === 'Complaint'
         ? mailedAddress(mail.destination, complaint.complainedRecipients)
-        : null;
+        : type === 'Delivery'
+          ? mailedAddress(mail.destination, undefined)
+          : null;
   return {
     type,
     messageIds: [...new Set(ids)],

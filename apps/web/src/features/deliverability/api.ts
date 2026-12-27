@@ -1,5 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DeliverabilityOverview, SendingDomain } from '@mailora/shared';
+import type {
+  DeliverabilityOverview,
+  DeliverabilitySettings,
+  SendingDomain,
+} from '@mailora/shared';
 import { api } from '../../lib/api';
 import { useSession } from '../auth/session';
 
@@ -65,5 +69,12 @@ export function useCheckDomain() {
 export function useDeleteDomain() {
   return useDomainMutation((id: string) =>
     api<void>(`/api/sending-domains/${id}`, { method: 'DELETE' }),
+  );
+}
+
+/** Deliverability settings (ADR-0030). */
+export function useUpdateDeliverabilitySettings() {
+  return useDomainMutation((settings: DeliverabilitySettings) =>
+    api<void>('/api/deliverability/settings', { method: 'PATCH', body: settings }),
   );
 }

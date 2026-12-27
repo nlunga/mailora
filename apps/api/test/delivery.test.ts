@@ -766,6 +766,192 @@ describe('SES events', () => {
       )
     ).rows[0]?.email_status;
 
+  describe('soft-bounce limit (ADR-0030)', () => {
+    const softBounces = async (id: string) =>
+      (
+        await ctx.owner.query<{ soft_bounces: number }>(
+          'select soft_bounces from contacts where id = $1',
+          [id],
+        )
+      ).rows[0]!.soft_bounces;
+    const annSoft = () =>
+      sesEvent(
+        'Bounce',
+        'ses-ann',
+        { bounce: { bounceType: 'Transient', bounceSubType: 'MailboxFull' } },
+        undefined,
+        'ann@example.org',
+      );
+
+    it('counts soft bounces, and marks the address bounced at the limit', async () => {
+      const { s } = await delivered();
+      await ctx.owner.query('update contacts set soft_bounces = 2 where id = $1', [s.ann]);
+      expect((await notify(annSoft())).statusCode).toBe(200);
+      // The same event again counts once.
+      expect((await notify(annSoft())).statusCode).toBe(200);
+      expect(await softBounces(s.ann)).toBe(3);
+      expect(await contactState(s.ann)).toBe('bounced');
+      const events = await ctx.owner.query(
+        `select metadata from contact_events where contact_id = $1 and kind = 'bounced'`,
+        [s.ann],
+      );
+      expect(events.rows).toEqual([
+        { metadata: expect.objectContaining({ softBounces: 3, limit: 3 }) },
+      ]);
+    });
+
+    it('starts the count again after a delivery to the same address', async () => {
+      const { s } = await delivered();
+      await ctx.owner.query('update contacts set soft_bounces = 2 where id = $1', [s.ann]);
+      const delivery = sesEvent('Delivery', 'ses-ann', {}, undefined, 'ann@example.org');
+      expect((await notify(delivery)).statusCode).toBe(200);
+      expect(await softBounces(s.ann)).toBe(0);
+      expect((await notify(annSoft())).statusCode).toBe(200);
+      expect(await softBounces(s.ann)).toBe(1);
+      expect(await contactState(s.ann)).toBe('active');
+    });
+
+    it('follows the organisation’s setting, or never', async () => {
+      const { t, s } = await delivered();
+      const set = (softBounceLimit: number | null) =>
+        t.api('PATCH', '/api/deliverability/settings', { softBounceLimit });
+      expect((await set(1)).statusCode).toBe(400);
+      expect((await set(11)).statusCode).toBe(400);
+      expect((await set(null)).statusCode).toBe(204);
+      expect((await t.api('GET', '/api/deliverability')).json().softBounceLimit).toBeNull();
+      await ctx.owner.query('update contacts set soft_bounces = 9 where id = $1', [s.ann]);
+      expect((await notify(annSoft())).statusCode).toBe(200);
+      expect(await softBounces(s.ann)).toBe(10);
+      expect(await contactState(s.ann)).toBe('active');
+      expect((await set(5)).statusCode).toBe(204);
+      const audit = await ctx.owner.query(
+        `select metadata from audit_logs where action = 'deliverability.settings_updated' order by created_at`,
+      );
+      expect(audit.rows.at(-1)).toEqual({
+        metadata: { softBounceLimit: { from: null, to: 5 } },
+      });
+    });
+
+    const setCount = (id: string, n: number) =>
+      ctx.owner.query('update contacts set soft_bounces = $2 where id = $1', [id, n]);
+    const annDelivery = (destination: unknown = ['ann@example.org']) =>
+      JSON.stringify({ eventType: 'Delivery', mail: { messageId: 'ses-ann', destination } });
+
+    it('starts at 3 for a new organisation', async () => {
+      const t = await tenant(ctx);
+      expect((await t.api('GET', '/api/deliverability')).json().softBounceLimit).toBe(3);
+    });
+
+    it('does not count a refusal of the message itself (AUD-520)', async () => {
+      const { s } = await delivered();
+      const content = sesEvent(
+        'Bounce',
+        'ses-ann',
+        { bounce: { bounceType: 'Transient', bounceSubType: 'ContentRejected' } },
+        undefined,
+        'ann@example.org',
+      );
+      expect((await notify(content)).statusCode).toBe(200);
+      expect(await softBounces(s.ann)).toBe(0);
+    });
+
+    it('lets a hard bounce after a soft one mark the address bounced', async () => {
+      const { s } = await delivered();
+      expect((await notify(annSoft())).statusCode).toBe(200);
+      const hard = sesEvent(
+        'Bounce',
+        'ses-ann',
+        { bounce: { bounceType: 'Permanent', bounceSubType: 'General' } },
+        undefined,
+        'ann@example.org',
+      );
+      expect((await notify(hard)).statusCode).toBe(200);
+      expect(await softBounces(s.ann)).toBe(1);
+      expect(await contactState(s.ann)).toBe('bounced');
+    });
+
+    it('counts for nobody when the address changed or the contact was deleted', async () => {
+      const { t, s } = await delivered();
+      // Changed behind the API's back, so the count is not reset by the change.
+      await ctx.owner.query(`update contacts set email = 'ann9@example.org' where id = $1`, [
+        s.ann,
+      ]);
+      expect((await notify(annSoft())).statusCode).toBe(200);
+      expect(await softBounces(s.ann)).toBe(0);
+      const eveSoft = sesEvent(
+        'Bounce',
+        '<eve-1@alice.example>',
+        { bounce: { bounceType: 'Transient', bounceSubType: 'General' } },
+        undefined,
+        'eve@example.net',
+      );
+      expect((await t.api('DELETE', `/api/contacts/${s.eve}`)).statusCode).toBe(204);
+      expect((await notify(eveSoft)).statusCode).toBe(200);
+    });
+
+    it('resets nothing for a delivery to an old address, a repeat, or several destinations', async () => {
+      const { s } = await delivered();
+      // Several destinations: the address mailed is unknown.
+      await setCount(s.ann, 2);
+      expect((await notify(annDelivery(['ann@example.org', 'bob@example.org']))).statusCode).toBe(
+        200,
+      );
+      expect(await softBounces(s.ann)).toBe(2);
+      // A repeat of a delivery already recorded (AUD-523). The first report
+      // above recorded it, so this one is late.
+      expect((await notify(annDelivery())).statusCode).toBe(200);
+      expect(await softBounces(s.ann)).toBe(2);
+    });
+
+    it('resets nothing for a delivery to an address the contact no longer holds', async () => {
+      const { s } = await delivered();
+      await setCount(s.ann, 2);
+      await ctx.owner.query(`update contacts set email = 'ann9@example.org' where id = $1`, [
+        s.ann,
+      ]);
+      expect((await notify(annDelivery())).statusCode).toBe(200);
+      expect(await softBounces(s.ann)).toBe(2);
+    });
+
+    it('stops counting at 100', async () => {
+      const { t, s } = await delivered();
+      expect(
+        (await t.api('PATCH', '/api/deliverability/settings', { softBounceLimit: null }))
+          .statusCode,
+      ).toBe(204);
+      await setCount(s.ann, 100);
+      expect((await notify(annSoft())).statusCode).toBe(200);
+      expect(await softBounces(s.ann)).toBe(100);
+    });
+
+    it('starts the count again when the address is set active again', async () => {
+      const { t, s } = await delivered();
+      await setCount(s.ann, 2);
+      expect((await notify(annSoft())).statusCode).toBe(200);
+      expect(await contactState(s.ann)).toBe('bounced');
+      const res = await t.api('POST', `/api/contacts/${s.ann}/unsuppress`);
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await contactState(s.ann)).toBe('active');
+      expect(await softBounces(s.ann)).toBe(0);
+    });
+
+    it('lets only those who manage deliverability change it', async () => {
+      const { api } = await memberWithRole(ctx, 'analyst');
+      const res = await api('PATCH', '/api/deliverability/settings', { softBounceLimit: 4 });
+      expect(res.statusCode).toBe(403);
+    });
+
+    it('starts the count again when the address is changed', async () => {
+      const { t, s } = await delivered();
+      await ctx.owner.query('update contacts set soft_bounces = 2 where id = $1', [s.ann]);
+      const res = await t.api('PATCH', `/api/contacts/${s.ann}`, { email: 'ann2@example.org' });
+      expect(res.statusCode, res.body).toBe(200);
+      expect(await softBounces(s.ann)).toBe(0);
+      const detail = await t.api('GET', `/api/contacts/${s.ann}`);
+      expect(detail.json().softBounces).toBe(0);
+    });
+  });
+
   it('records deliveries, soft and hard bounces and complaints, once each', async () => {
     const { t, s, id } = await delivered();
     await ctx.owner.query(`delete from analytics_dirty`);

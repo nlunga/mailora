@@ -614,3 +614,16 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
   suspended organisation's feeds not read; an email too large with the most posts; the block in an
   automation email; brace runs, character-safe cutting, undotted link hosts, a weekly slot across
   a daylight-saving change and the largest posts fitting (shared).
+
+## Slice E1: soft-bounce limit (2026-12-27)
+
+- API `delivery.test.ts` (SES events): soft bounces counted once per message and marking the
+  address bounced at the limit with a history entry; a delivery to the same address resetting the
+  count; the setting validated (2–10 or never), applied, returned and audited; only
+  `deliverability:manage` may change it; a changed address resetting the count; the default of 3;
+  refusals of the message not counting; a hard bounce after a soft one; nothing counted for a
+  deleted contact or a changed address; nothing reset by a delivery to an old address, a repeated
+  delivery or several destinations; the cap at 100; reactivation resetting the count.
+  `tenancy.test.ts` asserts the column grant. Mutation checks: 10 of 10 caught.
+- Web: `DeliverabilityPage.test.tsx` (the setting saved, read-only for analysts),
+  `ContactDetailPage.test.tsx` (the note about temporary bounces).

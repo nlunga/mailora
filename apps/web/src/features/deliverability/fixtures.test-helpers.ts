@@ -55,6 +55,7 @@ export function overview(overrides: Partial<DeliverabilityOverview> = {}): Deliv
   }));
   return {
     periodDays: 30,
+    softBounceLimit: 3,
     domains: [],
     totals: {
       sent: 2360,

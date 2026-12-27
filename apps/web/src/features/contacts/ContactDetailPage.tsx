@@ -200,6 +200,15 @@ function SubscriptionsCard({ contact, canWrite }: { contact: ContactDetail; canW
           This address is {contact.emailStatus}, so it receives no email from any audience.
         </p>
       )}
+      {contact.emailStatus === 'active' && contact.softBounces > 0 && (
+        <p className="mb-3 text-sm text-ink-600">
+          The last{' '}
+          {contact.softBounces === 1
+            ? 'email'
+            : `${contact.softBounces >= 100 ? '100 or more' : contact.softBounces} emails`}{' '}
+          to this address bounced temporarily (a full mailbox, for example).
+        </p>
+      )}
       {error && (
         <Alert tone="danger" className="my-3">
           {error.message}
@@ -490,7 +499,11 @@ const EVENT_TEXT: Record<ContactEventSummary['kind'], (e: ContactEventSummary) =
   removed_from_audience: (e) => `Removed from ${e.audienceName ?? 'a deleted audience'}`,
   suppressed: () => 'Address suppressed',
   unsuppressed: () => 'Suppression removed',
-  bounced: () => 'Email bounced',
+  // Marked by the soft-bounce limit, which records the count (ADR-0030, AUD-521).
+  bounced: (e) =>
+    typeof e.metadata.softBounces === 'number'
+      ? `Marked bounced after ${e.metadata.softBounces} temporary bounces in a row`
+      : 'Email bounced',
   tags_changed: (e) => {
     const added = listOf(e.metadata.added);
     const removed = listOf(e.metadata.removed);

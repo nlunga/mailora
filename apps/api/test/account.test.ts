@@ -377,7 +377,7 @@ describe('startup role check (AUD-022 drift)', () => {
     } finally {
       await ctx.owner.query('REVOKE UPDATE ON organisations FROM mailora_app');
       await ctx.owner.query(
-        'GRANT UPDATE (name, slug, updated_at, require_mfa) ON organisations TO mailora_app',
+        'GRANT UPDATE (name, slug, updated_at, require_mfa, soft_bounce_limit) ON organisations TO mailora_app',
       );
     }
     for (const fn of ['admin_hotp(bytea, bigint)', 'admin_audit_user(uuid, text, text, jsonb)']) {

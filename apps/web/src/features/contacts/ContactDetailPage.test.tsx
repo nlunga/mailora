@@ -15,6 +15,7 @@ const detail: ContactDetail = {
   lastName: 'Lovelace',
   emailStatus: 'active',
   emailStatusChangedAt: null,
+  softBounces: 0,
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-02T00:00:00Z',
   attributes: {},
@@ -97,6 +98,40 @@ describe('ContactDetailPage', () => {
     expect(within(item).queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
     fireEvent.click(within(item).getByRole('button', { name: 'Ask to re-confirm' }));
     await vi.waitFor(() => expect(sent).toEqual({ status: 'pending', consentAttested: false }));
+  });
+
+  it('says when the last emails bounced temporarily (ADR-0030)', async () => {
+    open('owner', undefined, { ...detail, softBounces: 2 });
+    expect(
+      await screen.findByText(/The last 2 emails to this address bounced temporarily/),
+    ).toBeInTheDocument();
+  });
+
+  it('says 100 or more at the cap', async () => {
+    open('owner', undefined, { ...detail, softBounces: 100 });
+    expect(await screen.findByText(/The last 100 or more emails/)).toBeInTheDocument();
+  });
+
+  it('says when the soft-bounce limit marked the address bounced (AUD-521)', async () => {
+    open('owner', undefined, {
+      ...detail,
+      emailStatus: 'bounced',
+      events: [
+        {
+          id: 9,
+          kind: 'bounced',
+          source: 'system',
+          audienceName: null,
+          actorName: null,
+          metadata: { softBounces: 3, limit: 3 },
+          createdAt: '2026-01-02T00:00:00Z',
+        },
+        ...detail.events,
+      ],
+    });
+    expect(
+      await screen.findByText('Marked bounced after 3 temporary bounces in a row'),
+    ).toBeInTheDocument();
   });
 
   it('describes history in plain words, including consent', async () => {

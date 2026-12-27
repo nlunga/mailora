@@ -1654,6 +1654,32 @@ balanced HTML (Outlook comments included) in every layout tried.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
 
+## 2026-12-27: Slice E1, soft-bounce limit (ADR-0030, migration 0048)
+
+### Self-review
+
+- **Locks:** the delivery reset reads the recipient's contact without a lock, updates the contact,
+  then the recipient: contact before recipient, as everywhere else. A count of 0 locks nothing.
+- **Found while testing:** the column grant on `organisations.soft_bounce_limit` was missing, and
+  SES delivery events carried no mailed address; both fixed before the review.
+
+### Independent review
+
+No P1 or P2. Three P3s and five P4s, recorded as AUD-520 to AUD-527. The reviewer checked lock
+order, repeated events, a hard bounce after a soft one, deleted contacts and changed addresses,
+every path that changes an address or its status, the migration's grant and check, RLS in the
+event path and the route, the permission and audit of the route, validation and the web card, and
+found them sound.
+
+- **AUD-520 (P3), fixed:** refusals of the message itself do not count.
+- **AUD-521 (P3), fixed:** the history entry says the limit marked the address.
+- **AUD-522 (P3), fixed:** the missing tests added; this found a test that dropped the new grant.
+- **AUD-523 to AUD-527 (P4), fixed:** repeated deliveries, an unknown address, the ADR's cost
+  note, a database check on the count, "100 or more" at the cap.
+- **Mutation checks of the slice:** 10 of 10 caught.
+
+The fixes were verified by tests and mutation checks, but not re-reviewed.
+
 ## 2026-12-27: Slice D3, RSS campaigns (ADR-0029, migration 0047)
 
 - **Files/modules:** `jobs/rss.ts` (new), `jobs/queue.ts`, `jobs/worker.ts`, `jobs/delivery.ts`,

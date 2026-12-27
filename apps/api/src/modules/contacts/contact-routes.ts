@@ -286,6 +286,7 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
           lastName: c.lastName,
           emailStatus: c.emailStatus,
           emailStatusChangedAt: c.emailStatusChangedAt?.toISOString() ?? null,
+          softBounces: c.softBounces,
           createdAt: c.createdAt.toISOString(),
           updatedAt: c.updatedAt.toISOString(),
           // Values of deleted fields stay in storage but are never shown.
@@ -476,7 +477,13 @@ export async function contactRoutes(app: FastifyInstance): Promise<void> {
       }
       await tx
         .update(contacts)
-        .set({ emailStatus: 'active', emailStatusChangedAt: new Date(), updatedAt: new Date() })
+        .set({
+          emailStatus: 'active',
+          emailStatusChangedAt: new Date(),
+          // A fresh start: earlier soft bounces no longer count (ADR-0030).
+          softBounces: 0,
+          updatedAt: new Date(),
+        })
         .where(and(eq(contacts.id, id), eq(contacts.organisationId, organisationId)));
       await recordContactEvents(tx, eventContext(organisationId, auth.user.id, meta.ipAddress), [
         {

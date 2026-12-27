@@ -40,5 +40,11 @@ pause until it is fixed, and a warning appears here.
 - **Not sent**: recipients of recent campaigns who did not get the email, and why.
 - **Suppression**: how many contacts are marked bounced or suppressed. Mailora never emails them
   again.
+- **Soft bounces**: a soft bounce is a temporary refusal, such as a full mailbox. Choose after how
+  many in a row an address is treated as bounced (2 to 10, or **Never**; 3 to start with). A refusal
+  of the email itself (its content, an attachment or its size) does not count. An
+  email delivered to the address starts the count again, as does setting the address active again
+  or changing it. Only people who manage deliverability can change this. A contact's page says
+  when its last emails bounced temporarily.
 - **Sending**: emails in the last 24 hours, the daily average over the 29 days before that, and the
   server's sending speed.

@@ -201,6 +201,8 @@ export interface ContactEventSummary {
 export interface ContactDetail extends ContactSummary {
   attributes: Record<string, unknown>;
   emailStatusChangedAt: string | null;
+  /** Soft bounces since the last delivered email (ADR-0030). */
+  softBounces: number;
   updatedAt: string;
   subscriptions: ContactSubscription[];
   /** The newest CONTACT_HISTORY_PAGE events. */
@@ -627,6 +629,8 @@ export interface DeliverabilityDay {
 
 export interface DeliverabilityOverview {
   periodDays: number;
+  /** Soft bounces in a row that mark an address bounced; null: never (ADR-0030). */
+  softBounceLimit: number | null;
   domains: Array<
     Pick<SendingDomain, 'id' | 'domain' | 'ready' | 'dkim' | 'spf' | 'dmarc' | 'provider'>
   >;

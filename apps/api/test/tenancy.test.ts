@@ -287,6 +287,7 @@ describe('schema guards', () => {
     expect(await column('organisations', 'id', 'UPDATE')).toBe(false);
     // The two-factor requirement is set through the API; the status only by administrators (AUD-400).
     expect(await column('organisations', 'require_mfa', 'UPDATE')).toBe(true);
+    expect(await column('organisations', 'soft_bounce_limit', 'UPDATE')).toBe(true);
     expect(await column('organisations', 'status', 'UPDATE')).toBe(false);
     // Invoice numbers come only from the issuing function (migration 0026).
     const seq = await ctx.owner.query<{ ok: boolean }>(

@@ -46,6 +46,31 @@ describe('DeliverabilityPage', () => {
     expect(screen.getByText('The email provider refused this message')).toBeInTheDocument();
   });
 
+  it('sets when soft bounces mark an address bounced (ADR-0030)', async () => {
+    const sent: unknown[] = [];
+    open('admin', {
+      'PATCH /api/deliverability/settings': (body) => {
+        sent.push(body);
+        return { status: 204 };
+      },
+    });
+    const select = await screen.findByRole('combobox', { name: 'Treat an address as bounced' });
+    expect(select).toHaveValue('3');
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    fireEvent.change(select, { target: { value: 'off' } });
+    fireEvent.click(save);
+    await vi.waitFor(() => expect(sent).toEqual([{ softBounceLimit: null }]));
+  });
+
+  it('shows the soft-bounce setting read-only to analysts', async () => {
+    open('analyst');
+    expect(
+      await screen.findByRole('combobox', { name: 'Treat an address as bounced' }),
+    ).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+  });
+
   it('adds a domain and opens it', async () => {
     const fetch = open('admin', {
       'POST /api/sending-domains': () => ({

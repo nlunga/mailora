@@ -15,9 +15,12 @@ import {
   type DeliverabilityOverview,
   type DomainIssue,
   type RecipientFailure,
+  deliverabilitySettingsSchema,
 } from '@mailora/shared';
-import { sendingDomains } from '../../db/schema/index.js';
-import { requireAuth, userRateLimitKey } from '../../lib/http.js';
+import { organisations, sendingDomains } from '../../db/schema/index.js';
+import { recordAudit } from '../../lib/audit.js';
+import { parseInput } from '../../lib/errors.js';
+import { clientMeta, requireAuth, userRateLimitKey } from '../../lib/http.js';
 import { inActiveOrganisation } from '../../lib/organisation-scope.js';
 import { domainView } from './service.js';
 
@@ -245,8 +248,13 @@ export async function deliverabilityRoutes(app: FastifyInstance): Promise<void> 
             );
           }
 
+          const [settings] = await tx
+            .select({ softBounceLimit: organisations.softBounceLimit })
+            .from(organisations)
+            .where(eq(organisations.id, org));
           return {
             periodDays: T.periodDays,
+            softBounceLimit: settings?.softBounceLimit ?? null,
             domains: domains.map(({ id, domain, ready, dkim, spf, dmarc, provider }) => ({
               id,
               domain,
@@ -283,4 +291,39 @@ export async function deliverabilityRoutes(app: FastifyInstance): Promise<void> 
       );
     },
   );
+
+  /** Deliverability settings (ADR-0030). */
+  app.patch('/api/deliverability/settings', async (request, reply) => {
+    const auth = await requireAuth(request);
+    const input = parseInput(deliverabilitySettingsSchema, request.body);
+    await inActiveOrganisation(
+      app.db,
+      auth,
+      'deliverability:manage',
+      async ({ tx, organisationId }) => {
+        const [before] = await tx
+          .select({ softBounceLimit: organisations.softBounceLimit })
+          .from(organisations)
+          .where(eq(organisations.id, organisationId))
+          .for('update');
+        if (before?.softBounceLimit === input.softBounceLimit) return;
+        await tx
+          .update(organisations)
+          .set({ softBounceLimit: input.softBounceLimit, updatedAt: new Date() })
+          .where(eq(organisations.id, organisationId));
+        await recordAudit(tx, {
+          organisationId,
+          actorUserId: auth.user.id,
+          action: 'deliverability.settings_updated',
+          targetType: 'organisation',
+          targetId: organisationId,
+          metadata: {
+            softBounceLimit: { from: before?.softBounceLimit ?? null, to: input.softBounceLimit },
+          },
+          ipAddress: clientMeta(request).ipAddress,
+        });
+      },
+    );
+    reply.code(204);
+  });
 }

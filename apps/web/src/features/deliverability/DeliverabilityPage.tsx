@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import {
   DELIVERABILITY_THRESHOLDS,
   RECIPIENT_FAILURE_LABELS,
+  SOFT_BOUNCE_LIMITS,
   type DeliverabilityOverview,
   type DomainIssue,
 } from '@mailora/shared';
@@ -12,11 +13,17 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
+import { SelectField } from '../../components/ui/SelectField';
 import { TextField } from '../../components/ui/TextField';
 import { ApiError } from '../../lib/api';
 import { timeAgo } from '../../lib/time';
 import { useCan } from '../auth/session';
-import { useAddDomain, useDeliverability, useSendingDomains } from './api';
+import {
+  useAddDomain,
+  useDeliverability,
+  useSendingDomains,
+  useUpdateDeliverabilitySettings,
+} from './api';
 import { SendsChart } from './SendsChart';
 import { domainState, dmarcLabel, percent, spfLabel } from './status';
 
@@ -44,7 +51,64 @@ export default function DeliverabilityPage() {
       {overview.data && <Warnings warnings={overview.data.warnings} />}
       <DomainsCard />
       {overview.data && <Overview data={overview.data} />}
+      {overview.data && (
+        <SoftBounceCard
+          key={String(overview.data.softBounceLimit)}
+          limit={overview.data.softBounceLimit}
+        />
+      )}
     </div>
+  );
+}
+
+/** When repeated soft bounces mark an address bounced (ADR-0030). */
+function SoftBounceCard({ limit }: { limit: number | null }) {
+  const canManage = useCan('deliverability:manage');
+  const update = useUpdateDeliverabilitySettings();
+  const [value, setValue] = useState(limit === null ? 'off' : String(limit));
+  const chosen = value === 'off' ? null : Number(value);
+  const options = [
+    { value: 'off', label: 'Never' },
+    ...Array.from({ length: SOFT_BOUNCE_LIMITS.max - SOFT_BOUNCE_LIMITS.min + 1 }, (_, i) => {
+      const n = SOFT_BOUNCE_LIMITS.min + i;
+      return { value: String(n), label: `After ${n} in a row` };
+    }),
+  ];
+  return (
+    <Card className="p-5">
+      <h2 className="text-base font-semibold text-ink-900">Soft bounces</h2>
+      <p className="mt-0.5 text-sm text-ink-500">
+        A soft bounce is a temporary refusal, such as a full mailbox. An address that keeps refusing
+        is treated as bounced, so it is no longer emailed. An email delivered to it starts the count
+        again.
+      </p>
+      <form
+        className="mt-4 flex flex-wrap items-end gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          update.mutate({ softBounceLimit: chosen });
+        }}
+      >
+        <SelectField
+          label="Treat an address as bounced"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          options={options}
+          disabled={!canManage}
+          className="min-w-56"
+        />
+        {canManage && (
+          <Button type="submit" disabled={chosen === limit} loading={update.isPending}>
+            Save
+          </Button>
+        )}
+      </form>
+      {update.isError && (
+        <Alert tone="danger" className="mt-3">
+          {update.error.message}
+        </Alert>
+      )}
+    </Card>
   );
 }
 
