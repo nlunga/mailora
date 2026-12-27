@@ -1,4 +1,5 @@
 import type { Logger } from 'pino';
+import { handleReseal, resealReport, scheduleReseal } from './reseal.js';
 import { databaseOutboundLimit } from '../lib/rate-store.js';
 import type { PgBoss } from 'pg-boss';
 import type { Database } from '../db/client.js';
@@ -34,6 +35,7 @@ import {
   AUDIENCE_COUNTS_CRON,
   RSS_TICK_CRON,
   BOUNCE_MAILBOX_CRON,
+  RESEAL_CRON,
   STORAGE_CLEANUP_CRON,
   STORAGE_SWEEP_CRON,
   EXPORT_CLEANUP_CRON,
@@ -496,6 +498,20 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     );
   }
 
+  // Data key rotation (ADR-0034): stored secrets sealed again under the current key.
+  const secretBox = options.domains.secretBox;
+  await boss.work(
+    QUEUES.reseal.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job || !secretBox.hasPreviousKeys) return;
+      const outcome = await handleReseal({ db: options.db, secretBox, signal: stopping.signal });
+      const report = resealReport(outcome);
+      logger[report.level]({ jobId: job.id, ...report.fields }, report.message);
+      return { ...outcome, unreadable: outcome.unreadable.length };
+    },
+  );
+
   // The bounce mailbox (ADR-0031): bounce reports from an SMTP relay's recipients.
   const bounceMailbox = options.delivery?.bounceMailbox;
   const unsubscribeSecret = options.delivery?.unsubscribeSecret;
@@ -578,6 +594,7 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     await boss.schedule(QUEUES.rssTick.name, RSS_TICK_CRON);
     if (bounceMailbox) await boss.schedule(QUEUES.bounceMailbox.name, BOUNCE_MAILBOX_CRON);
     else await boss.unschedule(QUEUES.bounceMailbox.name);
+    await scheduleReseal(boss, secretBox, QUEUES.reseal.name, RESEAL_CRON);
     if (imageStore) {
       await boss.schedule(QUEUES.storageCleanup.name, STORAGE_CLEANUP_CRON);
       await boss.schedule(QUEUES.storageSweep.name, STORAGE_SWEEP_CRON);

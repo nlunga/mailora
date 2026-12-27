@@ -79,6 +79,52 @@ describe('loadConfig', () => {
     );
   });
 
+  it('takes previous data keys for a rotation, refusing mistakes in production (ADR-0034)', () => {
+    const current = Buffer.alloc(32, 3).toString('base64');
+    const old = Buffer.alloc(32, 4).toString('base64');
+    const older = Buffer.alloc(32, 5).toString('base64');
+    expect(loadConfig(base).DATA_ENCRYPTION_KEY_PREVIOUS).toEqual([]);
+    expect(
+      loadConfig({ ...base, DATA_ENCRYPTION_KEY_PREVIOUS: ` ${old} , ${older},` })
+        .DATA_ENCRYPTION_KEY_PREVIOUS,
+    ).toEqual([old, older]);
+    expect(() => loadConfig({ ...base, DATA_ENCRYPTION_KEY_PREVIOUS: 'short' })).toThrow(
+      /DATA_ENCRYPTION_KEY_PREVIOUS/,
+    );
+    const four = [
+      old,
+      older,
+      Buffer.alloc(32, 6).toString('base64'),
+      Buffer.alloc(32, 8).toString('base64'),
+    ];
+    expect(() => loadConfig({ ...base, DATA_ENCRYPTION_KEY_PREVIOUS: four.join(',') })).toThrow(
+      /At most 3/,
+    );
+    const prod = {
+      ...base,
+      NODE_ENV: 'production',
+      UNSUBSCRIBE_SECRET: 'x'.repeat(40),
+      DATA_ENCRYPTION_KEY: current,
+      BILLING_PROVIDER: 'paystack',
+      PAYSTACK_SECRET_KEY: 'sk_live_0123456789abcdef0123',
+    };
+    expect(
+      loadConfig({ ...prod, DATA_ENCRYPTION_KEY_PREVIOUS: old }).DATA_ENCRYPTION_KEY_PREVIOUS,
+    ).toEqual([old]);
+    expect(() => loadConfig({ ...prod, DATA_ENCRYPTION_KEY_PREVIOUS: current })).toThrow(
+      /must not repeat DATA_ENCRYPTION_KEY/,
+    );
+    expect(() =>
+      loadConfig({ ...prod, DATA_ENCRYPTION_KEY_PREVIOUS: Buffer.alloc(32, 7).toString('base64') }),
+    ).toThrow(/must not hold the development key/);
+    // A config error never repeats a key.
+    try {
+      loadConfig({ ...prod, DATA_ENCRYPTION_KEY_PREVIOUS: current });
+    } catch (err) {
+      expect(String(err)).not.toContain(current);
+    }
+  });
+
   it('parses the SNS topics allowed to post SES events', () => {
     expect(loadConfig(base).SES_SNS_TOPIC_ARNS).toEqual([]);
     const arns =

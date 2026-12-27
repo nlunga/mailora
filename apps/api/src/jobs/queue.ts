@@ -132,6 +132,18 @@ export const QUEUES = {
       deleteAfterSeconds: 24 * 3600,
     },
   },
+  reseal: {
+    name: 'maintenance.reseal',
+    options: {
+      // Data key rotation (ADR-0034): seals stored secrets again under the
+      // current key, while a previous key is configured. One at a time; a run
+      // that stops early leaves the rest for the next.
+      policy: 'singleton',
+      retryLimit: 0,
+      expireInSeconds: 10 * 60,
+      deleteAfterSeconds: 7 * 24 * 3600,
+    },
+  },
   rssTick: {
     name: 'campaigns.rss-tick',
     options: {
@@ -294,6 +306,8 @@ export const EXPORT_CLEANUP_CRON = '23 * * * *';
 
 /** The bounce mailbox read every 5 minutes, off the RSS tick's minute (ADR-0031). */
 export const BOUNCE_MAILBOX_CRON = '2-59/5 * * * *';
+/** Hourly while a previous data key is configured (ADR-0034). */
+export const RESEAL_CRON = '41 * * * *';
 
 /** RSS campaigns' feeds checked every 5 minutes (ADR-0029). */
 export const RSS_TICK_CRON = '*/5 * * * *';

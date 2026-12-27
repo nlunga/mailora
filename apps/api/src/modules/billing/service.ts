@@ -49,7 +49,8 @@ export interface BillingDeps {
   log: { warn: (obj: object, msg: string) => void; error: (obj: object, msg: string) => void };
 }
 
-const authorizationContext = (organisationId: string) => `billing-authorization:${organisationId}`;
+export const authorizationContext = (organisationId: string) =>
+  `billing-authorization:${organisationId}`;
 
 /** The plan code the provider knows a plan by. */
 export function providerPlanCode(deps: BillingDeps, plan: PlanRecord): string | null {

@@ -680,3 +680,24 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
   nothing about countries without any.
 - Checked by hand: the real DB-IP Lite file (711 225 ranges) loads in 1.6 s under the API's 192 MB
   heap (60 MB peak, about 20 MB kept) and answers well-known addresses correctly.
+
+## Slice F1: data key rotation (2026-12-28)
+
+- API `secret-box.test.ts`: key ids (stable, distinct, revealing nothing); values under previous
+  keys opened, v1 and v2; sealing only under the current key; a value whose key is gone refused
+  with a message naming no key; a forged key id; malformed values; bad previous keys.
+- API `config.test.ts` and `jobs/config.test.ts`: previous keys parsed (spaces, trailing comma),
+  at most three, each a valid key; production refusing a repeat of the current key or the
+  development key, without echoing it.
+- API `reseal.test.ts`: every sealed column in two organisations sealed again (v1 and v2), each
+  opening under the new key alone with its row's context; a second run doing nothing; every
+  `_enc` column in the schema listed; an unreadable value named by table and id and kept as
+  remaining; a value changed meanwhile left alone; the time budget; the listing function giving
+  ids only, and the app role seeing no rows without a tenant.
+- Review fixes (AUD-569 to AUD-578): a value sealed outside a rotation opened the way the previous
+  release does (`v1`, four parts); paging past organisations whose values no key opens, with one
+  organisation a page; running out of time partway through an organisation, and a stopping
+  worker; the listing function refusing anything but a key prefix; the worker's log line (the
+  previous key reported removable only with nothing remaining or unreadable); scheduling only
+  while a previous key is set, with one start job (pg-boss's singleton slot checked by hand to
+  drop a second send).

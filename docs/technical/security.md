@@ -45,11 +45,11 @@ flowchart TB
 
 ## Secrets that matter
 
-| Secret                | Losing it means                                                                                                                                                     |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATA_ENCRYPTION_KEY` | Every sending domain needs a new DKIM key and DNS record; webhook secrets must be rotated                                                                           |
-| `UNSUBSCRIBE_SECRET`  | Unsubscribe links in emails already sent stop working, and their open and click links stop counting (the same secret signs tracking tokens, with domain separation) |
-| Database passwords    | Restorable by resetting them; rotate if exposed                                                                                                                     |
+| Secret                | Losing it means                                                                                                                                                                                         |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATA_ENCRYPTION_KEY` | Every sending domain needs a new DKIM key and DNS record; webhook secrets must be rotated. A key that is still known can be replaced without loss (ADR-0034); after a leak, also regenerate the secrets |
+| `UNSUBSCRIBE_SECRET`  | Unsubscribe links in emails already sent stop working, and their open and click links stop counting (the same secret signs tracking tokens, with domain separation)                                     |
+| Database passwords    | Restorable by resetting them; rotate if exposed                                                                                                                                                         |
 
 Keep them outside the server (a password manager) together with the env files; backups do not
 contain them ([Backup and recovery](./backup-and-recovery.md)).

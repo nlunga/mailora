@@ -38,7 +38,7 @@ import { recordAudit } from '../../lib/audit.js';
 import { AppError, forbidden, isUniqueViolation, notFound, parseInput } from '../../lib/errors.js';
 import { clientMeta, requireAuth } from '../../lib/http.js';
 import { inActiveOrganisation } from '../../lib/organisation-scope.js';
-import { createSecretBox } from '../../lib/secret-box.js';
+import { secretBoxFromConfig } from '../../lib/secret-box.js';
 import { withDefaultBrandKit } from '../brand/routes.js';
 import { insertCampaign } from '../campaigns/routes.js';
 import { lockForLimit } from '../contacts/service.js';
@@ -158,7 +158,7 @@ async function requireEmailRoom(
 }
 
 export async function automationRoutes(app: FastifyInstance): Promise<void> {
-  const secretBox = createSecretBox(app.config.DATA_ENCRYPTION_KEY);
+  const secretBox = secretBoxFromConfig(app.config);
   const domainPolicy = app.config.SENDING_DOMAIN_POLICY;
 
   const enqueueDelivery = (tx: Transaction, organisationId: string, campaignId: string) =>

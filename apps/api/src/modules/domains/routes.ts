@@ -19,7 +19,7 @@ import { recordAudit } from '../../lib/audit.js';
 import { AppError, isUniqueViolation, notFound, parseInput } from '../../lib/errors.js';
 import { clientMeta, requireAuth, userRateLimitKey } from '../../lib/http.js';
 import { inActiveOrganisation } from '../../lib/organisation-scope.js';
-import { createSecretBox } from '../../lib/secret-box.js';
+import { secretBoxFromConfig } from '../../lib/secret-box.js';
 import { lockForLimit } from '../contacts/service.js';
 import { domainView, type SendingDomainRow } from './service.js';
 
@@ -31,7 +31,7 @@ const manageLimit = {
 };
 
 export async function sendingDomainRoutes(app: FastifyInstance): Promise<void> {
-  const box = createSecretBox(app.config.DATA_ENCRYPTION_KEY);
+  const box = secretBoxFromConfig(app.config);
   const view = (row: SendingDomainRow): SendingDomain =>
     domainView(row, { spfInclude: app.config.SENDING_SPF_INCLUDE });
 

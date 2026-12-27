@@ -181,6 +181,43 @@ not validated against existing rows (all of them have no country), so `email_eve
 scanned. The recording function gains an optional argument, so the previous release keeps
 recording opens and clicks during the update and after a rollback.
 
+## Rotating the data encryption key
+
+`DATA_ENCRYPTION_KEY` seals DKIM keys, webhook secrets and saved card authorizations (ADR-0034).
+To replace it:
+
+1. `openssl rand -base64 32` for the new key.
+2. In `deploy/mailora.env`, move the current value to `DATA_ENCRYPTION_KEY_PREVIOUS` and put the
+   new key in `DATA_ENCRYPTION_KEY`. Store both in the password manager.
+3. `docker compose up -d api worker`, then check that every `api` and `worker` container was
+   recreated (`docker compose ps`: their start times are after the change). A process still on
+   the old settings would keep sealing under the old key.
+4. The worker seals every stored secret again at start, then hourly. Watch its log:
+
+   ```bash
+   docker compose logs --since 10m worker | grep -E 'data key|no configured data key'
+   ```
+
+   Act only on a line logged after step 3. `every stored secret uses the current data key` means
+   it is done. `stored secrets that no configured data key opens` lists `table:id` values that
+   neither key opens (restored from an older backup, for example): find the key they were sealed
+   with, or recreate those secrets (a new DKIM key for the domain, a new webhook secret); until
+   then, keep the previous key.
+
+5. Take a backup, then remove `DATA_ENCRYPTION_KEY_PREVIOUS` and `docker compose up -d api worker`.
+   Keep the old key with any backup taken before this step.
+
+**After a leak.** Rotating protects what is sealed from now on; it does not undo a leak. If the key
+leaked together with the database or a backup, the secrets themselves are exposed: also give each
+sending domain a new DKIM key, rotate every webhook secret, and ask customers to save their card
+again. Keep the previous key configured for as short a time as possible: while it is, someone who
+holds it and can write to the database could plant values that the worker carries over.
+
+**Rollbacks during a rotation** are not possible: the previous release does not know the new key
+(and cannot read the new `v2.` format). Once a rotation has run, a release from before ADR-0034
+can no longer be rolled back to at all, since resealed values use that format. Outside a rotation
+Mailora keeps writing the older format, so an ordinary rollback is unaffected.
+
 ## Rollbacks
 
 _Verified._ After an update, `deploy/scripts/rollback.sh` puts the `:previous` images back into

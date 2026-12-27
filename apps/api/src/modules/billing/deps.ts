@@ -1,6 +1,6 @@
 import type { AppConfig } from '../../config.js';
 import type { JobSender } from '../../jobs/queue.js';
-import { createSecretBox } from '../../lib/secret-box.js';
+import { secretBoxFromConfig } from '../../lib/secret-box.js';
 import { createPaystackProvider, FakeBillingProvider, type BillingProvider } from './provider.js';
 import type { BillingDeps } from './service.js';
 
@@ -14,6 +14,7 @@ type BillingConfig = Pick<
   | 'BILLING_SELLER_VAT_NUMBER'
   | 'BILLING_SELLER_EMAIL'
   | 'DATA_ENCRYPTION_KEY'
+  | 'DATA_ENCRYPTION_KEY_PREVIOUS'
 > & { appOrigin: string };
 
 export function createBillingProvider(config: BillingConfig): BillingProvider {
@@ -30,7 +31,7 @@ export function createBillingDeps(
 ): BillingDeps {
   return {
     provider: options.provider ?? createBillingProvider(config),
-    secretBox: createSecretBox(config.DATA_ENCRYPTION_KEY),
+    secretBox: secretBoxFromConfig(config),
     appOrigin: config.appOrigin,
     vatRate: config.BILLING_VAT_RATE,
     seller: {

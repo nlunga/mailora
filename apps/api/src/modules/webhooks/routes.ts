@@ -25,7 +25,7 @@ import { recordAudit } from '../../lib/audit.js';
 import { AppError, forbidden, notFound, parseInput } from '../../lib/errors.js';
 import { clientMeta, requireAuth, userRateLimitKey } from '../../lib/http.js';
 import { inActiveOrganisation } from '../../lib/organisation-scope.js';
-import { createSecretBox } from '../../lib/secret-box.js';
+import { secretBoxFromConfig } from '../../lib/secret-box.js';
 import { webhookUrlProblem } from '../automations/webhook.js';
 import { lockForLimit } from '../contacts/service.js';
 import { decodeIdCursor, encodeIdCursor } from '../integrations/keys.js';
@@ -141,7 +141,7 @@ const deliveryQuery = z.object({
 });
 
 export async function webhookEndpointRoutes(app: FastifyInstance): Promise<void> {
-  const secretBox = createSecretBox(app.config.DATA_ENCRYPTION_KEY);
+  const secretBox = secretBoxFromConfig(app.config);
   const writeLimit = { max: 30, timeWindow: '1 minute', keyGenerator: userRateLimitKey };
   const manage = <T>(
     request: Parameters<typeof requireAuth>[0],

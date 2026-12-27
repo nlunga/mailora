@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   dataEncryptionKeySchema,
+  previousDataKeysSchema,
   billingEnvShape,
   imageStorageEnvShape,
   imageStorageProblems,
@@ -124,6 +125,7 @@ const workerEnvSchema = z.object({
   EMAIL_RENDER_MAX_HEAP_MB: z.coerce.number().int().min(64).max(2048).default(256),
   // ---- Sending domains (ADR-0011): same settings as the API's ----
   DATA_ENCRYPTION_KEY: dataEncryptionKeySchema,
+  DATA_ENCRYPTION_KEY_PREVIOUS: previousDataKeysSchema,
   SENDING_DOMAIN_POLICY: sendingDomainPolicySchema,
   SENDING_SPF_INCLUDE: spfIncludeSchema,
   ...billingEnvShape,

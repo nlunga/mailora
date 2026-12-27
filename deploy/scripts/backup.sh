@@ -14,7 +14,9 @@
 # path as $1, to copy it off the server (e.g. rclone, aws s3 cp, scp).
 # The dump does not contain deploy/.env or deploy/mailora.env: keep a copy of
 # DATA_ENCRYPTION_KEY and UNSUBSCRIBE_SECRET somewhere safe as well, or the
-# restored DKIM keys and webhook secrets cannot be opened.
+# restored DKIM keys and webhook secrets cannot be opened. After a key rotation
+# (ADR-0034), keep the old key too for as long as older dumps are kept: restoring
+# one needs it in DATA_ENCRYPTION_KEY_PREVIOUS.
 #
 # Extra docker compose arguments (e.g. for the local check) go in MAILORA_COMPOSE_ARGS.
 set -euo pipefail

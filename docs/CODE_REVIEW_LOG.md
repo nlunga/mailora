@@ -1654,6 +1654,42 @@ balanced HTML (Outlook comments included) in every layout tried.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
 
+## 2026-12-28: Slice F1, data key rotation (ADR-0034, migration 0052)
+
+### Self-review
+
+- **Cryptography:** the key id is an HMAC under the key with its own label, so it names the key
+  and reveals nothing; a forged id only picks that key, and the GCM tag fails. `v1` values are
+  opened by trying each key, the current first; context binding still ties a value to its row.
+- **Tenant isolation:** the listing function returns ids only; values are read and written inside
+  each organisation's tenant transaction, under RLS, filtered by organisation as well.
+- **Mutation checks before the review:** 8 of 11 caught; three tests were added for the
+  survivors (a value with extra parts, the compare-and-swap with a held row lock, many unreadable
+  values in small batches).
+
+### Independent review
+
+Changes required: one P1, five P3s and five P4s, recorded as AUD-569 to AUD-579. No P2. The
+reviewer confirmed the four sealed columns are all there are (admin TOTP secrets are never
+sealed, and no sealed value reaches job payloads, exports or the audit log), that every process
+opening values gets the previous keys, each column's context, the compare-and-swap under READ
+COMMITTED, the definer function's settings and the config parsing.
+
+- **AUD-569 (P1), fixed:** outside a rotation values are sealed in the `v1` format the previous
+  release reads, so an ordinary rollback stays safe; `v2` only during a rotation. Rollback during
+  and after a rotation is documented as not possible. A test opens a value the way the previous
+  release does.
+- **AUD-570 to AUD-574 (P3), fixed:** paging in id order past unreadable organisations; leak,
+  backup and restart guidance; tests for the log line, scheduling, paging and stopping.
+- **AUD-575 to AUD-579 (P4):** four fixed (one start job, time checked before every batch, a full
+  count, only a key prefix accepted), one accepted (key ids are linkable across dumps).
+- **Migration 0052** was changed after it was applied: applied again by hand to the dev, test and
+  E2E databases and its recorded hash updated.
+- **Mutation checks of the fixes:** 10 of 10 caught, after a test for running out of time partway
+  through an organisation.
+
+The fixes were verified by tests and mutation checks, but not re-reviewed.
+
 ## 2026-12-27: Slice E4, countries in reports (ADR-0033, migration 0051)
 
 ### Self-review

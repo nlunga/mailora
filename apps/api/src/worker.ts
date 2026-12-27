@@ -12,7 +12,7 @@ import {
   createSesProviderDomains,
   relayProviderDomains,
 } from './delivery/provider-domains.js';
-import { createSecretBox } from './lib/secret-box.js';
+import { secretBoxFromConfig } from './lib/secret-box.js';
 import { createExportStore } from './lib/storage/exports.js';
 import { deliveryProviderConfig, loadWorkerConfig, mailTransportConfig } from './jobs/config.js';
 import { createMailer } from './mail/mailer.js';
@@ -79,7 +79,7 @@ const worker = await startWorker({
   exportStore: createExportStore(config),
   domains: {
     policy: config.SENDING_DOMAIN_POLICY,
-    secretBox: createSecretBox(config.DATA_ENCRYPTION_KEY),
+    secretBox: secretBoxFromConfig(config),
     resolver,
     providerDomains,
     spfInclude: config.SENDING_SPF_INCLUDE,

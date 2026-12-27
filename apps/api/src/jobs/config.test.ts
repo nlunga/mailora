@@ -229,6 +229,14 @@ describe('worker configuration', () => {
     expect(() => loadWorkerConfig({ ...base, DATA_ENCRYPTION_KEY: 'short' })).toThrow(
       /DATA_ENCRYPTION_KEY/,
     );
+    // Data key rotation (ADR-0034): the same previous keys as the API.
+    const old = Buffer.alloc(32, 4).toString('base64');
+    expect(
+      loadWorkerConfig({ ...prod, DATA_ENCRYPTION_KEY_PREVIOUS: old }).DATA_ENCRYPTION_KEY_PREVIOUS,
+    ).toEqual([old]);
+    expect(() =>
+      loadWorkerConfig({ ...prod, DATA_ENCRYPTION_KEY_PREVIOUS: prod.DATA_ENCRYPTION_KEY }),
+    ).toThrow(/must not repeat/);
   });
 });
 

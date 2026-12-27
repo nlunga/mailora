@@ -69,6 +69,27 @@ export const dataEncryptionKeySchema = z.preprocess(
 );
 
 /**
+ * Retired data keys (ADR-0034), comma-separated: they only open values sealed
+ * before a rotation, until the worker has sealed everything again.
+ */
+export const previousDataKeysSchema = z.preprocess(
+  emptyAsUnset,
+  z
+    .string()
+    .transform((v) =>
+      v
+        .split(',')
+        .map((k) => k.trim())
+        .filter((k) => k !== ''),
+    )
+    .refine((keys) => keys.length <= 3, { message: 'At most 3 previous keys' })
+    .refine((keys) => keys.every((k) => parseEncryptionKey(k) !== null), {
+      message: 'Each previous key must be 32 random bytes, base64-encoded',
+    })
+    .default([]),
+);
+
+/**
  * `require`: campaigns send only from a verified sending domain, signed with
  * its DKIM key. `warn`: unverified domains are a warning and mail goes
  * unsigned (local development and end-to-end tests only; refused in production).
@@ -270,6 +291,7 @@ const envSchema = z.object({
    */
   SES_SNS_TOPIC_ARNS: topicArnList,
   DATA_ENCRYPTION_KEY: dataEncryptionKeySchema,
+  DATA_ENCRYPTION_KEY_PREVIOUS: previousDataKeysSchema,
   SENDING_DOMAIN_POLICY: sendingDomainPolicySchema,
   SENDING_SPF_INCLUDE: spfIncludeSchema,
   /** The worker's sending rate (same variable), shown on the deliverability page. */
@@ -313,6 +335,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 export function productionSecretProblems(config: {
   UNSUBSCRIBE_SECRET: string;
   DATA_ENCRYPTION_KEY: string;
+  DATA_ENCRYPTION_KEY_PREVIOUS?: readonly string[];
   SENDING_DOMAIN_POLICY: 'require' | 'warn';
 }): string[] {
   const problems: string[] = [];
@@ -321,6 +344,16 @@ export function productionSecretProblems(config: {
   }
   if (isDevEncryptionKey(config.DATA_ENCRYPTION_KEY)) {
     problems.push('DATA_ENCRYPTION_KEY must be set');
+  }
+  const current = parseEncryptionKey(config.DATA_ENCRYPTION_KEY);
+  for (const previous of config.DATA_ENCRYPTION_KEY_PREVIOUS ?? []) {
+    const key = parseEncryptionKey(previous);
+    // A rotation that kept the same key, or the development key, is a mistake.
+    if (key && current && key.equals(current)) {
+      problems.push('DATA_ENCRYPTION_KEY_PREVIOUS must not repeat DATA_ENCRYPTION_KEY');
+    } else if (isDevEncryptionKey(previous)) {
+      problems.push('DATA_ENCRYPTION_KEY_PREVIOUS must not hold the development key');
+    }
   }
   if (config.SENDING_DOMAIN_POLICY !== 'require') {
     problems.push('SENDING_DOMAIN_POLICY=warn is not allowed');

@@ -30,9 +30,11 @@ a required secret is missing or a development default.
 - Permissions: `chmod 600 deploy/.env deploy/mailora.env`, owned by the `mailora` user.
 - Generate: database passwords `openssl rand -hex 24` (hex: safe in a URL);
   `UNSUBSCRIBE_SECRET` `openssl rand -base64 48`; `DATA_ENCRYPTION_KEY` `openssl rand -base64 32`.
-- Never change `DATA_ENCRYPTION_KEY` or `UNSUBSCRIBE_SECRET` on a running site: the first makes
-  every stored DKIM key and webhook secret unreadable, the second breaks the unsubscribe links in
-  emails already sent.
+- Never simply replace `DATA_ENCRYPTION_KEY` or change `UNSUBSCRIBE_SECRET` on a running site: the
+  first makes every stored DKIM key and webhook secret unreadable, the second breaks the
+  unsubscribe links in emails already sent. To rotate the data key, follow
+  [Operations](./operations.md#rotating-the-data-encryption-key): the old key moves to
+  `DATA_ENCRYPTION_KEY_PREVIOUS` until the worker has sealed everything again (ADR-0034).
 - Database backups do not include these files, and do include the administrators' TOTP secrets
   (AUD-302): protect backups like the owner's credentials, and keep the env files with them.
 - Changing a database password later: `ALTER ROLE … PASSWORD` in `psql`, then the same value in
@@ -58,15 +60,16 @@ A = API, W = worker. Defaults apply when a variable is unset.
 
 ### Core
 
-| Variable                  | A   | W   | Default                       | Meaning                                                                  |
-| ------------------------- | --- | --- | ----------------------------- | ------------------------------------------------------------------------ |
-| `NODE_ENV`                | ✓   | ✓   | `development`                 | Must be `production` (turns on every production check)                   |
-| `LOG_LEVEL`               | ✓   | ✓   | `info`                        | `fatal` … `trace`, `silent`                                              |
-| `APP_ORIGIN`              | ✓   | ✓   | —                             | `https://` origin of the site; links in emails and the CSRF check use it |
-| `UNSUBSCRIBE_SECRET`      | ✓   | ✓   | dev value (refused)           | Signs unsubscribe links, at least 32 characters                          |
-| `DATA_ENCRYPTION_KEY`     | ✓   | ✓   | dev value (refused)           | 32 bytes, base64: seals DKIM keys, webhook secrets, card authorizations  |
-| `DB_STATEMENT_TIMEOUT_MS` | ✓   | ✓   | 15 000 (API), 60 000 (worker) | Longest SQL statement                                                    |
-| `MONITOR_DISK_PATH`       | ✓   | ✓   | `/`                           | Filesystem the admin monitor reports                                     |
+| Variable                       | A   | W   | Default                       | Meaning                                                                                      |
+| ------------------------------ | --- | --- | ----------------------------- | -------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                     | ✓   | ✓   | `development`                 | Must be `production` (turns on every production check)                                       |
+| `LOG_LEVEL`                    | ✓   | ✓   | `info`                        | `fatal` … `trace`, `silent`                                                                  |
+| `APP_ORIGIN`                   | ✓   | ✓   | —                             | `https://` origin of the site; links in emails and the CSRF check use it                     |
+| `UNSUBSCRIBE_SECRET`           | ✓   | ✓   | dev value (refused)           | Signs unsubscribe links, at least 32 characters                                              |
+| `DATA_ENCRYPTION_KEY`          | ✓   | ✓   | dev value (refused)           | 32 bytes, base64: seals DKIM keys, webhook secrets, card authorizations                      |
+| `DATA_ENCRYPTION_KEY_PREVIOUS` | ✓   | ✓   | empty                         | During a rotation only: retired keys, comma-separated (at most 3), that only open (ADR-0034) |
+| `DB_STATEMENT_TIMEOUT_MS`      | ✓   | ✓   | 15 000 (API), 60 000 (worker) | Longest SQL statement                                                                        |
+| `MONITOR_DISK_PATH`            | ✓   | ✓   | `/`                           | Filesystem the admin monitor reports                                                         |
 
 Set by `compose.yaml`, not here: `DATABASE_URL`, `HOST`, `PORT`, `TRUST_PROXY=1` (one Nginx hop),
 `NODE_OPTIONS`.
