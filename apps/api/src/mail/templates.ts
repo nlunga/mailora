@@ -334,3 +334,59 @@ export function platformAlertTemplate(input: {
     }),
   };
 }
+
+/** Two-factor sign-in changed (slice 22b). Always to the account's address. */
+export function mfaChangedTemplate(input: {
+  name: string;
+  change:
+    | 'enabled'
+    | 'disabled'
+    | 'reset-by-admin'
+    | 'recovery-used'
+    | 'recovery-regenerated'
+    | 'throttled';
+  settingsUrl: string;
+  resetUrl: string;
+}): RenderedEmail {
+  const what = {
+    enabled: {
+      subject: 'Two-factor sign-in is on for your Mailora account',
+      body: 'Two-factor sign-in was just turned on. From now on, signing in needs a code from your authenticator app or one of your recovery codes. Your other sessions were signed out.',
+    },
+    disabled: {
+      subject: 'Two-factor sign-in was turned off',
+      body: 'Two-factor sign-in was just turned off for your Mailora account. Signing in now needs only your password.',
+    },
+    'reset-by-admin': {
+      subject: 'Two-factor sign-in was turned off by Mailora support',
+      body: 'Mailora support turned off two-factor sign-in for your account, as asked. Signing in now needs only your password; you can turn it on again in your account settings.',
+    },
+    'recovery-used': {
+      subject: 'A recovery code was used to sign in to Mailora',
+      body: 'One of your recovery codes was just used to sign in. Each code works once. If it was not you, whoever used it may have your other codes too: reset your password, then make new recovery codes in your account settings.',
+    },
+    throttled: {
+      subject: 'Someone entered your Mailora password and several wrong codes',
+      body: 'Your password was entered correctly, then several wrong two-factor codes, so code checks are paused for a while. If this was not you, someone knows your password: reset it now. Your account stays protected by your authenticator app meanwhile.',
+    },
+    'recovery-regenerated': {
+      subject: 'New Mailora recovery codes were made',
+      body: 'A new set of recovery codes was just made for your account. The old codes no longer work.',
+    },
+  }[input.change];
+  return {
+    subject: what.subject,
+    text: `Hi ${input.name},\n\n${what.body}\n\nYour account settings: ${input.settingsUrl}\n\nIf this wasn't you, reset your password now: ${input.resetUrl}\n`,
+    html: layout({
+      preheader: what.body,
+      heading: what.subject,
+      paragraphs: [
+        `Hi ${escapeHtml(input.name)},`,
+        what.body,
+        `<a href="${escapeHtml(input.settingsUrl)}" style="color:#3033b4">Open your account settings</a>.`,
+        `If this wasn't you, <a href="${escapeHtml(input.resetUrl)}" style="color:#3033b4">reset your password now</a>.`,
+      ],
+      footnote: 'You are receiving this security notice because of a change to your account.',
+    }),
+  };
+}

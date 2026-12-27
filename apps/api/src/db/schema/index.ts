@@ -100,6 +100,11 @@ export const users = pgTable(
     pendingEmail: text('pending_email'),
     /** When a requested address stops being offered: 24 hours, like its link (slice 22a). */
     pendingEmailExpiresAt: timestamp('pending_email_expires_at', { withTimezone: true }),
+    /**
+     * When two-factor sign-in was turned on; null when off (slice 22b). Kept by
+     * the database functions only: the app role may read it, never write it.
+     */
+    mfaEnabledAt: timestamp('mfa_enabled_at', { withTimezone: true }),
     /** Locked by a platform administrator: no sign-in, no sessions (ADR-0017). */
     lockedAt: timestamp('locked_at', { withTimezone: true }),
     ...timestamps,
@@ -2099,3 +2104,61 @@ export const platformAlertState = pgTable('platform_alert_state', {
   key: text('key').primaryKey(),
   lastSentAt: timestamp('last_sent_at', { withTimezone: true }).notNull(),
 });
+
+/**
+ * Two-factor sign-in for ordinary accounts (slice 22b, ADR-0020). The secret is
+ * readable only by the database functions that check codes; the app role has no
+ * privileges on this table. A row with `confirmedAt` null is a setup in progress.
+ */
+export const userMfa = pgTable('user_mfa', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  totpSecret: bytea('totp_secret').notNull(),
+  confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+  /** The last time step accepted: a code is never accepted twice. */
+  lastTotpStep: bigint('last_totp_step', { mode: 'number' }),
+  /** Wrong codes since `codeFailuresSince` (five in 15 minutes, then wait). */
+  codeFailures: integer('code_failures').notNull().default(0),
+  codeFailuresSince: timestamp('code_failures_since', { withTimezone: true }),
+  /**
+   * Times the wrong-code limit tripped since `lockoutsSince` (24 hours). From
+   * the third, the wait is an hour instead of 15 minutes.
+   */
+  lockouts: integer('lockouts').notNull().default(0),
+  lockoutsSince: timestamp('lockouts_since', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Single-use recovery codes, SHA-256 only. No app-role privileges. */
+export const userRecoveryCodes = pgTable(
+  'user_recovery_codes',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    codeHash: text('code_hash').notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('user_recovery_codes_user_hash_key').on(t.userId, t.codeHash)],
+);
+
+/**
+ * The step between a right password and the code: a short-lived challenge
+ * held in a cookie, only its hash stored. No session exists until the code is
+ * right.
+ */
+export const mfaChallenges = pgTable(
+  'mfa_challenges',
+  {
+    id: text('id').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('mfa_challenges_expires_idx').on(t.expiresAt)],
+);

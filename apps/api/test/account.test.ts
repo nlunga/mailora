@@ -331,7 +331,7 @@ describe('credential isolation (AUD-022)', () => {
 
 describe('startup role check (AUD-022 drift)', () => {
   const COLUMNS =
-    'id, email, name, email_verified_at, created_at, updated_at, locked_at, pending_email, pending_email_expires_at';
+    'id, email, name, email_verified_at, created_at, updated_at, locked_at, pending_email, pending_email_expires_at, mfa_enabled_at';
 
   it('accepts the restricted application role', async () => {
     expect(await checkRestrictedRole(ctx.database.pool)).toBeNull();

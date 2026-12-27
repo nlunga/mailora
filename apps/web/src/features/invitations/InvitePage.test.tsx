@@ -15,7 +15,14 @@ const preview: InvitationPreview = {
   accountExists: false,
 };
 const me = (email: string): MeResponse => ({
-  user: { id: 'u1', name: 'Someone', email, emailVerified: true, pendingEmail: null },
+  user: {
+    id: 'u1',
+    name: 'Someone',
+    email,
+    emailVerified: true,
+    pendingEmail: null,
+    mfaEnabled: false,
+  },
   organisations: [],
   activeOrganisation: null,
 });

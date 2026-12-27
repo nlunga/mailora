@@ -1,8 +1,11 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   ChangeEmailInput,
   ChangePasswordInput,
   MeResponse,
+  MfaSetupResponse,
+  MfaStatusResponse,
+  RecoveryCodesResponse,
   RenameOrganisationInput,
   UpdateProfileInput,
 } from '@mailora/shared';
@@ -78,5 +81,61 @@ export function useRenameOrganisation() {
     mutationFn: (input: RenameOrganisationInput) =>
       api<MeResponse>('/api/organisation', { method: 'PATCH', body: input }),
     onSuccess: session.set,
+  });
+}
+
+/** Two-factor sign-in (slice 22b). */
+export const mfaStatusKey = ['account', 'mfa'] as const;
+
+export function useMfaStatus() {
+  return useQuery({
+    queryKey: mfaStatusKey,
+    queryFn: () => api<MfaStatusResponse>('/api/account/mfa'),
+  });
+}
+
+function useMfaChanged() {
+  const queryClient = useQueryClient();
+  const session = useSessionUpdate();
+  return async () => {
+    await queryClient.invalidateQueries({ queryKey: mfaStatusKey });
+    await session.refresh();
+  };
+}
+
+export function useStartMfaSetup() {
+  return useMutation({
+    mutationFn: (input: { currentPassword: string }) =>
+      api<MfaSetupResponse>('/api/account/mfa/setup', { method: 'POST', body: input }),
+  });
+}
+
+export function useEnableMfa() {
+  const changed = useMfaChanged();
+  return useMutation({
+    mutationFn: (input: { code: string }) =>
+      api<RecoveryCodesResponse>('/api/account/mfa/enable', { method: 'POST', body: input }),
+    onSuccess: changed,
+  });
+}
+
+export function useDisableMfa() {
+  const changed = useMfaChanged();
+  return useMutation({
+    mutationFn: (input: { currentPassword: string; code: string }) =>
+      api('/api/account/mfa/disable', { method: 'POST', body: input }),
+    onSuccess: changed,
+  });
+}
+
+export function useNewRecoveryCodes() {
+  const changed = useMfaChanged();
+  return useMutation({
+    mutationFn: (input: { code: string }) =>
+      api<RecoveryCodesResponse>('/api/account/mfa/recovery-codes', {
+        method: 'POST',
+        body: input,
+      }),
+    onSuccess: changed,
   });
 }

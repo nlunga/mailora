@@ -37,6 +37,9 @@ bounces, unsubscribes and complaints, subscribers and contacts, with charts of d
 
 - Sign in with your email and password. You stay signed in on that browser for up to 14 days of
   inactivity (30 days at most).
+- With [two-factor sign-in](./settings.md#two-factor-sign-in) on, Mailora then asks for the
+  **Authentication code** from your authenticator app (or one of your recovery codes). You have 10
+  minutes; after that, sign in again.
 - **Forgot your password?** Choose **Forgot password?** on the sign-in page and enter your email. The
   link works for one hour; using it signs you out on every other device.
 - **Sign out** at the bottom of the menu ends the session on that browser.

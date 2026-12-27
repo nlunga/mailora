@@ -19,6 +19,7 @@ export interface AuthContext {
     email: string;
     emailVerified: boolean;
     pendingEmail: string | null;
+    mfaEnabled: boolean;
   };
   activeOrganisationId: string | null;
 }
@@ -71,6 +72,7 @@ export async function resolveSession(
       emailVerifiedAt: users.emailVerifiedAt,
       pendingEmail: users.pendingEmail,
       pendingEmailExpiresAt: users.pendingEmailExpiresAt,
+      mfaEnabledAt: users.mfaEnabledAt,
     })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
@@ -109,6 +111,7 @@ export async function resolveSession(
         row.pendingEmail && row.pendingEmailExpiresAt && row.pendingEmailExpiresAt > new Date()
           ? row.pendingEmail
           : null,
+      mfaEnabled: row.mfaEnabledAt !== null,
     },
   };
 }

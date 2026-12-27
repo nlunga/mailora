@@ -41,7 +41,7 @@ permission on every organisation route; the web app only hides what a role canno
 
 ## Application API
 
-The 209 routes the web app and the super-admin portal use (session cookie, origin
+The 216 routes the web app and the super-admin portal use (session cookie, origin
 check on changes), plus the public endpoints marked "no session". Paths are as registered;
 `:name` is a path parameter.
 
@@ -72,6 +72,7 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 | POST | `/api/auth/login` |
 | POST | `/api/auth/logout` |
 | GET | `/api/auth/me` |
+| POST | `/api/auth/mfa` |
 | POST | `/api/auth/password-reset/confirm` |
 | POST | `/api/auth/password-reset/request` |
 | POST | `/api/auth/register` |
@@ -369,6 +370,7 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 | PUT | `/api/admin/settings/:key` |
 | GET | `/api/admin/users` |
 | POST | `/api/admin/users/:id/lock` |
+| POST | `/api/admin/users/:id/mfa-reset` |
 | POST | `/api/admin/users/:id/sign-out` |
 
 ### Tags
@@ -406,6 +408,11 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 | ------ | ---- |
 | POST | `/api/account/email` |
 | DELETE | `/api/account/email` |
+| GET | `/api/account/mfa` |
+| POST | `/api/account/mfa/disable` |
+| POST | `/api/account/mfa/enable` |
+| POST | `/api/account/mfa/recovery-codes` |
+| POST | `/api/account/mfa/setup` |
 | POST | `/api/account/password` |
 | PATCH | `/api/account/profile` |
 

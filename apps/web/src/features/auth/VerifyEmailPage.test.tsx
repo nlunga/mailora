@@ -7,7 +7,14 @@ import { useMe } from './session';
 
 const TOKEN = 'V'.repeat(43);
 const me = (emailVerified: boolean): MeResponse => ({
-  user: { id: 'u1', name: 'Vera', email: 'v@example.com', emailVerified, pendingEmail: null },
+  user: {
+    id: 'u1',
+    name: 'Vera',
+    email: 'v@example.com',
+    emailVerified,
+    pendingEmail: null,
+    mfaEnabled: false,
+  },
   organisations: [],
   activeOrganisation: null,
 });

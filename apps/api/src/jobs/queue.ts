@@ -263,6 +263,14 @@ export async function ensureQueues(boss: PgBoss): Promise<void> {
  * tokens. The handler re-reads data and mints any token itself, so no secret
  * or personal data sits in the queue tables.
  */
+export type MfaChange =
+  | 'enabled'
+  | 'disabled'
+  | 'reset-by-admin'
+  | 'recovery-used'
+  | 'recovery-regenerated'
+  | 'throttled';
+
 export type PlatformEmailJob =
   | { kind: 'verify-email'; userId: string }
   | { kind: 'password-reset'; userId: string }
@@ -277,6 +285,8 @@ export type PlatformEmailJob =
    * address: once the change commits, the database no longer has it.
    */
   | { kind: 'email-changed'; userId: string; previousEmail: string }
+  /** Two-factor sign-in notices (slice 22b). */
+  | { kind: 'mfa-changed'; userId: string; change: MfaChange }
   | { kind: 'invitation'; organisationId: string; invitationId: string }
   | { kind: 'form-confirmation'; organisationId: string; confirmationId: string }
   /**

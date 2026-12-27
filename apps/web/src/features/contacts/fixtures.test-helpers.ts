@@ -8,6 +8,7 @@ export function meAs(role: OrganisationRole): MeResponse {
       email: 'me@example.com',
       emailVerified: true,
       pendingEmail: null,
+      mfaEnabled: false,
     },
     organisations: [{ id: 'o1', name: 'Acme', slug: 'acme', role }],
     activeOrganisation: {

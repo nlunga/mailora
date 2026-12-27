@@ -20,6 +20,7 @@ const me: MeResponse = {
     email: 'root@example.com',
     emailVerified: true,
     pendingEmail: null,
+    mfaEnabled: false,
   },
   organisations: [],
   activeOrganisation: null,

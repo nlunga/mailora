@@ -75,4 +75,80 @@ describe('LoginPage', () => {
       password: 'a-long-enough-passphrase',
     });
   });
+
+  it('asks for the code when two-factor sign-in is on, and signs in with it', async () => {
+    const me = {
+      user: { id: 'u1', name: 'Ada', email: 'ada@example.com', emailVerified: true },
+      organisations: [],
+      activeOrganisation: null,
+    };
+    const fetchMock = vi.fn(async (url: string, init: { body: string }) => {
+      const body = JSON.parse(init.body) as { code?: string };
+      const json = (status: number, payload: unknown) =>
+        new Response(JSON.stringify(payload), {
+          status,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      if (url === '/api/auth/login') return json(200, { status: 'mfa_required' });
+      if (body.code === '123456') return json(200, me);
+      return json(400, {
+        error: {
+          code: 'VALIDATION_FAILED',
+          message: 'That code is not right.',
+          fieldErrors: { code: ['That code is not right.'] },
+        },
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const router = renderLogin();
+    await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'a-long-enough-passphrase');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    const code = await screen.findByLabelText('Authentication code');
+    expect(screen.getByText(/recovery codes instead/)).toBeInTheDocument();
+    await userEvent.type(code, '000000');
+    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(
+      await screen.findByText('That code is not right.', { selector: 'p' }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/login');
+    await userEvent.clear(code);
+    await userEvent.type(code, '123456');
+    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(await screen.findByText('App home')).toBeInTheDocument();
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual([
+      '/api/auth/login',
+      '/api/auth/mfa',
+      '/api/auth/mfa',
+    ]);
+  });
+
+  it('goes back to the password when the code step has timed out', async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url === '/api/auth/login'
+        ? new Response(JSON.stringify({ status: 'mfa_required' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : new Response(
+            JSON.stringify({
+              error: {
+                code: 'MFA_CHALLENGE_INVALID',
+                message: 'Your sign-in timed out. Sign in again.',
+              },
+            }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } },
+          ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    renderLogin();
+    await userEvent.type(screen.getByLabelText('Email'), 'ada@example.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'a-long-enough-passphrase');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    await userEvent.type(await screen.findByLabelText('Authentication code'), '123456');
+    await userEvent.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your sign-in timed out');
+    expect(screen.getByLabelText('Password')).toHaveValue('');
+    expect(screen.getByLabelText('Email')).toHaveValue('ada@example.com');
+  });
 });

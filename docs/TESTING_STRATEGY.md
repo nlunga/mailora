@@ -350,6 +350,42 @@ Visual regression baselines once the design stabilises; load tests for imports a
   change through the real inbox, then sign-in with the new address and password, on desktop and
   mobile.
 
+### Two-factor sign-in (slice 22b)
+
+- `test/mfa.test.ts` (10): setup needs the password and returns the secret `no-store`; a wrong
+  code does not turn it on; a right one gives ten distinct codes, ends other sessions, emails and
+  audits; only hashes are stored; a restarted setup forgets the old secret and a new setup is
+  refused while on. Sign-in: no session and a strict `HttpOnly` challenge cookie after the
+  password; a wrong code, a replayed step, a used, missing or expired challenge and a locked
+  account are refused; five wrong codes refuse a right one; a recovery code (spaces, dashes and
+  case ignored) works once, is emailed and counted; an account without it signs in with the
+  password. Managing: new recovery codes void the old; turning off needs the password and a code.
+  Database guards: the app role cannot read the secret, call the internal checker or write
+  `mfa_enabled_at`, and a short secret is refused.
+- `admin.test.ts`: an administrator's reset needs a reason, clears everything, is audited as a
+  platform action and emails the user. `tenancy.test.ts`: no app-role privileges on the two secret
+  tables; `mfa_enabled_at` readable, not writable. Security matrix: the code step is public by
+  challenge cookie, the four account routes are self-service. Template test for the five notices.
+- Web: `TwoFactorCard.test.tsx` (2), and two more `LoginPage.test.tsx` cases (the code step, and a
+  timed-out challenge going back to the password).
+- E2E `two-factor.spec.ts` (desktop and mobile): set up with the key shown, sign in with a code,
+  then with a recovery code once.
+- Eleven mutation checks, each caught: the code step skipped at sign-in, the challenge used twice,
+  its expiry, the lock between the steps, the password for setup and for turning off, other
+  sessions kept, the recovery-code notice; and in the test database's checker, replay allowed, the
+  wrong-code limit removed, and a recovery code reused.
+- After the independent review: `mfa.test.ts` (13) builds codes from an explicit time step (no
+  30-second boundary flake) and adds: the fifth wrong code pauses checks with the real
+  `Retry-After`, audits and emails the owner, while a recovery code still works; the hour-long
+  pause from the third in a day, cleared (with the sign-in in progress) by a password reset; a
+  sign-in in progress ended by a password change and by turning it off; the `none` outcome.
+  `src/modules/auth/mfa.test.ts` (3): the production cookie (`__Host-`, `Secure`), recovery-code
+  hashing and the wait wording. `admin.test.ts`: administrators and oneself refused, a user without
+  it refused with no audit or email, a waiting sign-in ended by the reset. `LoginPage.test.tsx`: the
+  email kept after going back. Nine more mutation checks, each caught (four on the database
+  functions in the test database). The mutation scripts ran from a scratch folder and are not kept
+  in the repository.
+
 ## Security test pass (slice 21d)
 
 `apps/api/test/security-matrix.test.ts` checks every registered route (218): 401 without

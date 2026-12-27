@@ -81,3 +81,22 @@ export const renameOrganisationSchema = z.object({
   name: organisationNameSchema,
 });
 export type RenameOrganisationInput = z.infer<typeof renameOrganisationSchema>;
+
+/**
+ * Two-factor sign-in (slice 22b). A code is six digits from the authenticator
+ * app or a ten-character recovery code; spaces and dashes are ignored.
+ */
+export const mfaCodeSchema = z
+  .string('Enter the code')
+  .trim()
+  .min(1, 'Enter the code')
+  .max(32, 'Enter the code from your app or a recovery code');
+
+export const mfaSignInSchema = z.object({ code: mfaCodeSchema });
+export const mfaSetupSchema = z.object({ currentPassword: currentPasswordSchema });
+export const mfaEnableSchema = z.object({ code: mfaCodeSchema });
+export const mfaDisableSchema = z.object({
+  currentPassword: currentPasswordSchema,
+  code: mfaCodeSchema,
+});
+export const mfaRecoveryCodesSchema = z.object({ code: mfaCodeSchema });

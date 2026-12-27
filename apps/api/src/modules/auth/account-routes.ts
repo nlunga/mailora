@@ -134,6 +134,9 @@ export async function accountRoutes(app: FastifyInstance): Promise<void> {
         );
       // A change of address requested meanwhile stops too (AUD-389).
       await cancelPendingEmailChange(tx, userId);
+      // A sign-in started with the old password ends, and the wrong-code limit
+      // clears: whoever was guessing codes no longer has the password.
+      await tx.execute(sql`select app_mfa_password_reset(${userId})`);
       await recordAudit(tx, {
         organisationId: null,
         actorUserId: userId,

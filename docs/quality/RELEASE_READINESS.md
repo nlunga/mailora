@@ -42,15 +42,15 @@ Nothing below is claimed from a passing build alone: each item names its evidenc
 
 Open P3 findings:
 
-| Id      | Risk                                                                                               | Suggested decision                          |
-| ------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| AUD-250 | Paystack's webhook signature and fields are implemented from the documentation, not yet seen live  | Must do before taking payments: test keys   |
-| AUD-161 | A bounce for a contact deleted meanwhile suppresses nothing, so a re-import could mail the address | Schedule: keep a hashed suppression list    |
-| AUD-337 | The audience list counts every membership on each call (about 110 ms at 120,000 contacts)          | Schedule before large customers             |
-| AUD-338 | Contact search reads every contact (about 47 ms at 120,000)                                        | Schedule before large customers             |
-| AUD-126 | The builder loads every saved section with its content (up to about 5 MB)                          | Schedule with the image library (slice 11b) |
-| AUD-362 | No two-factor sign-in for ordinary accounts (settings and rename done in slice 22a)                | Slice 22b next; matters for a public launch |
-| AUD-002 | Local Node version below ESLint's stated floor (development machine only)                          | Accept                                      |
+| Id      | Risk                                                                                               | Suggested decision                                                                                     |
+| ------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| AUD-250 | Paystack's webhook signature and fields are implemented from the documentation, not yet seen live  | Must do before taking payments: test keys                                                              |
+| AUD-161 | A bounce for a contact deleted meanwhile suppresses nothing, so a re-import could mail the address | Schedule: keep a hashed suppression list                                                               |
+| AUD-337 | The audience list counts every membership on each call (about 110 ms at 120,000 contacts)          | Schedule before large customers                                                                        |
+| AUD-338 | Contact search reads every contact (about 47 ms at 120,000)                                        | Schedule before large customers                                                                        |
+| AUD-126 | The builder loads every saved section with its content (up to about 5 MB)                          | Schedule with the image library (slice 11b)                                                            |
+| AUD-362 | Account settings and two-factor sign-in                                                            | Done in slices 22a and 22b. Left: QR code for setup (AUD-399), requiring it per organisation (AUD-400) |
+| AUD-002 | Local Node version below ESLint's stated floor (development machine only)                          | Accept                                                                                                 |
 
 Mitigated, and worth knowing: AUD-307 (unsubscribes made after the last backup are lost on restore;
 the restore guide says how to re-apply them, or back up more often).

@@ -25,3 +25,4 @@ a later decision that changes one says so.
 | [0017](./0017-super-admin-portal-and-monitoring)   | Super-admin portal and resource monitoring                                                                                  |
 | [0018](./0018-production-packaging-docker-compose) | Production packaging with Docker Compose on one server                                                                      |
 | [0019](./0019-account-settings)                    | Account settings (name, password, email change by confirmation) and organisation rename                                     |
+| [0020](./0020-two-factor-sign-in)                  | Two-factor sign-in for ordinary accounts: authenticator app codes checked in the database, recovery codes                   |

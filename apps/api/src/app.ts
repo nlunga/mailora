@@ -19,6 +19,7 @@ import { platformRoutes, registerMaintenanceGate } from './modules/platform/rout
 import { SettingsCache } from './modules/platform/settings.js';
 import { serializeError, serializeRequest } from './lib/log-serializers.js';
 import { accountRoutes } from './modules/auth/account-routes.js';
+import { mfaRoutes } from './modules/auth/mfa-routes.js';
 import { settingsRoutes } from './modules/auth/settings-routes.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { healthRoutes } from './modules/health/routes.js';
@@ -201,6 +202,7 @@ export async function buildApp({
   await app.register(authRoutes);
   await app.register(accountRoutes);
   await app.register(settingsRoutes);
+  await app.register(mfaRoutes);
   await app.register(organisationRoutes);
   await app.register(teamRoutes);
   await app.register(invitationRoutes);

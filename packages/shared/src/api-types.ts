@@ -62,6 +62,29 @@ export interface SessionUser {
   emailVerified: boolean;
   /** A new address waiting for its emailed link to be confirmed (slice 22a). */
   pendingEmail: string | null;
+  /** Two-factor sign-in is on (slice 22b). */
+  mfaEnabled: boolean;
+}
+
+/** Sign-in answer when the password was right and a code is still needed. */
+export interface MfaRequiredResponse {
+  status: 'mfa_required';
+}
+
+export interface MfaStatusResponse {
+  enabled: boolean;
+  recoveryCodesLeft: number;
+}
+
+export interface MfaSetupResponse {
+  /** Base32, shown once for typing into the authenticator app. */
+  secret: string;
+  /** The otpauth:// address the QR code carries. */
+  uri: string;
+}
+
+export interface RecoveryCodesResponse {
+  recoveryCodes: string[];
 }
 
 export interface MeResponse {

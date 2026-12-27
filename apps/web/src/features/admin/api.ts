@@ -287,6 +287,14 @@ export const useSignOutUser = () =>
     [['users']],
   );
 
+/** Two-factor sign-in off for a user who lost their phone and codes (slice 22b). */
+export const useResetUserMfa = () =>
+  useAdminMutation(
+    ({ userId, reason }: { userId: string; reason: string }) =>
+      adminApi(`/api/admin/users/${userId}/mfa-reset`, { method: 'POST', body: { reason } }),
+    [['users']],
+  );
+
 export const usePlans = () => useAdminQuery<{ data: AdminPlan[] }>(['plans'], '/api/admin/plans');
 
 export const useUpdatePlan = () =>

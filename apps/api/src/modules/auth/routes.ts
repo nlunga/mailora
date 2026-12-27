@@ -1,6 +1,12 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { asc, eq, sql } from 'drizzle-orm';
-import { loginSchema, permissionsFor, registerSchema, type MeResponse } from '@mailora/shared';
+import {
+  loginSchema,
+  permissionsFor,
+  registerSchema,
+  type MeResponse,
+  type MfaRequiredResponse,
+} from '@mailora/shared';
 import { memberships, users } from '../../db/schema/index.js';
 import { withTenant } from '../../db/tenant.js';
 import { recordAudit } from '../../lib/audit.js';
@@ -18,6 +24,7 @@ import {
   listOrganisationsForUser,
   listSuspendedOrganisationsForUser,
 } from '../organisations/service.js';
+import { startMfaChallenge } from './mfa.js';
 import { hashPassword, verifyAgainstDummy, verifyPassword } from './password.js';
 import { createSession, deleteSession, resolveSession, type AuthContext } from './sessions.js';
 
@@ -156,46 +163,31 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
 
     // Locked by a platform administrator (ADR-0017). Said only after the
     // password is proven, so it confirms nothing to anyone else.
-    const [lock] = await app.db
-      .select({ lockedAt: users.lockedAt })
+    const [account] = await app.db
+      .select({ lockedAt: users.lockedAt, mfaEnabledAt: users.mfaEnabledAt })
       .from(users)
       .where(eq(users.id, user.id))
       .limit(1);
-    if (lock?.lockedAt) {
+    if (account?.lockedAt) {
       throw new AppError(403, 'ACCOUNT_LOCKED', 'This account is locked. Contact support.');
     }
 
-    // Rotate: never reuse a session that existed before authentication.
-    const previous = await getAuth(request);
-    const session = await withTenant(
-      app.db,
-      { organisationId: null, userId: user.id },
-      async (tx) => {
-        if (previous) await deleteSession(tx, previous.sessionId);
-        const [first] = await tx
-          .select({ organisationId: memberships.organisationId })
-          .from(memberships)
-          .where(eq(memberships.userId, user.id))
-          .orderBy(asc(memberships.createdAt))
-          .limit(1);
+    // Two-factor sign-in (slice 22b): no session yet, only a short-lived
+    // challenge; POST /api/auth/mfa finishes with a code.
+    if (account?.mfaEnabledAt) {
+      await app.db.transaction(async (tx) => {
+        await startMfaChallenge(tx, reply, user.id);
         await recordAudit(tx, {
           organisationId: null,
           actorUserId: user.id,
-          action: 'auth.login',
+          action: 'auth.mfa_challenged',
           ipAddress: meta.ipAddress,
         });
-        return createSession(tx, {
-          userId: user.id,
-          activeOrganisationId: first?.organisationId ?? null,
-          ttlDays: app.config.SESSION_TTL_DAYS,
-          absoluteTtlDays: app.config.SESSION_ABSOLUTE_TTL_DAYS,
-          ...meta,
-        });
-      },
-    );
+      });
+      return { status: 'mfa_required' } satisfies MfaRequiredResponse;
+    }
 
-    setSessionCookie(reply, session.token, session.expiresAt);
-    return buildMeResponse(app, await sessionFromToken(app, session.token));
+    return openSession(app, request, reply, user.id);
   });
 
   app.post('/api/auth/logout', async (request, reply) => {
@@ -220,6 +212,46 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
     const auth = await requireAuth(request);
     return buildMeResponse(app, auth);
   });
+}
+
+/**
+ * Sign the user in: replace any session the browser already had (never reuse
+ * one from before authentication), audit, set the cookie, answer with /me.
+ */
+export async function openSession(
+  app: FastifyInstance,
+  request: FastifyRequest,
+  reply: FastifyReply,
+  userId: string,
+  auditMetadata?: Record<string, unknown>,
+): Promise<MeResponse> {
+  const meta = clientMeta(request);
+  const previous = await getAuth(request);
+  const session = await withTenant(app.db, { organisationId: null, userId }, async (tx) => {
+    if (previous) await deleteSession(tx, previous.sessionId);
+    const [first] = await tx
+      .select({ organisationId: memberships.organisationId })
+      .from(memberships)
+      .where(eq(memberships.userId, userId))
+      .orderBy(asc(memberships.createdAt))
+      .limit(1);
+    await recordAudit(tx, {
+      organisationId: null,
+      actorUserId: userId,
+      action: 'auth.login',
+      ipAddress: meta.ipAddress,
+      ...(auditMetadata ? { metadata: auditMetadata } : {}),
+    });
+    return createSession(tx, {
+      userId,
+      activeOrganisationId: first?.organisationId ?? null,
+      ttlDays: app.config.SESSION_TTL_DAYS,
+      absoluteTtlDays: app.config.SESSION_ABSOLUTE_TTL_DAYS,
+      ...meta,
+    });
+  });
+  setSessionCookie(reply, session.token, session.expiresAt);
+  return buildMeResponse(app, await sessionFromToken(app, session.token));
 }
 
 /** Load the session just created so the response reflects exactly what was stored. */

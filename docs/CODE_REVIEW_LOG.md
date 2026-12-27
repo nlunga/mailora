@@ -1098,3 +1098,69 @@ confirm page waits for **Confirm new address**; the rename names its organisatio
 cancellations are audited. Accepted: the user's own name in the confirmation email (AUD-397).
 Ten more mutation checks, each caught. After the fixes: `npm run check`, the security matrix and
 privileges tests, and `npm run e2e` pass (figures in the project status).
+
+## 2026-12-27: Slice 22b: two-factor sign-in (AUD-362)
+
+- **Scope:**
+  - Migration 0032: `user_mfa`, `user_recovery_codes` (no app-role privileges), `mfa_challenges`,
+    `users.mfa_enabled_at` (read-only for the app); the checker `mfa_code_check` and the
+    `app_mfa_*` functions; `app_admin_reset_user_mfa`.
+  - `modules/auth/mfa.ts`, `mfa-routes.ts` (new): `POST /api/auth/mfa`, `GET /api/account/mfa`,
+    `POST /api/account/mfa/{setup,enable,disable,recovery-codes}`; `routes.ts`: sign-in answers
+    `mfa_required` with a challenge cookie, and `openSession` shared by both steps;
+    `confirm-password.ts` (moved out of the settings routes).
+  - Admin: `POST /api/admin/users/:id/mfa-reset`. Notices: one template for the five changes.
+  - Web: the two-factor card on Your account, the code step on the sign-in page, **Reset
+    two-factor** in the admin users list.
+  - ADR-0020; user manual, security and testing strategies, roadmap, readiness report.
+- **Intended behaviour:** brief §6 (multi-factor authentication support); the owner's choice of
+  2026-12-26: optional, authenticator app plus recovery codes.
+- **Reviewer type:** (1) author self-review with mutation checks; (2) independent review (separate
+  agent, 2026-12-27): **approve with follow-ups**; no P1 or P2, no way found to a session without
+  the second factor. All findings addressed before commit (below).
+
+### Checks executed
+
+| Check           | Result                                                                                             |
+| --------------- | -------------------------------------------------------------------------------------------------- |
+| `npm run check` | After the review fixes: pass (email 33, shared 121, api 700 + 2 opt-in skipped, web 228)           |
+| `mfa.test.ts`   | 13 tests after the review; 20 mutation checks in all, each caught (listed in the testing strategy) |
+| Security matrix | Passes: the code step public by challenge cookie, four self-service routes                         |
+| `npm run e2e`   | 53 passed, 5 skipped by design (includes `two-factor.spec.ts`)                                     |
+| `docs:build`    | Pass                                                                                               |
+
+### Self-review notes
+
+- Checked that no other path opens a session for an existing account (registration and new-account
+  invitations create accounts; a password reset signs no one in), so the code step cannot be
+  skipped.
+- The code check runs as its own statement before the challenge is used, so a refused code still
+  counts towards the limit (a rolled-back transaction would have forgotten it).
+- Drizzle spreads a JS array into separate parameters; recovery-code hashes are sent as one
+  `string_to_array` parameter (hex, so the comma is safe). Found by the tests.
+- Secrets and codes are sent `no-store` (added during the self-review, with a test).
+- Left open: no QR code (AUD-399), not enforceable per organisation and not shown to administrators
+  (AUD-400).
+
+### Independent review findings (fixed: AUD-401–AUD-406)
+
+- P3: the admin reset accepts platform administrators and the acting administrator (the lock
+  refuses them), and for a user without two-factor it still audits and sends a false notice.
+- P3: the wrong-code limit is a fixed five per 15 minutes with no escalation and no email to the
+  user when it trips (about 0.14% a day for someone holding the password); the same limit lets a
+  password-holder keep the real user throttled.
+- P3: the replay assertion in `mfa.test.ts` can flake across a 30-second step boundary.
+- P4: sign-in challenges survive a password reset, a password change and turning it off; the
+  recovery-code notice should also say to make new codes; "try again in 15 minutes" overstates the
+  wait and sends no `retry-after`; a TOTP and a recovery code racing on one challenge can use the
+  recovery code without a notice; test gaps (production cookie, the `none` branch, a challenge
+  after an admin reset); the sign-in page forgets the email after "Start over".
+
+Fixes (migration 0033 for the database parts): administrators and users without it refused by the
+reset, with nothing audited or sent; the code limit escalates to an hour from the third pause in a
+day, each pause is audited and emailed, recovery codes work while paused, and a password reset
+clears it; challenges end on a password reset, a password change and turning it off; the recovery
+notice says to make new codes; the real wait is given with `Retry-After`; the recovery notice is
+sent before the challenge is used; the sign-in page keeps the email (keyed forms; it had reused the
+code box's input). Tests: explicit time steps, and the gaps listed. Nine more mutation checks, each
+caught. The mutation scripts ran from a scratch folder and are not kept in the repository.

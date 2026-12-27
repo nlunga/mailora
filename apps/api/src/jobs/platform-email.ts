@@ -11,6 +11,7 @@ import {
   emailChangeTakenTemplate,
   emailChangeTemplate,
   emailChangedTemplate,
+  mfaChangedTemplate,
   formConfirmationTemplate,
   invitationTemplate,
   passwordChangedTemplate,
@@ -240,6 +241,17 @@ export async function handlePlatformEmail(
         deps,
         job.previousEmail,
         emailChangedTemplate({ name: user.name, newEmail: user.email }),
+      );
+    case 'mfa-changed':
+      return send(
+        deps,
+        user.email,
+        mfaChangedTemplate({
+          name: user.name,
+          change: job.change,
+          settingsUrl: `${deps.appOrigin}/app/settings/account`,
+          resetUrl: `${deps.appOrigin}/forgot-password`,
+        }),
       );
   }
 }

@@ -614,6 +614,94 @@ describe('organisations', () => {
 });
 
 describe('users', () => {
+  it('does not reset two-factor for administrators, including oneself', async () => {
+    const { t: root, admin } = await anAdmin();
+    const other = await tenant(ctx, 'Second admin');
+    await makeAdmin(other);
+    for (const id of [root.userId, other.userId]) {
+      const res = await admin('POST', `/api/admin/users/${id}/mfa-reset`, { reason: 'Test' });
+      expect(res.statusCode).toBe(409);
+      expect(res.json().error.code).toBe('CANNOT_RESET_ADMIN');
+    }
+    expect(
+      (await ctx.owner.query(`select 1 from audit_logs where action = 'admin.user_mfa_reset'`))
+        .rowCount,
+    ).toBe(0);
+  });
+
+  it('turns off two-factor sign-in for a user, with a reason, and tells them', async () => {
+    const { admin } = await anAdmin();
+    const t = await tenant(ctx, 'Lost phone');
+    const setup = await t.api('POST', '/api/account/mfa/setup', {
+      currentPassword: STRONG_PASSWORD,
+    });
+    const { secret } = setup.json<{ secret: string }>();
+    expect(
+      (await t.api('POST', '/api/account/mfa/enable', { code: codeFor(secret) })).statusCode,
+    ).toBe(200);
+    // A sign-in waiting for its code.
+    await ctx.app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: { origin: ORIGIN },
+      payload: { email: t.email, password: STRONG_PASSWORD },
+    });
+    const waiting = await ctx.owner.query<{ n: number }>(
+      'select count(*)::int as n from mfa_challenges where user_id = $1',
+      [t.userId],
+    );
+    expect(waiting.rows[0]!.n).toBe(1);
+    const noReason = await admin('POST', `/api/admin/users/${t.userId}/mfa-reset`, {});
+    expect(noReason.statusCode).toBe(400);
+    const reset = await admin('POST', `/api/admin/users/${t.userId}/mfa-reset`, {
+      reason: 'Lost phone, identity checked',
+    });
+    expect(reset.statusCode, reset.body).toBe(204);
+    const { rows } = await ctx.owner.query<{ on: boolean; n: number }>(
+      `select u.mfa_enabled_at is not null as on,
+              (select count(*)::int from user_recovery_codes r where r.user_id = u.id) as n
+       from users u where u.id = $1`,
+      [t.userId],
+    );
+    expect(rows[0]).toEqual({ on: false, n: 0 });
+    const logged = await ctx.owner.query<{ metadata: { reason: string }; platform: boolean }>(
+      `select metadata, is_platform_action as platform from audit_logs where action = 'admin.user_mfa_reset'`,
+    );
+    expect(logged.rows).toEqual([
+      { metadata: { reason: 'Lost phone, identity checked' }, platform: true },
+    ]);
+    const mailer = new MemoryMailer();
+    await deliverQueuedEmails(ctx, mailer);
+    expect(mailer.to(t.email).map((m) => m.subject)).toContain(
+      'Two-factor sign-in was turned off by Mailora support',
+    );
+    // A sign-in started before the reset ends with it.
+    const again = await ctx.owner.query<{ n: number }>(
+      'select count(*)::int as n from mfa_challenges where user_id = $1',
+      [t.userId],
+    );
+    expect(again.rows[0]!.n).toBe(0);
+    // Nothing to reset now: refused, with no audit row and no email.
+    mailer.sent.length = 0;
+    const twice = await admin('POST', `/api/admin/users/${t.userId}/mfa-reset`, {
+      reason: 'Again',
+    });
+    expect(twice.statusCode).toBe(409);
+    expect(twice.json().error.code).toBe('MFA_NOT_ENABLED');
+    await deliverQueuedEmails(ctx, mailer);
+    expect(mailer.to(t.email)).toEqual([]);
+    expect(
+      (await ctx.owner.query(`select 1 from audit_logs where action = 'admin.user_mfa_reset'`))
+        .rowCount,
+    ).toBe(1);
+    // No admin session: refused before anything changes.
+    const other = await tenant(ctx, 'Nobody');
+    expect(
+      (await other.api('POST', `/api/admin/users/${t.userId}/mfa-reset`, { reason: 'x' }))
+        .statusCode,
+    ).toBe(401);
+  });
+
   it('cancels a pending email change when it locks a user, and a locked user confirms nothing', async () => {
     const { admin } = await anAdmin();
     const t = await tenant(ctx, 'Mover');

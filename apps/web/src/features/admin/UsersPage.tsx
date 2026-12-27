@@ -7,11 +7,11 @@ import { TextField } from '../../components/ui/TextField';
 import { useDebounced } from '../../lib/use-debounced';
 import { timeAgo } from '../../lib/time';
 import { AdminError } from './AdminLayout';
-import { useLockUser, useSignOutUser, useUsers } from './api';
+import { useLockUser, useResetUserMfa, useSignOutUser, useUsers } from './api';
 import { formatDate, ReasonDialog } from './shared';
 import type { AdminUserRow } from '@mailora/shared';
 
-type Action = { kind: 'lock' | 'unlock' | 'sign-out'; user: AdminUserRow };
+type Action = { kind: 'lock' | 'unlock' | 'sign-out' | 'mfa-reset'; user: AdminUserRow };
 
 export default function UsersPage() {
   const [search, setSearch] = useState('');
@@ -19,6 +19,7 @@ export default function UsersPage() {
   const list = useUsers(debounced);
   const lock = useLockUser();
   const signOut = useSignOutUser();
+  const mfaReset = useResetUserMfa();
   const [action, setAction] = useState<Action | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const rows = list.data?.pages.flatMap((p) => p.data) ?? [];
@@ -26,6 +27,7 @@ export default function UsersPage() {
     setAction(null);
     lock.reset();
     signOut.reset();
+    mfaReset.reset();
   };
 
   return (
@@ -90,6 +92,13 @@ export default function UsersPage() {
                         >
                           {u.locked ? 'Unlock' : 'Lock'}
                         </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setAction({ kind: 'mfa-reset', user: u })}
+                        >
+                          Reset two-factor
+                        </Button>
                       </>
                     )}
                   </td>
@@ -110,7 +119,7 @@ export default function UsersPage() {
         </Button>
       )}
 
-      {action && action.kind !== 'sign-out' && (
+      {action && (action.kind === 'lock' || action.kind === 'unlock') && (
         <ReasonDialog
           title={`${action.kind === 'lock' ? 'Lock' : 'Unlock'} ${action.user.email}?`}
           description={
@@ -127,6 +136,28 @@ export default function UsersPage() {
             lock.mutate(
               { userId: action.user.id, locked: action.kind === 'lock', reason },
               { onSuccess: close },
+            )
+          }
+        />
+      )}
+      {action?.kind === 'mfa-reset' && (
+        <ReasonDialog
+          title={`Turn off two-factor sign-in for ${action.user.email}?`}
+          description="Only for someone who lost both their phone and their recovery codes, once you have checked who they are. They can then sign in with their password alone, and are emailed."
+          confirmLabel="Turn off two-factor sign-in"
+          danger
+          pending={mfaReset.isPending}
+          error={mfaReset.error?.message}
+          onClose={close}
+          onConfirm={(reason) =>
+            mfaReset.mutate(
+              { userId: action.user.id, reason },
+              {
+                onSuccess: () => {
+                  setNotice(`${action.user.email}: two-factor sign-in turned off.`);
+                  close();
+                },
+              },
             )
           }
         />

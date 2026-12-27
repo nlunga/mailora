@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import {
   changeEmailSchema,
@@ -6,14 +6,14 @@ import {
   confirmEmailChangeSchema,
   updateProfileSchema,
 } from '@mailora/shared';
-import { sessions, userTokens, users } from '../../db/schema/index.js';
+import { mfaChallenges, sessions, userTokens, users } from '../../db/schema/index.js';
 import { enqueuePlatformEmailAfterCommit } from '../../jobs/queue.js';
 import { recordAudit } from '../../lib/audit.js';
 import { AppError, isUniqueViolation, parseInput } from '../../lib/errors.js';
 import { clientMeta, requireAuth, userRateLimitKey } from '../../lib/http.js';
-import { hashPassword, verifyPassword } from './password.js';
+import { confirmPassword } from './confirm-password.js';
+import { hashPassword } from './password.js';
 import { buildMeResponse } from './routes.js';
-import type { AuthContext } from './sessions.js';
 import { cancelPendingEmailChange } from './email-change.js';
 import { consumeEmailChangeToken } from './tokens.js';
 
@@ -26,46 +26,6 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
   const perUser = (max: number, timeWindow: string) => ({
     config: { rateLimit: { max, timeWindow, keyGenerator: userRateLimitKey } },
   });
-
-  /**
-   * Check the current password. Failures count towards the same per-account
-   * limit as sign-in, so this cannot be used to guess the password either.
-   */
-  async function confirmPassword(
-    request: FastifyRequest,
-    reply: FastifyReply,
-    auth: AuthContext,
-    password: string,
-  ): Promise<void> {
-    const email = auth.user.email;
-    const retryAfter = app.loginThrottle.retryAfterSeconds(email);
-    if (retryAfter > 0) {
-      reply.header('retry-after', String(retryAfter));
-      throw new AppError(
-        429,
-        'RATE_LIMITED',
-        `Too many wrong passwords. Try again in ${Math.ceil(retryAfter / 60)} minutes.`,
-      );
-    }
-    // The app role cannot read password hashes in bulk (AUD-022); fetch exactly one.
-    const { rows } = await app.db.execute<{ user_id: string; password_hash: string }>(
-      sql`select user_id, password_hash from app_credentials_for_email(${email})`,
-    );
-    const row = rows[0];
-    if (row?.user_id === auth.user.id && (await verifyPassword(row.password_hash, password))) {
-      return;
-    }
-    app.loginThrottle.recordFailure(email);
-    await recordAudit(app.db, {
-      organisationId: null,
-      actorUserId: auth.user.id,
-      action: 'auth.password_confirm_failed',
-      ipAddress: clientMeta(request).ipAddress,
-    });
-    throw new AppError(400, 'VALIDATION_FAILED', 'Your current password is incorrect.', {
-      currentPassword: ['Your current password is incorrect.'],
-    });
-  }
 
   app.patch('/api/account/profile', perUser(30, '1 hour'), async (request) => {
     const auth = await requireAuth(request);
@@ -85,7 +45,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/account/password', perUser(10, '1 hour'), async (request, reply) => {
     const auth = await requireAuth(request);
     const input = parseInput(changePasswordSchema, request.body);
-    await confirmPassword(request, reply, auth, input.currentPassword);
+    await confirmPassword(app, request, reply, auth, input.currentPassword);
     const passwordHash = await hashPassword(input.newPassword);
     await app.db.transaction(async (tx) => {
       await tx
@@ -108,6 +68,8 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
         );
       // So does a change of address requested before (AUD-389).
       await cancelPendingEmailChange(tx, auth.user.id);
+      // And a two-factor sign-in started with the old password.
+      await tx.delete(mfaChallenges).where(eq(mfaChallenges.userId, auth.user.id));
       await recordAudit(tx, {
         organisationId: null,
         actorUserId: auth.user.id,
@@ -132,7 +94,7 @@ export async function settingsRoutes(app: FastifyInstance): Promise<void> {
         email: ['This is already your email address.'],
       });
     }
-    await confirmPassword(request, reply, auth, input.currentPassword);
+    await confirmPassword(app, request, reply, auth, input.currentPassword);
     await app.db.transaction(async (tx) => {
       // Only the link for the newest request works.
       await cancelPendingEmailChange(tx, auth.user.id);

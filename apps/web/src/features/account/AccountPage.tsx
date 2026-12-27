@@ -18,18 +18,20 @@ import {
   useRequestEmailChange,
   useUpdateProfile,
 } from './api';
+import { TwoFactorCard } from './TwoFactorCard';
 
-/** Your own account: name, email address and password (slice 22a, AUD-362). */
+/** Your own account: name, email address, password (slice 22a) and two-factor sign-in (22b). */
 export default function AccountPage() {
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Your account"
-        description="Your name, sign-in address and password. They apply in every organisation you belong to."
+        description="Your name, sign-in address, password and two-factor sign-in. They apply in every organisation you belong to."
       />
       <ProfileCard />
       <EmailCard />
       <PasswordCard />
+      <TwoFactorCard />
     </div>
   );
 }

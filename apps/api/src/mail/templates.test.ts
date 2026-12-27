@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   emailChangeRequestedTemplate,
   emailChangeTakenTemplate,
+  mfaChangedTemplate,
   emailChangeTemplate,
   emailChangedTemplate,
   escapeHtml,
@@ -64,5 +65,27 @@ describe('platform email templates', () => {
 
   it('escapes all HTML-significant characters', () => {
     expect(escapeHtml(`&<>"'`)).toBe('&amp;&lt;&gt;&quot;&#39;');
+  });
+
+  it('words each two-factor notice and escapes the name', () => {
+    for (const change of [
+      'enabled',
+      'disabled',
+      'reset-by-admin',
+      'recovery-used',
+      'recovery-regenerated',
+      'throttled',
+    ] as const) {
+      const mail = mfaChangedTemplate({
+        name: '<Ada>',
+        change,
+        settingsUrl: 'https://x/app/settings/account',
+        resetUrl: 'https://x/forgot-password',
+      });
+      expect(mail.subject.length).toBeGreaterThan(10);
+      expect(mail.html).toContain('&lt;Ada&gt;');
+      expect(mail.html).not.toContain('<Ada>');
+      expect(mail.html).toContain('href="https://x/forgot-password"');
+    }
   });
 });

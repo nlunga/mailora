@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   LoginInput,
   MeResponse,
+  MfaRequiredResponse,
   PasswordResetConfirmInput,
   PasswordResetRequestInput,
   Permission,
@@ -61,11 +62,26 @@ async function refreshSession(queryClient: ReturnType<typeof useQueryClient>) {
   await queryClient.invalidateQueries({ queryKey: meQueryKey });
 }
 
+/**
+ * Sign in. With two-factor sign-in on, the answer is `mfa_required` and no
+ * session yet: finish with `useMfaSignIn` (slice 22b).
+ */
 export function useLogin() {
   const setSession = useSetSession();
   return useMutation({
     mutationFn: (input: LoginInput) =>
-      api<MeResponse>('/api/auth/login', { method: 'POST', body: input }),
+      api<MeResponse | MfaRequiredResponse>('/api/auth/login', { method: 'POST', body: input }),
+    onSuccess: async (result) => {
+      if ('user' in result) await setSession(result);
+    },
+  });
+}
+
+export function useMfaSignIn() {
+  const setSession = useSetSession();
+  return useMutation({
+    mutationFn: (input: { code: string }) =>
+      api<MeResponse>('/api/auth/mfa', { method: 'POST', body: input }),
     onSuccess: setSession,
   });
 }

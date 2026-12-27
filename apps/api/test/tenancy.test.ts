@@ -109,6 +109,7 @@ describe('role enforcement', () => {
         email: alice.email,
         emailVerified: false,
         pendingEmail: null,
+        mfaEnabled: false,
       },
     };
     await expect(
@@ -224,6 +225,9 @@ describe('schema guards', () => {
     const expected: Record<string, string[]> = {
       admin_sessions: [],
       platform_admins: [],
+      // Two-factor secrets and recovery-code hashes: functions only (slice 22b).
+      user_mfa: [],
+      user_recovery_codes: [],
       billing_events: [],
       form_confirmation_limits: [],
       automation_node_counts: ['SELECT'],
@@ -263,6 +267,9 @@ describe('schema guards', () => {
     expect(await column('users', 'pending_email', 'UPDATE')).toBe(true);
     expect(await column('users', 'pending_email_expires_at', 'SELECT')).toBe(true);
     expect(await column('users', 'pending_email_expires_at', 'UPDATE')).toBe(true);
+    // Kept by the two-factor functions only.
+    expect(await column('users', 'mfa_enabled_at', 'SELECT')).toBe(true);
+    expect(await column('users', 'mfa_enabled_at', 'UPDATE')).toBe(false);
     expect(await column('organisations', 'name', 'UPDATE')).toBe(true);
     expect(await column('organisations', 'id', 'UPDATE')).toBe(false);
     // Invoice numbers come only from the issuing function (migration 0026).

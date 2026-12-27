@@ -34,7 +34,12 @@ import { hashToken } from '../auth/sessions.js';
 import { loadPlans } from '../billing/entitlements.js';
 import { cancelSubscription, type BillingDeps } from '../billing/service.js';
 import { withTenant } from '../../db/tenant.js';
-import { QUEUES, type CampaignDeliveryJob, type DomainRemoveJob } from '../../jobs/queue.js';
+import {
+  enqueuePlatformEmailAfterCommit,
+  QUEUES,
+  type CampaignDeliveryJob,
+  type DomainRemoveJob,
+} from '../../jobs/queue.js';
 import { transactionExecutor } from '../../jobs/tx-executor.js';
 import { SETTING_SCHEMAS, type SettingKey } from '../platform/settings.js';
 import { collectSnapshot } from './monitoring.js';
@@ -440,6 +445,21 @@ async function registerAdminRoutes(app: FastifyInstance, billing: BillingDeps): 
     const input = parseInput(userLockSchema, request.body);
     await call(
       sql`select app_admin_set_user_lock(${token}, ${id}, ${input.locked}, ${input.reason})`,
+    );
+    reply.code(204);
+  });
+
+  // Two-factor sign-in off for someone who lost their phone and their recovery
+  // codes (slice 22b). Audited with the reason; the user is emailed.
+  app.post('/api/admin/users/:id/mfa-reset', adminLimit, async (request, reply) => {
+    const { token, call } = await requireAdmin(request);
+    const { id } = parseInput(idParams, request.params);
+    const input = parseInput(reasonSchema, request.body);
+    await call(sql`select app_admin_reset_user_mfa(${token}, ${id}, ${input.reason})`);
+    await enqueuePlatformEmailAfterCommit(
+      app.jobs,
+      { kind: 'mfa-changed', userId: id, change: 'reset-by-admin' },
+      request.log,
     );
     reply.code(204);
   });

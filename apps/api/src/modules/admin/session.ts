@@ -64,6 +64,14 @@ const ADMIN_ERRORS: Record<string, () => AppError> = {
       'CANNOT_LOCK_ADMIN',
       'Administrators cannot be locked here. Revoke the role with the admin command first.',
     ),
+  CANNOT_RESET_ADMIN: () =>
+    new AppError(
+      409,
+      'CANNOT_RESET_ADMIN',
+      "Administrators' two-factor sign-in cannot be reset here. Revoke the role with the admin command first.",
+    ),
+  MFA_NOT_ENABLED: () =>
+    new AppError(409, 'MFA_NOT_ENABLED', 'Two-factor sign-in is not on for this user.'),
   CANNOT_END_OWN_SESSIONS: () =>
     new AppError(409, 'CANNOT_END_OWN_SESSIONS', 'Sign yourself out from your own account menu.'),
   FREE_PLAN_IS_FREE: () => new AppError(400, 'VALIDATION_FAILED', 'The Free plan has no price.'),
