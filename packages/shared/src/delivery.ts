@@ -15,11 +15,19 @@ import type { CampaignStatus } from './campaigns.js';
  * - `skipped`: no longer allowed to receive it when its turn came
  *   (unsubscribed, bounced, suppressed or deleted since the campaign was queued).
  */
-export const RECIPIENT_STATUSES = ['pending', 'sending', 'sent', 'failed', 'skipped'] as const;
+export const RECIPIENT_STATUSES = [
+  'pending',
+  'held',
+  'sending',
+  'sent',
+  'failed',
+  'skipped',
+] as const;
 export type RecipientStatus = (typeof RECIPIENT_STATUSES)[number];
 
 export const RECIPIENT_STATUS_LABELS: Record<RecipientStatus, string> = {
   pending: 'Waiting',
+  held: 'Waiting for the test',
   sending: 'Sending',
   sent: 'Sent',
   failed: 'Not sent',

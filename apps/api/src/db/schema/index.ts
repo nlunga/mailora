@@ -60,6 +60,8 @@ import type {
   WebhookEventType,
   ExportKind,
   ExportStatus,
+  AbTestSettings,
+  AbVersionResult,
 } from '@mailora/shared';
 import {
   CAMPAIGN_STATUSES,
@@ -990,6 +992,16 @@ export const campaigns = pgTable(
     /** Engagement tracking (ADR-0012): an open pixel, and links through Mailora. */
     trackOpens: boolean('track_opens').notNull().default(true),
     trackClicks: boolean('track_clicks').notNull().default(true),
+    /** A/B test of subject lines and sender names (ADR-0027): versions after A, sample, metric, wait. */
+    abTest: jsonb('ab_test').$type<AbTestSettings>(),
+    /** When the winner is chosen automatically: the queue time plus the wait. */
+    abDecideAt: timestamp('ab_decide_at', { withTimezone: true }),
+    abDecidedAt: timestamp('ab_decided_at', { withTimezone: true }),
+    /** The version sent to everyone else (0 is A). */
+    abWinner: smallint('ab_winner'),
+    abWinnerByPerson: boolean('ab_winner_by_person').notNull().default(false),
+    /** The sample's results when the winner was chosen: what decided it. */
+    abResults: jsonb('ab_results').$type<AbVersionResult[]>(),
     /**
      * Automations (ADR-0013): a "Send email" step's email is a campaign of kind
      * `automation`, hidden from campaign lists, that stays `sending` while the
@@ -1033,6 +1045,7 @@ export const campaigns = pgTable(
       'campaigns_schedule',
       sql`${t.status} not in ('scheduled', 'queued') or ${t.scheduledAt} is not null`,
     ),
+    check('campaigns_ab_winner', sql`${t.abWinner} is null or ${t.abWinner} between 0 and 2`),
     check(
       'campaigns_recipient_count_nonnegative',
       sql`${t.recipientCount} is null or ${t.recipientCount} >= 0`,
@@ -1060,6 +1073,10 @@ export const campaignRecipients = pgTable(
     /** The automation step that queued it: survives revising the step's email (AUD-207). */
     nodeId: text('node_id'),
     status: text('status').$type<RecipientStatus>().notNull().default('pending'),
+    /** The A/B version this recipient gets (ADR-0027); null outside A/B tests and while held. */
+    variant: smallint('variant'),
+    /** In the A/B test's sample: its engagement decides the winner. */
+    abSample: boolean('ab_sample').notNull().default(false),
     failure: text('failure').$type<RecipientFailure>(),
     attempts: smallint('attempts').notNull().default(0),
     nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }),
@@ -1137,8 +1154,9 @@ export const campaignRecipients = pgTable(
     }).onDelete('cascade'),
     check(
       'campaign_recipients_status',
-      sql`${t.status} in ('pending', 'sending', 'sent', 'failed', 'skipped')`,
+      sql`${t.status} in ('pending', 'held', 'sending', 'sent', 'failed', 'skipped')`,
     ),
+    check('campaign_recipients_variant', sql`${t.variant} is null or ${t.variant} between 0 and 2`),
     check(
       'campaign_recipients_failure',
       sql`${t.failure} is null or ${t.failure} in ('rejected', 'refused_by_provider', 'gave_up', 'unknown_outcome', 'unsubscribed', 'not_active', 'suppressed', 'contact_deleted')`,

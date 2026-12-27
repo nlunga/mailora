@@ -11,6 +11,7 @@ import type { FastifyInstance } from 'fastify';
 import { and, count, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  abWinnerSchema,
   CAMPAIGN_LIMITS,
   campaignCreateSchema,
   campaignListQuerySchema,
@@ -65,6 +66,7 @@ import { lockForLimit } from '../contacts/service.js';
 import { snapshotIfDue } from '../designs/service.js';
 import { renderAsUser } from '../email/routes.js';
 import { LIBRARY } from '../templates/library.js';
+import { abResults, chooseAbWinner } from './ab.js';
 import { checkCampaign, organisationMergeTags } from './check.js';
 
 const idParams = z.object({ id: z.uuid() });
@@ -295,6 +297,7 @@ async function deliveryProgress(
     completedAt: Date | null;
     pausedAt: Date | null;
     pauseReason: string | null;
+    abWinner?: number | null;
   },
 ): Promise<CampaignDelivery> {
   const [row] = await tx
@@ -308,6 +311,9 @@ async function deliveryProgress(
         sql<number>`count(*) filter (where ${campaignRecipients.status} = 'sending')`.mapWith(
           Number,
         ),
+      held: sql<number>`count(*) filter (where ${campaignRecipients.status} = 'held')`.mapWith(
+        Number,
+      ),
       sent: sql<number>`count(*) filter (where ${campaignRecipients.status} = 'sent')`.mapWith(
         Number,
       ),
@@ -330,9 +336,12 @@ async function deliveryProgress(
         eq(campaignRecipients.campaignId, campaign.id),
       ),
     );
+  const decided = campaign.abWinner !== null && campaign.abWinner !== undefined;
   return {
     total: row?.total ?? 0,
-    pending: row?.pending ?? 0,
+    // Once an A/B test is decided, held recipients are simply waiting their turn.
+    pending: (row?.pending ?? 0) + (decided ? (row?.held ?? 0) : 0),
+    held: decided ? 0 : (row?.held ?? 0),
     sending: row?.sending ?? 0,
     sent: row?.sent ?? 0,
     failed: row?.failed ?? 0,
@@ -419,6 +428,12 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
             startedAt: campaigns.startedAt,
             pausedAt: campaigns.pausedAt,
             pauseReason: campaigns.pauseReason,
+            abTest: campaigns.abTest,
+            abDecideAt: campaigns.abDecideAt,
+            abDecidedAt: campaigns.abDecidedAt,
+            abWinner: campaigns.abWinner,
+            abWinnerByPerson: campaigns.abWinnerByPerson,
+            abResults: campaigns.abResults,
             preheader: sql<string>`coalesce(${emailDesigns.document} -> 'settings' ->> 'preheader', '')`,
           })
           .from(campaigns)
@@ -441,6 +456,21 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
         const delivery = row.queuedAt
           ? await deliveryProgress(tx, organisationId, { ...row, id: row.id })
           : null;
+        const abTest = row.abTest
+          ? {
+              ...row.abTest,
+              decideAt: iso(row.abDecideAt),
+              decidedAt: iso(row.abDecidedAt),
+              winner: row.abWinner,
+              winnerChosenByPerson: row.abWinnerByPerson,
+              // What decided it, once decided; live while the test runs.
+              results: row.abResults
+                ? row.abResults
+                : row.queuedAt
+                  ? await abResults(tx, organisationId, row.id, row.abTest.versions.length + 1)
+                  : null,
+            }
+          : null;
         return {
           ...summary(row),
           designId: row.designId,
@@ -456,6 +486,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           excludeSegmentIds: row.excludeSegmentIds,
           trackOpens: row.trackOpens,
           trackClicks: row.trackClicks,
+          abTest,
           failureReason: row.failureReason,
           cancelledAt: iso(row.cancelledAt),
           createdAt: row.createdAt.toISOString(),
@@ -658,6 +689,9 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
             segmentId: c.segmentId,
             excludeAudienceIds: c.excludeAudienceIds,
             excludeSegmentIds: c.excludeSegmentIds,
+            trackOpens: c.trackOpens,
+            trackClicks: c.trackClicks,
+            abTest: c.abTest,
           },
           source.document,
         );
@@ -1059,17 +1093,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           updatedAt: new Date(),
         })
         .where(regularCampaign(organisationId, id));
-      const job: CampaignDeliveryJob = { organisationId, campaignId: id };
-      await app.jobs.send(QUEUES.campaignDelivery.name, job, {
-        singletonKey: id,
-        db: transactionExecutor(tx),
-      });
-      // A job delayed by an earlier back-off holds the campaign's one waiting
-      // slot (the new one above was then dropped): bring it forward instead.
-      await tx.execute(sql`
-        update pgboss.job set start_after = now(), data = data - 'outages'
-        where name = ${QUEUES.campaignDelivery.name} and singleton_key = ${id}
-          and state = 'created' and start_after > now()`);
+      await wakeDelivery(tx, organisationId, id);
       await recordAudit(tx, {
         organisationId,
         actorUserId: auth.user.id,
@@ -1081,6 +1105,64 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
     });
     reply.code(204);
   });
+
+  /**
+   * Choose an A/B test's winner now, rather than waiting (ADR-0027): the
+   * chosen version goes to everyone held.
+   */
+  app.post('/api/campaigns/:id/ab-winner', async (request, reply) => {
+    const auth = await requireAuth(request);
+    const { id } = parseInput(idParams, request.params);
+    const { version } = parseInput(abWinnerSchema, request.body);
+    await inActiveOrganisation(app.db, auth, 'campaigns:send', async ({ tx, organisationId }) => {
+      const { campaign } = await lockCampaign(tx, organisationId, id);
+      if (!campaign.abTest) throw wrongStatus('This campaign is not an A/B test.');
+      if (campaign.abDecidedAt) {
+        throw wrongStatus('The winner has already been chosen.');
+      }
+      if (
+        campaign.status !== 'queued' &&
+        campaign.status !== 'sending' &&
+        campaign.status !== 'paused'
+      ) {
+        throw wrongStatus('A winner can be chosen once the test has started.');
+      }
+      if (version > campaign.abTest.versions.length) {
+        throw new AppError(400, 'VALIDATION_FAILED', 'Choose one of the versions.', {
+          version: ['Choose one of the versions'],
+        });
+      }
+      await chooseAbWinner(tx, {
+        organisationId,
+        campaignId: id,
+        winner: version,
+        results: await abResults(tx, organisationId, id, campaign.abTest.versions.length + 1),
+        byPerson: true,
+        actorUserId: auth.user.id,
+        ipAddress: clientMeta(request).ipAddress,
+      });
+      // Paused stays paused: resuming sends the winner.
+      if (campaign.status !== 'paused') await wakeDelivery(tx, organisationId, id);
+    });
+    reply.code(204);
+  });
+
+  /**
+   * Queue the campaign's delivery job now, in this transaction. A job delayed
+   * by an earlier back-off (or an A/B test's wait) holds the campaign's one
+   * waiting slot, so the new one is then dropped: bring that one forward.
+   */
+  async function wakeDelivery(tx: Transaction, organisationId: string, id: string) {
+    const job: CampaignDeliveryJob = { organisationId, campaignId: id };
+    await app.jobs.send(QUEUES.campaignDelivery.name, job, {
+      singletonKey: id,
+      db: transactionExecutor(tx),
+    });
+    await tx.execute(sql`
+      update pgboss.job set start_after = now(), data = data - 'outages'
+      where name = ${QUEUES.campaignDelivery.name} and singleton_key = ${id}
+        and state = 'created' and start_after > now()`);
+  }
 
   /**
    * The delivery log: who it went to and what happened, newest state per
@@ -1097,10 +1179,12 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       async ({ tx, organisationId, role }): Promise<CampaignRecipientPage> => {
         if (!hasPermission(role, 'contacts:read')) throw forbidden();
         const [campaign] = await tx
-          .select({ id: campaigns.id })
+          .select({ id: campaigns.id, abWinner: campaigns.abWinner })
           .from(campaigns)
           .where(regularCampaign(organisationId, id));
         if (!campaign) throw notFound('Campaign not found.');
+        // Once an A/B test is decided, held recipients are simply waiting their turn.
+        const decided = campaign.abWinner !== null;
         const r = campaignRecipients;
         const filter = (() => {
           switch (query.status) {
@@ -1112,6 +1196,8 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
               return isNotNull(r.complainedAt);
             case 'unsubscribed':
               return isNotNull(r.unsubscribedAt);
+            case 'pending':
+              return decided ? inArray(r.status, ['pending', 'held']) : eq(r.status, 'pending');
             default:
               return eq(r.status, query.status);
           }
@@ -1161,7 +1247,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
                     name: [row.firstName, row.lastName].filter(Boolean).join(' '),
                   }
                 : null,
-            status: row.status,
+            status: decided && row.status === 'held' ? 'pending' : row.status,
             failure: row.failure,
             attempts: row.attempts,
             sentAt: iso(row.sentAt),

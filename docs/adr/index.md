@@ -32,3 +32,4 @@ a later decision that changes one says so.
 | [0024](./0024-audit-log-viewer-and-automation-activity) | The organisation's audit log for owners and admins (staff actions shown without details); automation activity on the dashboard  |
 | [0025](./0025-background-exports)                       | Background exports of contacts, campaign activity and the audit log: built by the worker, private to the requester, kept 7 days |
 | [0026](./0026-conditional-content)                      | Conditional content: rows shown only to contacts whose fields match, decided per recipient from one render                      |
+| [0027](./0027-ab-tests)                                 | A/B tests of subject lines and sender names on a random sample; the best open or click rate goes to everyone else               |

@@ -243,6 +243,7 @@ function bodyFor(k: string, ids: Ids): unknown {
     'PATCH /api/organisation/members/:userId': () => ({ role: 'admin' }),
     'POST /api/invitations/accept': () => ({ token: 'x'.repeat(43) }),
     'POST /api/audiences': () => ({ name: 'Stolen' }),
+    'POST /api/campaigns/:id/ab-winner': () => ({ version: 0 }),
     'POST /api/exports': () => ({ kind: 'contacts', filters: { audienceId: ids.audience } }),
     'PATCH /api/audiences/:id': () => ({ name: 'Renamed' }),
     'POST /api/tags': () => ({ name: 'Stolen' }),

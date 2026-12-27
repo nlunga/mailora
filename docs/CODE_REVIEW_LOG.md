@@ -1653,3 +1653,30 @@ balanced HTML (Outlook comments included) in every layout tried.
   field in use, and a start marker inside a section.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
+
+## 2026-12-27: Slice D1, A/B tests (ADR-0027, migrations 0043 and 0044)
+
+### Self-review
+
+- **State machine:** held recipients are never claimed until a winner is recorded; a campaign
+  completes only when nobody is pending, sending or held; the decision and a person's choice both
+  re-read the campaign under its row lock, so only one wins.
+- **Mutation checks, caught (12 of 13):** see TESTING_STRATEGY; the permission swap is
+  equivalent under today's roles.
+
+### Independent review
+
+Changes required: two P2s, three P3s and several P4s, recorded as AUD-494 to AUD-499. No P1. The
+reviewer checked the stately job policy with a job hours ahead, the sweep, pause, resume, cancel,
+plan-limit pauses, stale claims and every other place that counts recipient statuses, and found
+them sound.
+
+- **AUD-494 (P2), fixed:** the wait now starts once the sample has gone.
+- **AUD-495 (P2), fixed:** no bulk release; delivery claims held recipients in batches.
+- **AUD-496, AUD-497 (P3), fixed:** sample chosen in the freeze; results kept when decided.
+- **AUD-498 (P3), fixed:** tests for each claim.
+- **AUD-499 (P4):** fixed, one accepted (the migration's table scan, documented).
+- **Mutation checks of the fixes:** 9 of 10 caught; the one not caught is reachable only when a
+  person chooses during a run.
+
+The fixes were verified by tests and mutation checks, but not re-reviewed.

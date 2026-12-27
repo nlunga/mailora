@@ -10,6 +10,8 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { emailsLeft } from '../modules/billing/usage.js';
 import {
+  AB_LIMITS,
+  abSampleSize,
   fillMergeFields,
   personaliseText,
   resolveConditions,
@@ -113,7 +115,20 @@ export async function handleCampaignDispatch(
     await tx.execute(
       sql`select set_config('statement_timeout', ${String(FREEZE_STATEMENT_TIMEOUT_MS)}, true)`,
     );
-    const recipients = await freezeRecipients(tx, job.organisationId, job.campaignId, selection);
+    const ab =
+      campaign.abTest && campaign.kind === 'regular'
+        ? {
+            testPercent: campaign.abTest.testPercent,
+            versions: campaign.abTest.versions.length + 1,
+          }
+        : undefined;
+    const recipients = await freezeRecipients(
+      tx,
+      job.organisationId,
+      job.campaignId,
+      selection,
+      ab,
+    );
     if (recipients === 0) return fail('Not sent: nobody matched when it was time to send.');
     // The plan's monthly emails (ADR-0016): checked against the frozen count.
     const quota = await emailsLeft(tx, job.organisationId);
@@ -125,12 +140,31 @@ export async function handleCampaignDispatch(
         `Not sent: it would send ${recipients.toLocaleString('en-ZA')} emails, but ${quota.left.toLocaleString('en-ZA')} were left this month on the ${quota.plan.name} plan. Upgrade or wait for next month, then schedule it again.`,
       );
     }
+    // An A/B test (ADR-0027): the sample was chosen with the freeze. Too few
+    // people per version says nothing, so the campaign fails instead.
+    if (ab) {
+      const sample = abSampleSize(recipients, ab.testPercent);
+      if (Math.floor(sample / ab.versions) < AB_LIMITS.minPerVersion) {
+        await tx.execute(sql`
+          delete from campaign_recipients
+          where organisation_id = ${job.organisationId} and campaign_id = ${job.campaignId}`);
+        return fail(
+          `Not sent: only ${recipients.toLocaleString('en-ZA')} people matched, too few for an A/B test of ${ab.versions} versions (at least ${AB_LIMITS.minPerVersion} each in the test). Send without a test, or test with a larger share.`,
+        );
+      }
+    }
     await tx
       .update(campaigns)
       .set({
         status: 'queued',
         queuedAt: new Date(),
         recipientCount: recipients,
+        // The wait starts once the sample has been sent (delivery sets it).
+        abDecideAt: null,
+        abDecidedAt: null,
+        abResults: null,
+        abWinner: null,
+        abWinnerByPerson: false,
         // Delivery renders exactly this, whatever happens to the editable copy.
         sentDocument: design.document,
         updatedAt: new Date(),
@@ -142,7 +176,7 @@ export async function handleCampaignDispatch(
       action: 'campaign.queued',
       targetType: 'campaign',
       targetId: job.campaignId,
-      metadata: { recipients },
+      metadata: ab ? { recipients, abTest: true } : { recipients },
     });
     // Same transaction: a queued campaign always has a delivery job.
     await enqueueDelivery?.(tx, { organisationId: job.organisationId, campaignId: job.campaignId });

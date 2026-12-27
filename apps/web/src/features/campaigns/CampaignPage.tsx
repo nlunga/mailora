@@ -43,6 +43,7 @@ import {
   useUpdateCampaign,
 } from './api';
 import { STATUS_TONES, formatWhen } from './CampaignsPage';
+import { AbResultsCard, AbTestFields, abSettings } from './AbTest';
 import { DeliveryCard } from './DeliveryCard';
 import { ReportCard } from './ReportCard';
 
@@ -114,6 +115,9 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
               stopped={campaign.status === 'cancelled' || campaign.status === 'failed'}
               canSeeContacts={canSeeContacts}
             />
+          )}
+          {campaign.abTest?.results && (
+            <AbResultsCard campaign={campaign} canSend={canSend} fetchedAt={fetchedAt} />
           )}
           {campaign.delivery?.startedAt && canReadReports && (
             <ReportCard
@@ -315,6 +319,7 @@ function SettingsForm({
     excludeSegmentIds: campaign.excludeSegmentIds,
     trackOpens: campaign.trackOpens,
     trackClicks: campaign.trackClicks,
+    abTest: abSettings(campaign.abTest),
   };
   const [values, setValues] = useState(initial);
   const audiences = useAudiences();
@@ -469,6 +474,15 @@ function SettingsForm({
             separately.
           </p>
         </fieldset>
+        <AbTestFields
+          value={values.abTest}
+          onChange={(abTest) => set('abTest', abTest)}
+          disabled={!editable}
+          subject={values.subject}
+          fromName={values.fromName}
+          error={localErrors.abTest ?? serverErrors.abTest?.[0]}
+          issues={issues.filter((i) => i.field === 'abTest')}
+        />
         {update.isError &&
           !(update.error instanceof ApiError && Object.keys(serverErrors).length) && (
             <Alert tone="danger">{update.error.message}</Alert>

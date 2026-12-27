@@ -36,6 +36,24 @@ On the campaign page, under **Details**:
 
 Choose **Save changes**.
 
+### Test subject lines first (A/B test)
+
+Under **A/B test**, choose **Test other subject lines on a sample first**.
+
+- **Version A** is the subject and sender name above. Enter **Version B subject** and, if you want a
+  different sender name for it, **Version B sender name (optional)**. **Add version C** for a third.
+- **Test on**: the share of recipients in the test (10–50 %), chosen at random and split evenly
+  between the versions. Each version needs at least 25 people.
+- **Pick the winner by**: **Open rate** or **Click rate** (the surer measure when the email has
+  links: some mail apps open every email). That kind of tracking must be on.
+- **Choose after**: how long to wait, from 1 hour to 3 days.
+
+When you send, the sample gets the versions and everyone else waits. The wait starts once the
+test emails have gone (so a pause does not cut it short). When the time is up, the
+version with the best rate goes to everyone else (A wins a tie). While the test runs, the
+**A/B test** card shows each version's open and click rates in the sample; **Choose B** (or any
+version) sends that one to everyone else straight away. Test emails use version A.
+
 ![A draft campaign](../screenshots/campaigns/campaign-editor.png)
 
 Under **Email**, **Edit email** opens the campaign's email in the [builder](./email-builder.md), and
@@ -56,6 +74,7 @@ Next: [send a test, then send or schedule](./test-emails-and-scheduling.md).
 
 The campaign page then shows:
 
+- **A/B test** (for a test): each version's results in the sample, and which won;
 - **Delivery**: progress, and each recipient with their status (sent, skipped, not sent, bounced,
   unsubscribed) and the reason;
 - **Report**: opens, clicks, bounces, complaints and unsubscribes, a chart of engagement over time,

@@ -481,6 +481,32 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
   `ContactsPage.test.tsx` and `AuditLogPage.test.tsx` ask for exports with the filters shown.
 - E2E `exports.spec.ts`: export contacts, wait for the worker, download the file and read it.
 
+## Slice D1: A/B tests (2026-12-27)
+
+- API `ab-tests.test.ts`: the checks (subject missing, versions alike, a different sender name
+  making a version, unknown merge tags named by version, untracked metric, too few people), the
+  settings' limits, back to a plain campaign; the winner by rate with ties and no data going to A;
+  a 200-recipient test (random sample split 50/50, the rest held, each version's subject and
+  sender name, the next run at the decision time, nothing sent early, the decision by human
+  clicks, everyone else sent the winner, results kept to the sample, the audit with rates); a
+  person choosing early (permission, once, an unknown version, a paused campaign staying paused);
+  failing at queue time when too few are left; duplicates keeping the test.
+- After the review: the sample random by contact; the wait starting once the sample has gone
+  (also after a long pause); scanner clicks not counted; a version without a sender name using
+  the campaign's; held recipients claimed in batches with the winner (nothing rewritten at
+  once) and counted as waiting; results kept as decided; a waiting delivery job brought forward
+  by a person's choice; a cancelled test leaving held recipients unsent; the person's audit.
+- Web `CampaignPage.test.tsx`: setting up versions B and C and saving the whole test, the check's
+  issue shown with it, the results table and choosing a winner, a decided test without choices.
+- Mutation checks, caught (21 of 23): nobody held, no version subject or sender, a tie to the
+  later version, deciding early, waiting a minute instead of until the decision, choosing twice,
+  no too-few check at scheduling or queue time, results not of the sample, a paused campaign
+  restarted by a choice, versions alike, the wait from queue time, scanner clicks counted, no
+  sender fallback, a sample not random, no wake on a choice, held claimed without the winner,
+  results not kept, held never claimed. Not caught: the route needing `campaigns:write` instead
+  of `campaigns:send` (no role has one without the other), and the hand-over after a decision
+  when a run ends with only held recipients (reached only when a person chooses during a run).
+
 ## Slice C: conditional content (2026-12-27)
 
 - Shared `conditions.test.ts`: every operator, ignoring case and spaces; all and any; rules on

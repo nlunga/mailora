@@ -64,6 +64,7 @@ import { personaliseTracking, prepareTracking, signTrackingToken } from '../deli
 import { emitWebhookEvents } from '../modules/webhooks/emit.js';
 import { recordAudit } from '../lib/audit.js';
 import { markCampaignChanged } from '../modules/analytics/dirty.js';
+import { abRate, abResults, chooseAbWinner, pickAbWinner } from '../modules/campaigns/ab.js';
 import type { SecretBox } from '../lib/secret-box.js';
 import type { DomainPolicy } from '../modules/campaigns/check.js';
 import { readyDomainForSender } from '../modules/domains/service.js';
@@ -186,6 +187,8 @@ interface Recipient {
   lastName: string | null;
   attributes: Record<string, unknown>;
   attempts: number;
+  /** The A/B version (ADR-0027); null outside tests. */
+  variant: number | null;
 }
 
 interface Claimed {
@@ -525,7 +528,7 @@ async function claimBatch(
   // Shares the row lock the API takes to pause or cancel: a claim happens
   // entirely before or entirely after a pause.
   const [campaign] = await tx
-    .select({ status: campaigns.status })
+    .select({ status: campaigns.status, abWinner: campaigns.abWinner })
     .from(campaigns)
     .where(scope(job))
     .for('share');
@@ -548,6 +551,29 @@ async function claimBatch(
     from batch
     where r.id = batch.id
     returning r.id, r.attempts`);
+  // Once an A/B test has its winner (ADR-0027), the held recipients are
+  // claimed like waiting ones, a batch at a time, and given the winning
+  // version as they are: nothing rewrites them all at once.
+  const room = batchSize - claimed.rows.length;
+  if (campaign.abWinner !== null && room > 0) {
+    const held = await tx.execute<{ id: string | number; attempts: number }>(sql`
+      with batch as (
+        select id from ${campaignRecipients}
+        where organisation_id = ${job.organisationId}
+          and campaign_id = ${job.campaignId}
+          and status = 'held'
+        order by id
+        limit ${room}
+        for update skip locked
+      )
+      update ${campaignRecipients} r
+      set status = 'sending', claimed_at = now(), attempts = r.attempts + 1,
+          variant = ${campaign.abWinner}
+      from batch
+      where r.id = batch.id
+      returning r.id, r.attempts`);
+    claimed.rows.push(...held.rows);
+  }
   return {
     claimed: claimed.rows
       .map((r) => ({ id: Number(r.id), attempts: r.attempts }))
@@ -578,10 +604,11 @@ async function prepareRecipient(
       email_status: string | null;
       subscribed: boolean;
       suppressed: boolean;
+      variant: number | null;
     }>(
       sql`
     select k.status as campaign_status, c.id as contact_id, c.email, c.first_name, c.last_name,
-      c.attributes, c.email_status,
+      c.attributes, c.email_status, r.variant,
       exists (
         select 1 from audience_memberships m
         where m.organisation_id = ${job.organisationId}
@@ -633,6 +660,7 @@ async function prepareRecipient(
       lastName: row.last_name,
       attributes: row.attributes ?? {},
       attempts: claimed.attempts,
+      variant: row.variant === null ? null : Number(row.variant),
     },
   };
 }
@@ -675,11 +703,13 @@ export function buildMessage(ctx: MessageContext, recipient: Recipient): Deliver
     values[`contact.${key}`] = attributeText(recipient.attributes[id]);
   }
   const merge: MergeValues = values;
+  // An A/B version after A replaces the subject, and the sender name if it has one.
+  const version = recipient.variant ? campaign.abTest?.versions[recipient.variant - 1] : undefined;
   return {
-    from: { name: campaign.fromName, address: campaign.fromEmail },
+    from: { name: version?.fromName || campaign.fromName, address: campaign.fromEmail },
     replyTo: campaign.replyTo || undefined,
     to: recipient.email,
-    subject: personaliseText(campaign.subject, merge),
+    subject: personaliseText(version?.subject || campaign.subject, merge),
     // Tracking links first, so nothing in a contact's data can become one.
     html: fillMergeFields(
       personaliseTracking(
@@ -969,6 +999,9 @@ async function finishOrWait(
         status: campaigns.status,
         kind: campaigns.kind,
         retiredAt: campaigns.automationRetiredAt,
+        abTest: campaigns.abTest,
+        abDecideAt: campaigns.abDecideAt,
+        abDecidedAt: campaigns.abDecidedAt,
       })
       .from(campaigns)
       .where(scope(job))
@@ -979,21 +1012,54 @@ async function finishOrWait(
     if (campaign.kind === 'automation' && totals.sent + totals.failed + totals.skipped > 0) {
       await markCampaignChanged(tx, job.organisationId, job.campaignId);
     }
+    // An A/B test whose time is up (ADR-0027): the best version so far wins.
+    // Its results are kept; the held recipients are then claimed in batches.
+    const abOpen = campaign.abTest !== null && campaign.abDecidedAt === null;
+    if (abOpen && campaign.abDecideAt && campaign.abDecideAt.getTime() <= Date.now()) {
+      const results = await abResults(
+        tx,
+        job.organisationId,
+        job.campaignId,
+        campaign.abTest!.versions.length + 1,
+      );
+      await chooseAbWinner(tx, {
+        organisationId: job.organisationId,
+        campaignId: job.campaignId,
+        winner: pickAbWinner(results, campaign.abTest!.metric),
+        byPerson: false,
+        actorUserId: null,
+        results,
+        rates: results.map((r) => abRate(r, campaign.abTest!.metric)),
+      });
+      return { waitUntil: new Date() } as const;
+    }
+    // The wait starts once the sample has been sent, whatever paused or
+    // slowed it: only retries may be left (they are not waited for).
+    const startAbWait = async () => {
+      const at = new Date(Date.now() + campaign.abTest!.waitHours * 3600_000);
+      await tx.update(campaigns).set({ abDecideAt: at }).where(scope(job));
+      return at;
+    };
     const [left] = await tx
       .execute<{
         pending: number;
+        due: number;
         sending: number;
+        held: number;
         next_at: string | null;
         oldest_claim: string | null;
       }>(
         sql`
       select count(*) filter (where status = 'pending')::int as pending,
+             count(*) filter (where status = 'pending'
+                                and (next_attempt_at is null or next_attempt_at <= now()))::int as due,
              count(*) filter (where status = 'sending')::int as sending,
+             count(*) filter (where status = 'held')::int as held,
              min(next_attempt_at) filter (where status = 'pending') as next_at,
              min(claimed_at) filter (where status = 'sending') as oldest_claim
       from ${campaignRecipients}
       where organisation_id = ${job.organisationId} and campaign_id = ${job.campaignId}
-        and status in ('pending', 'sending')`,
+        and status in ('pending', 'sending', 'held')`,
       )
       .then((r) => r.rows);
     if (left && (left.pending > 0 || left.sending > 0)) {
@@ -1002,7 +1068,19 @@ async function finishOrWait(
       const claimAt = left.oldest_claim
         ? new Date(new Date(left.oldest_claim).getTime() + staleClaimMs + 1000)
         : null;
-      return { waitUntil: retryAt ?? claimAt ?? new Date(Date.now() + 60_000) } as const;
+      const next = retryAt ?? claimAt ?? new Date(Date.now() + 60_000);
+      // Never past an A/B test's decision; its wait starts when only retries are left.
+      let decideAt = abOpen ? campaign.abDecideAt : null;
+      if (abOpen && !decideAt && left.due === 0 && left.sending === 0 && left.held > 0) {
+        decideAt = await startAbWait();
+      }
+      return { waitUntil: decideAt && decideAt < next ? decideAt : next } as const;
+    }
+    // The sample is done; the rest wait for the decision, or are claimed
+    // once it is made.
+    if (left && left.held > 0) {
+      if (!abOpen) return { waitUntil: new Date() } as const;
+      return { waitUntil: campaign.abDecideAt ?? (await startAbWait()) } as const;
     }
     // An automation's email stays open for the next contact, until a
     // published change or the automation's deletion retires it.

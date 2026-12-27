@@ -100,6 +100,12 @@ export const useCampaignAction = () =>
     }) => api(`/api/campaigns/${id}/${action}`, { method: 'POST', body: {} }),
   );
 
+/** Choose an A/B test's winner now (ADR-0027). */
+export const useChooseAbWinner = (id: string) =>
+  useCampaignMutation((version: number) =>
+    api(`/api/campaigns/${id}/ab-winner`, { method: 'POST', body: { version } }),
+  );
+
 export const useScheduleCampaign = (id: string) =>
   useCampaignMutation((input: CampaignScheduleInput) =>
     api<{ status: 'scheduled'; scheduledAt: string }>(`/api/campaigns/${id}/schedule`, {

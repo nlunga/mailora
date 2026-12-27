@@ -179,13 +179,44 @@ export async function countRecipients(
   return { recipients, leftOut: scope - recipients };
 }
 
-/** Freeze the recipients of a campaign being queued. Returns how many there are. */
+/**
+ * Freeze the recipients of a campaign being queued. Returns how many there
+ * are. For an A/B test (ADR-0027) the same statement orders them at random,
+ * gives the first `ceil(total × share)` the versions in turn and holds the
+ * rest, so each row is written once.
+ */
 export async function freezeRecipients(
   tx: Transaction,
   organisationId: string,
   campaignId: string,
   selection: RecipientSelection,
+  ab?: { testPercent: number; versions: number },
 ): Promise<number> {
+  if (ab) {
+    const inserted = await tx.execute<{ n: number }>(sql`
+      with chosen as (
+        select ${contacts.id} as id,
+               row_number() over (order by random()) as rn,
+               count(*) over () as total
+        from ${contacts}
+        where ${selection.eligible}
+      ), sampled as (
+        select id, rn, rn <= ceil(total * ${ab.testPercent}::numeric / 100) as in_sample
+        from chosen
+      ), added as (
+        insert into ${campaignRecipients}
+          (organisation_id, campaign_id, contact_id, status, ab_sample, variant)
+        select ${organisationId}, ${campaignId}, id,
+               case when in_sample then 'pending' else 'held' end,
+               in_sample,
+               case when in_sample then ((rn - 1) % ${ab.versions})::smallint end
+        from sampled
+        on conflict do nothing
+        returning 1
+      )
+      select count(*)::int as n from added`);
+    return inserted.rows[0]?.n ?? 0;
+  }
   const inserted = await tx.execute<{ n: number }>(sql`
     with added as (
       insert into ${campaignRecipients} (organisation_id, campaign_id, contact_id)

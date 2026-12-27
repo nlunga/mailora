@@ -37,6 +37,7 @@ const detail = (over: Partial<CampaignDetail> = {}): CampaignDetail => ({
   replyTo: '',
   preheader: '',
   segment: null,
+  abTest: null,
   excludeAudienceIds: [],
   excludeSegmentIds: [],
   trackOpens: true,
@@ -262,6 +263,7 @@ describe('CampaignPage', () => {
 const progress = (over: Partial<CampaignDelivery> = {}): CampaignDelivery => ({
   total: 5,
   pending: 2,
+  held: 0,
   sending: 0,
   sent: 2,
   failed: 1,
@@ -464,5 +466,146 @@ describe('CampaignPage delivery', () => {
     // The checks are not run once it has been sent, so no stale issue shows beside a field
     // (by now a check requested on mount would have answered).
     expect(screen.queryByText('Enter a subject line.')).not.toBeInTheDocument();
+  });
+});
+
+describe('A/B tests (ADR-0027)', () => {
+  it('sets up versions of the subject, and saves the whole test', async () => {
+    const sent = open('campaign_manager', detail(), {
+      ...ready,
+      ready: false,
+      issues: [
+        {
+          severity: 'error',
+          field: 'abTest',
+          code: 'AB_TOO_FEW',
+          message: 'Each version would go to 1 person.',
+        },
+      ],
+    });
+    fireEvent.click(
+      await screen.findByRole('checkbox', { name: 'Test other subject lines on a sample first' }),
+    );
+    expect(screen.getByText(/Version A is the subject and sender name above/)).toHaveTextContent(
+      '“Hello” from Acme',
+    );
+    fireEvent.change(screen.getByRole('textbox', { name: 'Version B subject' }), {
+      target: { value: 'Last chance' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add version C' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Version C subject' }), {
+      target: { value: 'Only today' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Version C sender name (optional)' }), {
+      target: { value: 'Ann at Acme' },
+    });
+    expect(screen.queryByRole('button', { name: 'Add version D' })).toBeNull();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Test on' }), {
+      target: { value: '30' },
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Pick the winner by' }), {
+      target: { value: 'clicks' },
+    });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Choose after' }), {
+      target: { value: '24' },
+    });
+    // The check's A/B issue shows with the test.
+    const group = screen.getByRole('group', { name: 'A/B test' });
+    expect(
+      await within(group).findByText('Each version would go to 1 person.'),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(sent.filter((s) => s.key === 'patch')).toHaveLength(1));
+    expect(sent.find((s) => s.key === 'patch')!.body).toEqual({
+      abTest: {
+        versions: [
+          { subject: 'Last chance', fromName: '' },
+          { subject: 'Only today', fromName: 'Ann at Acme' },
+        ],
+        testPercent: 30,
+        metric: 'clicks',
+        waitHours: 24,
+      },
+    });
+  });
+
+  it('shows each version’s rates in the sample, and lets a sender choose the winner', async () => {
+    const campaign = detail({
+      status: 'sending',
+      queuedAt: '2026-12-18T10:00:00Z',
+      recipientCount: 400,
+      delivery: progress({ total: 400, pending: 0, held: 300, sent: 100 }),
+      abTest: {
+        versions: [{ subject: 'Last chance', fromName: '' }],
+        testPercent: 25,
+        metric: 'opens',
+        waitHours: 4,
+        decideAt: '2026-12-18T14:00:00Z',
+        decidedAt: null,
+        winner: null,
+        winnerChosenByPerson: false,
+        results: [
+          { recipients: 50, sent: 50, opened: 10, clicked: 1 },
+          { recipients: 50, sent: 50, opened: 15, clicked: 4 },
+        ],
+      },
+    });
+    const sent = open('campaign_manager', campaign, ready, {
+      [`POST /api/campaigns/${ID}/ab-winner`]: (body) => {
+        sent.push({ key: 'winner', body });
+        return { status: 204, body: {} };
+      },
+      [`GET /api/campaigns/${ID}/recipients`]: () => ({
+        status: 200,
+        body: { recipients: [], nextCursor: null },
+      }),
+    });
+    const table = await screen.findByRole('table', { name: /Results of each version/ });
+    const rows = within(table).getAllByRole('row');
+    expect(rows[1]).toHaveTextContent('AHelloFrom Acme5020%2%');
+    expect(rows[2]).toHaveTextContent('BLast chanceFrom Acme5030%8%');
+    expect(screen.getByText(/Testing on 25% of recipients/)).toBeInTheDocument();
+    expect(screen.getByText('Waiting', { selector: 'dt' }).nextSibling).toHaveTextContent('300');
+
+    fireEvent.click(within(rows[2]!).getByRole('button', { name: 'Choose B' }));
+    fireEvent.click(within(rows[2]!).getByRole('button', { name: 'Send B to everyone' }));
+    await waitFor(() => expect(sent.find((s) => s.key === 'winner')?.body).toEqual({ version: 1 }));
+  });
+
+  it('names the winner, and offers no choice once decided or to someone who cannot send', async () => {
+    const decided = {
+      versions: [{ subject: 'Last chance', fromName: 'Bea' }],
+      testPercent: 25,
+      metric: 'clicks' as const,
+      waitHours: 4,
+      decideAt: '2026-12-18T14:00:00Z',
+      decidedAt: '2026-12-18T14:00:00Z',
+      winner: 1,
+      winnerChosenByPerson: false,
+      results: [
+        { recipients: 50, sent: 50, opened: 10, clicked: 1 },
+        { recipients: 50, sent: 50, opened: 15, clicked: 4 },
+      ],
+    };
+    open(
+      'campaign_manager',
+      detail({
+        status: 'completed',
+        queuedAt: '2026-12-18T10:00:00Z',
+        delivery: progress({ total: 400, pending: 0, sent: 400 }),
+        abTest: decided,
+      }),
+      ready,
+      {
+        [`GET /api/campaigns/${ID}/recipients`]: () => ({
+          status: 200,
+          body: { recipients: [], nextCursor: null },
+        }),
+      },
+    );
+    expect(await screen.findByText(/Version B won on/)).toBeInTheDocument();
+    expect(screen.getByText('Winner')).toBeInTheDocument();
+    expect(screen.getByText('From Bea')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Choose/ })).toBeNull();
   });
 });

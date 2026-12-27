@@ -3,7 +3,7 @@ import type { OrganisationRole, Permission } from './permissions.js';
 import type { EmailDocument, EmailRow } from './email/document.js';
 import type { BrandKit } from './email/brand.js';
 import type { StoredDesignKind, TemplateCategory } from './email/designs.js';
-import type { CampaignStatus } from './campaigns.js';
+import type { AbTestSettings, CampaignStatus } from './campaigns.js';
 import type { RecipientFailure, RecipientStatus } from './delivery.js';
 import type { CampaignLinkStat, CampaignTimelinePoint } from './analytics.js';
 import type {
@@ -421,12 +421,38 @@ export interface CampaignDetail extends CampaignSummary {
   delivery: CampaignDelivery | null;
   trackOpens: boolean;
   trackClicks: boolean;
+  /** An A/B test of subject lines and sender names (ADR-0027); null when not testing. */
+  abTest: CampaignAbTestDetail | null;
+}
+
+/** The A/B settings, with progress and results once the test has started. */
+export interface CampaignAbTestDetail extends AbTestSettings {
+  /** When the winner is chosen automatically (set when the campaign is queued). */
+  decideAt: string | null;
+  decidedAt: string | null;
+  /** Index into the versions (0 is A: the campaign's own subject and sender name). */
+  winner: number | null;
+  /** Chosen by a person, rather than by the results. */
+  winnerChosenByPerson: boolean;
+  /** For each version, of the test sample only. Null until the campaign is queued. */
+  results: AbVersionResult[] | null;
+}
+
+export interface AbVersionResult {
+  /** The test sample's recipients given this version. */
+  recipients: number;
+  sent: number;
+  /** Opens and clicks that looked like a person (not a privacy proxy or scanner). */
+  opened: number;
+  clicked: number;
 }
 
 /** Delivery progress (ADR-0010). Counts are of the frozen recipients. */
 export interface CampaignDelivery {
   total: number;
   pending: number;
+  /** Waiting for an A/B test's winner (ADR-0027). */
+  held: number;
   sending: number;
   sent: number;
   failed: number;
@@ -475,6 +501,7 @@ export interface UnsubscribeInfo {
 
 /** Where a campaign issue is: a setting, or a place in the email. */
 export type CampaignIssueField =
+  | 'abTest'
   | 'fromName'
   | 'fromEmail'
   | 'replyTo'

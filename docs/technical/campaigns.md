@@ -97,6 +97,18 @@ sequenceDiagram
 - If the campaign is no longer sendable at that moment, it becomes `failed` with a plain reason.
 - Times are stored in UTC and shown in the browser's local time zone.
 
+## A/B tests
+
+ADR-0027. When a campaign with `ab_test` is queued, the freeze statement picks a random sample (the
+test share), splits it evenly between the versions (`campaign_recipients.variant`, `ab_sample`)
+and inserts everyone else `held`. Delivery sends the sample with each version's subject and sender
+name; once only retries are left it sets `ab_decide_at` (now plus the wait) and queues its next run
+for then. The first run finishing at or after that time records the version with the best human
+open or click rate in the sample (ties to the earlier version) and the results
+(`modules/campaigns/ab.ts`, in `finishOrWait` under the campaign's row lock); `claimBatch` then
+claims held recipients in batches, giving each the winning version.
+`POST /api/campaigns/:id/ab-winner` does the same for a person with `campaigns:send`.
+
 ## Test emails
 
 Up to five organisation members at a time (`campaigns.test-email`), with a "[Test]" subject prefix.

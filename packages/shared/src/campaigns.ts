@@ -64,6 +64,64 @@ const plainText = (max: number) =>
     .max(max, `Use at most ${max} characters`)
     .regex(NO_CONTROL_CHARACTERS, 'Use letters, numbers and punctuation only');
 
+/**
+ * A/B tests (ADR-0027): a random sample of the recipients is split between
+ * versions of the subject line and sender name; after the wait, the version
+ * with the best rate goes to everyone else.
+ */
+export const AB_LIMITS = {
+  /** Versions, A included. */
+  versions: 3,
+  /** Share of the recipients in the test sample, in per cent. */
+  minPercent: 10,
+  maxPercent: 50,
+  minHours: 1,
+  maxHours: 72,
+  /** Fewer recipients per version than this says nothing. */
+  minPerVersion: 25,
+} as const;
+
+export const AB_METRICS = ['opens', 'clicks'] as const;
+export type AbMetric = (typeof AB_METRICS)[number];
+export const AB_METRIC_LABELS: Record<AbMetric, string> = {
+  opens: 'Open rate',
+  clicks: 'Click rate',
+};
+export const AB_VERSION_NAMES = ['A', 'B', 'C'] as const;
+
+/** A version after A: an empty sender name means the campaign's own. */
+export const abVersionSchema = z.object({
+  subject: plainText(CAMPAIGN_LIMITS.subject),
+  fromName: plainText(CAMPAIGN_LIMITS.fromName).default(''),
+});
+
+export const abTestSchema = z.object({
+  /** B and, optionally, C. A is the campaign's own subject and sender name. */
+  versions: z
+    .array(abVersionSchema)
+    .min(1, 'Add version B')
+    .max(AB_LIMITS.versions - 1, `Test at most ${AB_LIMITS.versions} versions`),
+  testPercent: z.number().int().min(AB_LIMITS.minPercent).max(AB_LIMITS.maxPercent),
+  metric: z.enum(AB_METRICS),
+  waitHours: z.number().int().min(AB_LIMITS.minHours).max(AB_LIMITS.maxHours),
+});
+export type AbTestSettings = z.output<typeof abTestSchema>;
+export type AbTestInput = z.input<typeof abTestSchema>;
+
+/** The version a person chooses to send to everyone else. */
+export const abWinnerSchema = z.object({
+  version: z
+    .number()
+    .int()
+    .min(0)
+    .max(AB_LIMITS.versions - 1),
+});
+
+/** How many of the recipients go into the test sample. */
+export function abSampleSize(recipients: number, testPercent: number): number {
+  return Math.ceil((recipients * testPercent) / 100);
+}
+
 export const campaignNameSchema = plainText(CAMPAIGN_LIMITS.name).min(1, 'Enter a name');
 
 /** An address field that may be left empty while the campaign is a draft. */
@@ -107,6 +165,7 @@ export const campaignUpdateSchema = z
     /** Engagement tracking (ADR-0012). */
     trackOpens: z.boolean(),
     trackClicks: z.boolean(),
+    abTest: abTestSchema.nullable(),
   })
   .partial()
   .refine((v) => Object.keys(v).length > 0, 'Change at least one setting');

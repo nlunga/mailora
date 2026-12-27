@@ -40,8 +40,9 @@ flowchart LR
 - Each message carries `List-Unsubscribe` and `List-Unsubscribe-Post` (RFC 8058 one-click) and a
   `Message-ID` that lets provider events find the recipient.
 
-Recipient statuses: `pending`, `sending`, `sent` (accepted by the provider), `failed` (with a code),
-`skipped` (with a reason).
+Recipient statuses: `pending`, `held` (an A/B test's recipients waiting for its winner, ADR-0027;
+claimed like `pending` once it is chosen), `sending`, `sent` (accepted by the provider), `failed`
+(with a code), `skipped` (with a reason).
 
 ## At most once
 

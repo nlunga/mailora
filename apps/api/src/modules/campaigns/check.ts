@@ -7,8 +7,12 @@
  */
 import { eq } from 'drizzle-orm';
 import {
+  AB_LIMITS,
+  AB_VERSION_NAMES,
+  abSampleSize,
   CAMPAIGN_LIMITS,
   isFreeMailDomain,
+  type AbTestSettings,
   emailDomain,
   findMergeTags,
   hasMalformedMergeTag,
@@ -30,6 +34,9 @@ export interface CheckedCampaign extends RecipientSettings {
   fromEmail: string;
   replyTo: string;
   subject: string;
+  abTest?: AbTestSettings | null;
+  trackOpens?: boolean;
+  trackClicks?: boolean;
 }
 
 /** Design issues that stop a campaign being sent (warnings in the builder). */
@@ -96,24 +103,94 @@ function senderIssues(
 }
 
 /** The subject's merge tags, against the organisation's tags. */
-function subjectIssues(subject: string, tags: ReadonlySet<string>): CampaignIssue[] {
+function subjectIssues(
+  subject: string,
+  tags: ReadonlySet<string>,
+  where: { field: CampaignIssue['field']; name: string } = {
+    field: 'subject',
+    name: 'The subject',
+  },
+): CampaignIssue[] {
   const issues: CampaignIssue[] = [];
   if (hasMalformedMergeTag(subject)) {
     issues.push({
       severity: 'error',
-      field: 'subject',
+      field: where.field,
       code: 'MERGE_TAG_MALFORMED',
-      message: 'The subject has a merge tag that is not written correctly.',
+      message: `${where.name} has a merge tag that is not written correctly.`,
     });
   }
   for (const tag of findMergeTags(subject)) {
     if (!tags.has(tag.name) || tag.name === 'unsubscribe_url') {
       issues.push({
         severity: 'error',
-        field: 'subject',
+        field: where.field,
         code: 'MERGE_TAG_UNKNOWN',
-        message: `The subject uses {{${tag.name}}}, which is not available here.`,
+        message: `${where.name} uses {{${tag.name}}}, which is not available here.`,
       });
+    }
+  }
+  return issues;
+}
+
+/**
+ * An A/B test (ADR-0027): every version needs a subject, versions must
+ * differ, the metric must be tracked, and each version needs enough people.
+ */
+function abIssues(
+  c: CheckedCampaign,
+  tags: ReadonlySet<string>,
+  recipients: number | null,
+): CampaignIssue[] {
+  const ab = c.abTest;
+  if (!ab) return [];
+  const issues: CampaignIssue[] = [];
+  const add = (code: string, message: string) =>
+    issues.push({ severity: 'error', field: 'abTest', code, message });
+  const versions = [{ subject: c.subject, fromName: c.fromName }, ...ab.versions].map((v) => ({
+    subject: v.subject,
+    fromName: v.fromName || c.fromName,
+  }));
+  ab.versions.forEach((v, i) => {
+    const name = `Version ${AB_VERSION_NAMES[i + 1]}`;
+    if (!v.subject) add('AB_SUBJECT_MISSING', `Enter a subject line for ${name.toLowerCase()}.`);
+    else {
+      issues.push(
+        ...subjectIssues(v.subject, tags, { field: 'abTest', name: `${name}'s subject` }),
+      );
+      if (v.subject.length > CAMPAIGN_LIMITS.subjectComfortable) {
+        issues.push({
+          severity: 'warning',
+          field: 'abTest',
+          code: 'SUBJECT_LONG',
+          message: `Most inboxes show about ${CAMPAIGN_LIMITS.subjectComfortable} characters of a subject; ${name.toLowerCase()}'s has ${v.subject.length}.`,
+        });
+      }
+    }
+  });
+  const keys = versions.map((v) => `${v.subject}\u0000${v.fromName}`);
+  if (new Set(keys).size < keys.length) {
+    add('AB_VERSIONS_SAME', 'Each version needs a different subject line or sender name.');
+  }
+  if (ab.metric === 'opens' && c.trackOpens === false) {
+    add(
+      'AB_METRIC_UNTRACKED',
+      'The test picks by open rate, but opens are not tracked. Turn on open tracking or pick by click rate.',
+    );
+  }
+  if (ab.metric === 'clicks' && c.trackClicks === false) {
+    add(
+      'AB_METRIC_UNTRACKED',
+      'The test picks by click rate, but clicks are not tracked. Turn on click tracking or pick by open rate.',
+    );
+  }
+  if (recipients !== null && recipients > 0) {
+    const perVersion = Math.floor(abSampleSize(recipients, ab.testPercent) / versions.length);
+    if (perVersion < AB_LIMITS.minPerVersion) {
+      add(
+        'AB_TOO_FEW',
+        `Each version would go to ${perVersion} ${perVersion === 1 ? 'person' : 'people'}: a test needs at least ${AB_LIMITS.minPerVersion} each. Test with a larger share, fewer versions, or send without a test.`,
+      );
     }
   }
   return issues;
@@ -202,6 +279,7 @@ export async function checkCampaign(
     }
   }
 
+  issues.push(...abIssues(campaign, tags, recipients));
   issues.push(...(await planIssues(tx, organisationId, recipients)));
 
   issues.sort((a, b) => ORDER[a.severity] - ORDER[b.severity]);

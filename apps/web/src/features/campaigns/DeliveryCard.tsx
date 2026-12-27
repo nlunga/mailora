@@ -26,6 +26,7 @@ const STATUS_TONES: Record<
   'neutral' | 'brand' | 'success' | 'warning' | 'danger'
 > = {
   pending: 'neutral',
+  held: 'neutral',
   sending: 'brand',
   sent: 'success',
   failed: 'danger',
@@ -83,11 +84,19 @@ export function DeliveryCard({
         {stopped ? (
           <Stat
             label="Never sent"
-            value={delivery.pending + delivery.sending}
+            value={delivery.pending + delivery.held + delivery.sending}
             hint="The campaign stopped before their turn"
           />
         ) : (
-          <Stat label="Waiting" value={delivery.pending + delivery.sending} />
+          <Stat
+            label="Waiting"
+            value={delivery.pending + delivery.held + delivery.sending}
+            hint={
+              delivery.held > 0
+                ? `${delivery.held.toLocaleString()} for the A/B test's winner`
+                : undefined
+            }
+          />
         )}
         <Stat label="Not sent" value={delivery.failed} />
         <Stat
@@ -109,12 +118,14 @@ export function DeliveryCard({
   );
 }
 
-const isSettled = (r: CampaignRecipientEntry) => r.status !== 'pending' && r.status !== 'sending';
+const isSettled = (r: CampaignRecipientEntry) =>
+  r.status !== 'pending' && r.status !== 'held' && r.status !== 'sending';
 
 const FILTERS: Array<{ value: string; label: string }> = [
   { value: '', label: 'Everyone' },
   { value: 'sent', label: 'Sent' },
   { value: 'pending', label: 'Waiting' },
+  { value: 'held', label: 'Waiting for the test' },
   { value: 'failed', label: 'Not sent' },
   { value: 'skipped', label: 'Skipped' },
   { value: 'bounced', label: 'Bounced' },
@@ -129,7 +140,8 @@ function detailFor(r: CampaignRecipientEntry, stopped: boolean): string {
   if (r.unsubscribedAt) return 'Unsubscribed from this email';
   if (r.failure) return RECIPIENT_FAILURE_LABELS[r.failure];
   if (r.deliveredAt) return 'Delivered';
-  if (stopped && r.status === 'pending') return 'Never sent: the campaign stopped first';
+  if (stopped && (r.status === 'pending' || r.status === 'held'))
+    return 'Never sent: the campaign stopped first';
   if (stopped && r.status === 'sending') return 'Outcome unknown: sending was interrupted';
   if (r.status === 'pending' && r.attempts > 0) return `Retrying (attempt ${r.attempts + 1})`;
   return '';

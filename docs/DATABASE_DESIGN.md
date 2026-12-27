@@ -399,6 +399,11 @@ handlers re-read data under `withTenant`.
 - `data_exports`: `requested_by` (the person; cascade), `kind` (`contacts`, `campaign_activity`, `audit`), `params` (jsonb: the filters or the campaign, nothing else), `status` (`queued`, `running`, `ready`, `failed`, `expired`), `file_name` (`^[a-z0-9-]{1,100}[.]csv$`), `storage_key` (unique; `xx/<32 base62>.csv`), `row_count`, `byte_size`, `error` (≤ 300), created, started, finished and expiry times. A ready row has a key and an expiry, and no other row has either (check). Indexes `(organisation_id, requested_by, created_at desc)` for the list and a partial index on `expires_at` where ready. Forced RLS with all four policies on `organisation_id = app_current_org_id() AND requested_by = app_current_user_id()`: an export is its requester's alone. The app may select, insert and delete, and update only the build columns (status, key, counts, error, times) and `params`, from which the worker removes the contacts search text once the build ends (leaving `searched: true`).
 - `app_expire_exports(limit)` (`SECURITY DEFINER`, hourly): ready exports past their expiry become `expired` with no key, and their keys are returned for the worker to delete the files. `app_purge_old_exports(days)` fails builds still running 75 minutes after they started and exports waiting a day (dropping their search text), and deletes failed and expired rows older than the given days (at least 7; the worker passes 30).
 
+### A/B tests (migration 0043, ADR-0027)
+
+- `campaigns.ab_test` (jsonb: versions after A, test share, metric, wait), `ab_decide_at` (set when the sample has gone: then plus the wait), `ab_decided_at`, `ab_winner` (0–2, checked), `ab_winner_by_person` (boolean), `ab_results` (jsonb, migration 0044: the sample's figures when the winner was chosen).
+- `campaign_recipients.variant` (0–2 or null, checked) and `ab_sample` (boolean): the sample's rows keep their version and the flag, so the result stays that of the sample. `status` gains `held` (waiting for the winner); once it is chosen, delivery claims held rows in batches and sets the winning version as it does.
+
 ## Planned entities
 
 Provider configs. Each
