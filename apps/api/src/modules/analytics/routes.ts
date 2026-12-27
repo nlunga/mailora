@@ -10,6 +10,7 @@
 import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import { sql, type SQL } from 'drizzle-orm';
+import type { AutomationActivity, AutomationActivityPeriod } from '@mailora/shared';
 import { z } from 'zod';
 import {
   addDays,
@@ -132,7 +133,94 @@ const ACTIVITY: Record<string, string> = {
   'segment.created': 'Segment created',
   'sending_domain.verified': 'Sending domain verified',
   'sending_domain.verification_lost': 'Sending domain no longer verified',
+  'automation.published': 'Automation published',
+  'automation.paused': 'Automation paused',
+  'automation.resumed': 'Automation resumed',
 };
+
+/**
+ * Automation runs in a period (slice A): counted through the indexes on
+ * (organisation_id, entered_at) and (organisation_id, finished_at, status).
+ */
+async function automationPeriod(
+  tx: Transaction,
+  organisationId: string,
+  start: SQL,
+  end: SQL,
+): Promise<AutomationActivityPeriod> {
+  const [row] = (
+    await tx.execute<{ entered: number; completed: number; exited: number; failed: number }>(sql`
+      select
+        (select count(*) from automation_runs
+          where organisation_id = ${organisationId}
+            and entered_at >= ${start} and entered_at < ${end})::int as entered,
+        count(*) filter (where status = 'completed')::int as completed,
+        count(*) filter (where status = 'exited')::int as exited,
+        count(*) filter (where status = 'failed')::int as failed
+      from automation_runs
+      where organisation_id = ${organisationId} and finished_at is not null
+        and finished_at >= ${start} and finished_at < ${end}`)
+  ).rows;
+  return row!;
+}
+
+async function automationActivity(
+  tx: Transaction,
+  organisationId: string,
+  current: { start: SQL; end: SQL },
+  previous: { start: SQL; end: SQL },
+): Promise<AutomationActivity> {
+  const [live] = (
+    await tx.execute<{ n: number }>(sql`
+      select coalesce(sum(n), 0)::int as n from automation_run_counts
+      where organisation_id = ${organisationId} and status in ('active', 'waiting')`)
+  ).rows;
+  const top = await tx.execute<{
+    id: string;
+    name: string;
+    status: string;
+    entered: number;
+    completed: number;
+    sent: number;
+    opens: number;
+    clicks: number;
+  }>(sql`
+    with entered as (
+      select automation_id, count(*)::int as entered,
+        count(*) filter (where status = 'completed')::int as completed
+      from automation_runs
+      where organisation_id = ${organisationId}
+        and entered_at >= ${current.start} and entered_at < ${current.end}
+      group by automation_id
+      order by entered desc, automation_id
+      limit 5)
+    select a.id, a.name, a.status, e.entered, e.completed,
+      coalesce(sum(s.sent), 0)::int as sent,
+      coalesce(sum(s.opens_human_unique), 0)::int as opens,
+      coalesce(sum(s.clicks_human_unique), 0)::int as clicks
+    from entered e
+    join automations a on a.organisation_id = ${organisationId} and a.id = e.automation_id
+    left join campaigns c on c.organisation_id = a.organisation_id and c.automation_id = a.id
+      and c.kind = 'automation' and c.automation_retired_at is null
+    left join campaign_stats s on s.campaign_id = c.id
+    group by a.id, a.name, a.status, e.entered, e.completed
+    order by e.entered desc, a.id`);
+  return {
+    current: await automationPeriod(tx, organisationId, current.start, current.end),
+    previous: await automationPeriod(tx, organisationId, previous.start, previous.end),
+    inProgress: live?.n ?? 0,
+    top: top.rows.map((r) => ({
+      id: r.id,
+      name: r.name,
+      status: r.status,
+      entered: r.entered,
+      completed: r.completed,
+      emailsSent: r.sent,
+      humanOpens: r.opens,
+      humanClicks: r.clicks,
+    })),
+  };
+}
 
 async function campaignRows(
   tx: Transaction,
@@ -421,6 +509,7 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
               when 'sending_domain' then a.metadata->>'domain'
               when 'audience' then (select name from audiences where organisation_id = ${org} and id::text = a.target_id)
               when 'segment' then (select name from segments where organisation_id = ${org} and id::text = a.target_id)
+              when 'automation' then (select name from automations where organisation_id = ${org} and id::text = a.target_id)
             end as name
           from audit_logs a
           where a.organisation_id = ${org}
@@ -452,6 +541,7 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
           days: [...byDay.values()],
           campaigns,
           activity,
+          automations: await automationActivity(tx, org, cur, before),
           revenue,
           refreshedAt: fresh?.at ? new Date(fresh.at).toISOString() : null,
         };

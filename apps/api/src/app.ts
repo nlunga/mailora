@@ -31,6 +31,7 @@ import { taxonomyRoutes } from './modules/contacts/taxonomy-routes.js';
 import { invitationRoutes } from './modules/invitations/routes.js';
 import { organisationRoutes } from './modules/organisations/routes.js';
 import { teamRoutes } from './modules/organisations/team-routes.js';
+import { auditRoutes } from './modules/audit/routes.js';
 import { emailRoutes } from './modules/email/routes.js';
 import { designRoutes } from './modules/designs/routes.js';
 import { brandRoutes } from './modules/brand/routes.js';
@@ -220,6 +221,7 @@ export async function buildApp({
   await app.register(mfaRoutes);
   await app.register(organisationRoutes);
   await app.register(teamRoutes);
+  await app.register(auditRoutes);
   await app.register(invitationRoutes);
   await app.register(taxonomyRoutes);
   await app.register(contactRoutes);

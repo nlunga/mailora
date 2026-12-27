@@ -19,7 +19,7 @@ test('build, publish and run a welcome automation', async ({ page }) => {
 
   // Create it: an audience and a trigger.
   await openNav(page);
-  await page.getByRole('link', { name: 'Automations' }).click();
+  await page.getByRole('link', { name: 'Automations', exact: true }).click();
   await page.getByRole('button', { name: 'New automation' }).click();
   const dialog = page.getByRole('dialog', { name: 'New automation' });
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Welcome');

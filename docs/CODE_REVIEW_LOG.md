@@ -1525,3 +1525,57 @@ Request changes: one P1, one P2, three P3s and seven P4s, recorded as AUD-453 to
   from the registry.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
+
+## 2026-12-27: Slice A, the organisation's audit log and automation activity on the dashboard (ADR-0024, migration 0041)
+
+Scope: `GET /api/organisation/audit` and **Settings → Audit log**; `automations` on the dashboard
+overview and its card; indexes on `automation_runs` and `automation_run_counts`.
+
+### Self-review
+
+- **Isolation:** the route reads through the application role under forced RLS, and also filters
+  on the organisation. Another organisation's rows are tested to stay out.
+- **Staff rows:** administrator, reason, details and address are removed on the server. A member
+  filter adds `not staff`, so an administrator's id cannot be used to find their rows. Both are
+  tested.
+- **Input:** cursors are checked as timestamp text and a bigint id (`BIGINT_ID`) before use.
+  Category prefixes are bound parameters with `_` escaped (tested).
+- **Security matrix:** the cross-organisation check met a new difference, the victim's own export
+  rows. The snapshot was narrowed to drop only those.
+- **Accuracy:** account events are recorded with no organisation, so the manual does not claim
+  sign-ins are listed. Accounts are never deleted, so a missing actor is Mailora itself.
+- **Mutation checks, all caught (10):**
+  - staff metadata, address and actor shown;
+  - `_` unescaped;
+  - an inclusive cursor;
+  - a member filter that matches staff;
+  - an exclusive `to` day;
+  - UUID cursor ids;
+  - the entered-period bound removed;
+  - in-progress counting every status.
+
+### Independent review
+
+Changes required: four P3s and six P4s, recorded as AUD-466 to AUD-475. No P1 or P2.
+
+- **AUD-466 (P3), fixed:** dates are UTC days whatever the session's time zone. Tested at UTC+14 and
+  UTC−11; mutation caught.
+- **AUD-467 (P3), fixed:** impossible dates are a 400, not a 500 that writes a platform error.
+  Mutation caught.
+- **AUD-468 (P3), fixed:** each entry has an actor kind. API keys are named; forms and unsubscribes
+  read "Not a member".
+- **AUD-469 (P3), fixed:** former members are shown without their name or email. There are three
+  guards: the membership join, the `users` join and the actor kind. A test with all three removed
+  fails.
+- **AUD-470 to AUD-474 (P4), fixed:**
+  - index-only scans (migration 0041 regenerated before commit);
+  - dashboard wording, and failures counted as activity (mutation caught);
+  - a narrower snapshot in the security matrix;
+  - every page of members loaded (mutation caught);
+  - a label for staff viewing the audit log.
+- **AUD-475 (P4), partly fixed:** React keys fixed. Two points accepted: the date range limit, and
+  the ISO date style that cursors rely on.
+
+The reviewer judged showing former members' past actions acceptable, and their current details
+not. The fix follows that view. The fixes were verified by tests and mutation checks, but not
+re-reviewed.

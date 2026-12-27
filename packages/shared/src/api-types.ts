@@ -707,6 +707,36 @@ export interface AnalyticsActivity {
   at: string;
 }
 
+/** Runs of automations in a period: entered, and finished in each way (slice A). */
+export interface AutomationActivityPeriod {
+  entered: number;
+  completed: number;
+  exited: number;
+  failed: number;
+}
+
+export interface AutomationActivityRow {
+  id: string;
+  name: string;
+  status: string;
+  /** Contacts who entered it in the period. */
+  entered: number;
+  completed: number;
+  /** Since it was published, across its live emails (people, estimated). */
+  emailsSent: number;
+  humanOpens: number;
+  humanClicks: number;
+}
+
+export interface AutomationActivity {
+  current: AutomationActivityPeriod;
+  previous: AutomationActivityPeriod;
+  /** Contacts in a run now (active or waiting), across all automations. */
+  inProgress: number;
+  /** The automations most contacts entered in the period (at most 5). */
+  top: AutomationActivityRow[];
+}
+
 export interface AnalyticsOverview {
   current: AnalyticsPeriod;
   previous: AnalyticsPeriod;
@@ -714,6 +744,7 @@ export interface AnalyticsOverview {
   days: AnalyticsDay[];
   campaigns: CampaignPerformanceRow[];
   activity: AnalyticsActivity[];
+  automations: AutomationActivity;
   /** Orders sent through the API in the period and the one before (ADR-0015). */
   revenue: {
     current: RevenueSummary;

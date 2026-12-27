@@ -179,6 +179,10 @@ export const router = createBrowserRouter([
             element: page(() => import('./features/organisations/TeamPage')),
           },
           {
+            path: 'settings/audit',
+            element: page(() => import('./features/audit/AuditLogPage')),
+          },
+          {
             path: 'settings/integrations',
             element: page(() => import('./features/integrations/IntegrationsPage')),
           },

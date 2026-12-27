@@ -1,0 +1,3 @@
+CREATE INDEX "automation_run_counts_organisation_idx" ON "automation_run_counts" USING btree ("organisation_id");--> statement-breakpoint
+CREATE INDEX "automation_runs_org_entered_idx" ON "automation_runs" USING btree ("organisation_id","entered_at","automation_id","status");--> statement-breakpoint
+CREATE INDEX "automation_runs_org_finished_idx" ON "automation_runs" USING btree ("organisation_id","finished_at","status") WHERE "automation_runs"."finished_at" is not null;

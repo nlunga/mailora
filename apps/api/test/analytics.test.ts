@@ -395,6 +395,72 @@ describe('reports', () => {
     expect(o.campaigns).toEqual([]);
   });
 
+  it('shows automation activity: runs entered and finished in the period, and the busiest automations', async () => {
+    const t = await tenant(ctx);
+    const auto = async (name: string) =>
+      (
+        await ctx.owner.query<{ id: string }>(
+          `insert into automations (organisation_id, name, status, trigger, graph, published_trigger, published_graph, activated_at)
+           values ($1, $2, 'active', '{}', '{}', '{}', '{}', now()) returning id`,
+          [t.orgId, name],
+        )
+      ).rows[0]!.id;
+    const welcome = await auto('Welcome');
+    const winback = await auto('Win-back');
+    const run = async (
+      automation: string,
+      status: string,
+      entered: string,
+      finished: string | null,
+    ) => {
+      const c = await ctx.owner.query<{ id: string }>(
+        `insert into contacts (organisation_id, email) values ($1, gen_random_uuid() || '@example.com') returning id`,
+        [t.orgId],
+      );
+      await ctx.owner.query(
+        `insert into automation_runs (organisation_id, automation_id, contact_id, status, entered_at, finished_at)
+         values ($1, $2, $3, $4, now() - $5::interval, now() - $6::interval)`,
+        [t.orgId, automation, c.rows[0]!.id, status, entered, finished],
+      );
+    };
+    await run(welcome, 'completed', '2 days', '1 day');
+    await run(welcome, 'waiting', '1 day', null);
+    await run(welcome, 'exited', '3 days', '2 days');
+    await run(winback, 'failed', '5 days', '4 days');
+    // Entered in the previous period, finished in this one.
+    await run(winback, 'completed', '40 days', '3 days');
+    // Entirely in the previous period.
+    await run(winback, 'completed', '45 days', '44 days');
+    // Another organisation's runs never count.
+    const other = await tenant(ctx, 'Other');
+    const theirs = (
+      await ctx.owner.query<{ id: string }>(
+        `insert into automations (organisation_id, name, status, trigger, graph, published_trigger, published_graph, activated_at)
+         values ($1, 'Theirs', 'active', '{}', '{}', '{}', '{}', now()) returning id`,
+        [other.orgId],
+      )
+    ).rows[0]!.id;
+    const oc = await ctx.owner.query<{ id: string }>(
+      `insert into contacts (organisation_id, email) values ($1, 'x@example.com') returning id`,
+      [other.orgId],
+    );
+    await ctx.owner.query(
+      `insert into automation_runs (organisation_id, automation_id, contact_id, status, entered_at)
+       values ($1, $2, $3, 'active', now() - interval '1 day')`,
+      [other.orgId, theirs, oc.rows[0]!.id],
+    );
+
+    const o = (await t.api('GET', '/api/analytics/overview')).json<AnalyticsOverview>();
+    expect(o.automations.current).toEqual({ entered: 4, completed: 2, exited: 1, failed: 1 });
+    expect(o.automations.previous).toEqual({ entered: 2, completed: 1, exited: 0, failed: 0 });
+    expect(o.automations.inProgress).toBe(1);
+    expect(o.automations.top.map((r) => [r.name, r.entered, r.completed])).toEqual([
+      ['Welcome', 3, 1],
+      ['Win-back', 1, 0],
+    ]);
+    expect(JSON.stringify(o.automations)).not.toContain('Theirs');
+  });
+
   it('computes a report opened before the first rollup, and refuses unsent campaigns', async () => {
     const t = await tenant(ctx);
     const s = await seeded(t);

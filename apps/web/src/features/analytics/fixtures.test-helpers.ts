@@ -99,6 +99,12 @@ export function overview(over: Partial<AnalyticsOverview> = {}): AnalyticsOvervi
         at: new Date().toISOString(),
       },
     ],
+    automations: {
+      current: { entered: 0, completed: 0, exited: 0, failed: 0 },
+      previous: { entered: 0, completed: 0, exited: 0, failed: 0 },
+      inProgress: 0,
+      top: [],
+    },
     revenue: {
       current: { orders: 0, revenue: {}, attributedOrders: 0, attributedRevenue: {} },
       previous: { orders: 0, revenue: {}, attributedOrders: 0, attributedRevenue: {} },

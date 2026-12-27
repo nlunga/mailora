@@ -28,7 +28,14 @@ const CONTROL = /[\p{Cc}]/u;
 export const TIMESTAMPTZ_TEXT =
   /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d(\.\d{1,6})?[+-]\d{2}(:\d{2}){0,2}$/;
 
-export function decodeCursor(cursor: string, keyPattern?: RegExp): { key: string; id: string } {
+/** A bigint id as text, for tables keyed by identity columns. */
+export const BIGINT_ID = /^[1-9]\d{0,18}$/;
+
+export function decodeCursor(
+  cursor: string,
+  keyPattern?: RegExp,
+  idPattern: RegExp = UUID,
+): { key: string; id: string } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
@@ -43,7 +50,7 @@ export function decodeCursor(cursor: string, keyPattern?: RegExp): { key: string
     CONTROL.test(parsed[0]) ||
     (keyPattern !== undefined && !keyPattern.test(parsed[0])) ||
     typeof parsed[1] !== 'string' ||
-    !UUID.test(parsed[1])
+    !idPattern.test(parsed[1])
   ) {
     throw invalidCursor();
   }

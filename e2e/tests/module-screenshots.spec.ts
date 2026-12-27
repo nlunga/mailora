@@ -233,7 +233,7 @@ test('capture automation screenshots', async ({ page }) => {
   await post('/api/tags', { name: 'Welcomed' });
 
   await openNav(page);
-  await page.getByRole('link', { name: 'Automations' }).click();
+  await page.getByRole('link', { name: 'Automations', exact: true }).click();
   await page.getByRole('button', { name: 'New automation' }).click();
   const dialog = page.getByRole('dialog', { name: 'New automation' });
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Welcome series');

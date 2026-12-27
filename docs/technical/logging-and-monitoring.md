@@ -72,5 +72,8 @@ host's memory and disk, so those figures are the server's.
 
 Separate from logs: `audit_logs` records who did what in each organisation (sign-ins, role changes,
 sends, deletions, exports, key and webhook changes, admin actions), in the same transaction as the
-change. Super-administrators read it in the portal (`/admin/audit`); there is no audit page inside an
-organisation yet.
+change. Super-administrators read it in the portal (`/admin/audit`). Owners and admins read their
+own organisation's entries at **Settings → Audit log** (`GET /api/organisation/audit`, `audit:read`,
+ADR-0024). There, actions by Mailora staff show without the administrator, their reason, details or
+address. Labels for actions live in `packages/shared/src/audit.ts`. Give a new action a label, and
+record only metadata the organisation's owners and admins may read.

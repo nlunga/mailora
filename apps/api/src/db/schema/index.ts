@@ -1520,6 +1520,17 @@ export const automationRuns = pgTable(
     // Re-entry checks: has this contact been through the automation (recently)?
     index('automation_runs_automation_contact_idx').on(t.automationId, t.contactId, t.enteredAt),
     index('automation_runs_contact_idx').on(t.organisationId, t.contactId),
+    // Runs started and finished in a period, for the dashboard (slice A); automation and
+    // status in the key so the busiest-automations query is an index-only scan.
+    index('automation_runs_org_entered_idx').on(
+      t.organisationId,
+      t.enteredAt,
+      t.automationId,
+      t.status,
+    ),
+    index('automation_runs_org_finished_idx')
+      .on(t.organisationId, t.finishedAt, t.status)
+      .where(sql`${t.finishedAt} is not null`),
     // Step retention walks finished runs in order (AUD-202).
     index('automation_runs_finished_idx')
       .on(t.finishedAt, t.id)
@@ -1608,6 +1619,8 @@ export const automationRunCounts = pgTable(
   },
   (t) => [
     primaryKey({ name: 'automation_run_counts_pkey', columns: [t.automationId, t.status] }),
+    // Contacts in a run now, per organisation, for the dashboard (slice A).
+    index('automation_run_counts_organisation_idx').on(t.organisationId),
     foreignKey({
       name: 'automation_run_counts_automation_fk',
       columns: [t.organisationId, t.automationId],

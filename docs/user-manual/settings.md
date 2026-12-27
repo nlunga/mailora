@@ -60,6 +60,30 @@ a message asking them to turn it on (with a link to their account settings) unti
 **Team** page shows owners and admins who has it on. API keys keep working, as they belong to the
 organisation rather than to a person.
 
+## Audit log
+
+**Audit log** in the menu (owners and admins only) lists what happened in the organisation, newest
+first: who did it, what they did, the details recorded with it and the address it came from. It
+covers team and role changes, contacts deleted, imported and exported, campaigns scheduled and
+sent, designs, forms, automations, API keys, sending domains and billing. A person's own account
+events (signing in, changing their password or email) belong to them rather than to the
+organisation, so they are not listed here.
+
+- Narrow it with **Actions** (a kind of action), **Member**, **From** and **To**. **From** and **To**
+  are whole days in UTC. The filters stay in the page address, so you can bookmark or share a
+  filtered view with another admin.
+- **Older entries** loads the next 50.
+- Entries marked **Mailora staff** were done by Mailora's own team, for example suspending the
+  organisation or viewing it to help you. The staff member's name and notes are not shown.
+- **A former member** marks something done by someone who has since left. Their name and email
+  are not shown.
+- **API key** marks something an integration did with one of your keys, with the key's name.
+- **Not a member** marks something that came from outside the team, for example through a form,
+  an unsubscribe link or the API.
+- **Mailora (automatic)** marks things Mailora did by itself, such as a campaign finishing or a
+  failing webhook being turned off.
+- Entries are kept as long as the organisation exists.
+
 ## Two-factor sign-in
 
 Two-factor sign-in asks for a code from an authenticator app on your phone as well as your password,

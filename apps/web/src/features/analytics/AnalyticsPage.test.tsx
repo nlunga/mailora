@@ -56,6 +56,84 @@ describe('dashboard', () => {
     );
   });
 
+  it('shows automation activity with changes and the busiest automations', async () => {
+    routeFetch({
+      [`GET /api/analytics/overview?${q(30)}`]: () => ({
+        status: 200,
+        body: overview({
+          automations: {
+            current: { entered: 30, completed: 12, exited: 3, failed: 1 },
+            previous: { entered: 20, completed: 12, exited: 0, failed: 2 },
+            inProgress: 14,
+            top: [
+              {
+                id: 'a1',
+                name: 'Welcome series',
+                status: 'active',
+                entered: 25,
+                completed: 10,
+                emailsSent: 70,
+                humanOpens: 40,
+                humanClicks: 9,
+              },
+            ],
+          },
+        }),
+      }),
+    });
+    renderRoutes([{ path: '/', element: <OverviewPage /> }], '/', (c) =>
+      c.setQueryData(['me'], meAs('analyst')),
+    );
+    const figures = await screen.findByRole('region', { name: 'Automation figures' });
+    const entered = within(figures).getByText('Contacts entered').closest('div')!;
+    expect(within(entered).getByText('30')).toBeInTheDocument();
+    expect(within(entered).getByText(/\+50%/)).toBeInTheDocument();
+    // Fewer failures is good news.
+    const failed = within(figures).getByText('Failed').closest('div')!;
+    expect(within(failed).getByText(/−50%/).closest('p')).toHaveClass('text-success-700');
+    expect(within(figures).getByText('3 left early')).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Automations most contacts entered' });
+    const welcome = within(table).getByRole('link', { name: 'Welcome series' });
+    expect(welcome).toHaveAttribute('href', '/app/automations/a1');
+    expect(within(welcome.closest('tr')!).getByText('40 · 9')).toBeInTheDocument();
+  });
+
+  it('still shows failures of older runs in a period no one entered', async () => {
+    routeFetch({
+      [`GET /api/analytics/overview?${q(30)}`]: () => ({
+        status: 200,
+        body: overview({
+          automations: {
+            current: { entered: 0, completed: 0, exited: 0, failed: 2 },
+            previous: { entered: 0, completed: 0, exited: 0, failed: 0 },
+            inProgress: 0,
+            top: [],
+          },
+        }),
+      }),
+    });
+    renderRoutes([{ path: '/', element: <OverviewPage /> }], '/', (c) =>
+      c.setQueryData(['me'], meAs('analyst')),
+    );
+    const figures = await screen.findByRole('region', { name: 'Automation figures' });
+    expect(
+      within(within(figures).getByText('Failed').closest('div')!).getByText('2'),
+    ).toBeInTheDocument();
+  });
+
+  it('says when no contact went through an automation', async () => {
+    routeFetch({
+      [`GET /api/analytics/overview?${q(30)}`]: () => ({ status: 200, body: overview() }),
+    });
+    renderRoutes([{ path: '/', element: <OverviewPage /> }], '/', (c) =>
+      c.setQueryData(['me'], meAs('analyst')),
+    );
+    expect(
+      await screen.findByText('No contacts went through an automation in this period.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Automation figures' })).toBeNull();
+  });
+
   it('invites a new organisation to get started', async () => {
     const empty = overview();
     empty.current = { ...empty.current, sent: 0 };

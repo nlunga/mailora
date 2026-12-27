@@ -512,6 +512,16 @@ async function snapshot(): Promise<Record<string, string>> {
   for (const r of ctx.app.routeList) {
     if (r.method !== 'GET' || PUBLIC.has(key(r))) continue;
     if (/^\/api\/(auth|admin|health|platform|v1|billing\/fake)/.test(r.url)) continue;
+    if (r.url === '/api/organisation/audit') {
+      // The victim's own CSV-export reads in this loop are recorded; any other row is a change.
+      const res = await send('GET', '/api/organisation/audit?limit=100', { cookie: victim.cookie });
+      const own = new Set(['contacts.exported', 'campaign.activity_exported']);
+      const items = res
+        .json<{ items: { action: string; actor: { userId: string } | null }[] }>()
+        .items.filter((i) => !(own.has(i.action) && i.actor?.userId === victim.userId));
+      out[key(r)] = `${res.statusCode} ${JSON.stringify(items)}`;
+      continue;
+    }
     const res = await send('GET', fill(r.url, ids), { cookie: victim.cookie });
     out[key(r)] = `${res.statusCode} ${res.body}`;
   }

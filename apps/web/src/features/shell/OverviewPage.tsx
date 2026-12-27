@@ -1,6 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { formatRevenue, type AnalyticsActivity, type AnalyticsOverview } from '@mailora/shared';
+import {
+  formatRevenue,
+  type AnalyticsActivity,
+  type AnalyticsOverview,
+  type AutomationActivity,
+} from '@mailora/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Card } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
@@ -229,6 +234,7 @@ function Figures({ data }: { data: AnalyticsOverview }) {
           <p className="mt-2 text-xs text-ink-500">{ESTIMATE_NOTE}</p>
         </Card>
       </div>
+      <Automations data={data.automations} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b border-ink-100 px-5 py-4">
@@ -265,13 +271,130 @@ function Figures({ data }: { data: AnalyticsOverview }) {
   );
 }
 
+/** Automation runs in the period (slice A): how many entered, how they finished, the busiest. */
+function Automations({ data }: { data: AutomationActivity }) {
+  const { current: c, previous: p } = data;
+  const quiet =
+    c.entered === 0 &&
+    p.entered === 0 &&
+    c.completed === 0 &&
+    c.exited === 0 &&
+    c.failed === 0 &&
+    data.inProgress === 0;
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex items-center justify-between border-b border-ink-100 px-5 py-4">
+        <h2 className="text-base font-semibold text-ink-900">Automation activity</h2>
+        <Link to="/app/automations" className="text-sm font-medium text-brand-700 hover:underline">
+          All automations
+        </Link>
+      </div>
+      {quiet ? (
+        <p className="px-5 py-6 text-sm text-ink-500">
+          No contacts went through an automation in this period.
+        </p>
+      ) : (
+        <>
+          <section
+            aria-label="Automation figures"
+            className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4"
+          >
+            <KpiTile
+              label="Contacts entered"
+              value={numberFormat.format(c.entered)}
+              change={delta(c.entered, p.entered, 'count')}
+            />
+            <KpiTile
+              label="Finished"
+              value={numberFormat.format(c.completed)}
+              change={delta(c.completed, p.completed, 'count')}
+              hint={`${numberFormat.format(c.exited)} left early`}
+            />
+            <KpiTile
+              label="Failed"
+              value={numberFormat.format(c.failed)}
+              change={delta(c.failed, p.failed, 'count')}
+              goodWhen="down"
+            />
+            <KpiTile
+              label="In progress"
+              value={numberFormat.format(data.inProgress)}
+              change={null}
+              noChangeText="As of now"
+            />
+          </section>
+          {data.top.length > 0 && (
+            <div className="overflow-x-auto border-t border-ink-100">
+              <table className="w-full text-left text-sm">
+                <caption className="sr-only">Automations most contacts entered</caption>
+                <thead className="bg-ink-50 text-xs text-ink-500">
+                  <tr>
+                    <th scope="col" className="px-5 py-2 font-medium">
+                      Automation
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">
+                      Entered
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">
+                      Completed so far
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right font-medium">
+                      Emails sent
+                    </th>
+                    <th scope="col" className="px-5 py-2 text-right font-medium">
+                      Opened · clicked
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-ink-100">
+                  {data.top.map((a) => (
+                    <tr key={a.id}>
+                      <th scope="row" className="px-5 py-2 font-normal">
+                        <Link
+                          to={`/app/automations/${a.id}`}
+                          className="text-ink-800 hover:text-brand-700 hover:underline"
+                        >
+                          {a.name}
+                        </Link>
+                      </th>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {numberFormat.format(a.entered)}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {numberFormat.format(a.completed)}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {numberFormat.format(a.emailsSent)}
+                      </td>
+                      <td className="px-5 py-2 text-right tabular-nums">
+                        {numberFormat.format(a.humanOpens)} · {numberFormat.format(a.humanClicks)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="px-5 py-2 text-xs text-ink-500">
+                Entered and completed so far count contacts who entered in this period; the figures
+                above count runs that finished in it. Emails, opens and clicks are since each
+                automation was published. {ESTIMATE_NOTE}
+              </p>
+            </div>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
 function ActivityItem({ item }: { item: AnalyticsActivity }) {
   const target =
     item.targetType === 'campaign' && item.targetId
       ? `/app/campaigns/${item.targetId}`
       : item.targetType === 'sending_domain' && item.targetId
         ? `/app/deliverability/domains/${item.targetId}`
-        : null;
+        : item.targetType === 'automation' && item.targetId
+          ? `/app/automations/${item.targetId}`
+          : null;
   return (
     <li className="px-5 py-3 text-sm">
       <p className="text-ink-800">{item.label}</p>

@@ -275,6 +275,22 @@ const NAV: NavItem[] = [
     ),
   },
   {
+    to: '/app/settings/audit',
+    label: 'Audit log',
+    permission: 'audit:read',
+    icon: (
+      <svg className={iconClass} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path
+          d="M5.5 2.5h6l3 3v12h-9v-15ZM11.5 2.5v3h3M8 9.5h4M8 12.5h4M8 15h2.5"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    ),
+  },
+  {
     to: '/app/settings/billing',
     label: 'Billing',
     permission: 'billing:read',

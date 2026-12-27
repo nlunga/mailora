@@ -288,6 +288,13 @@
       "when": 1798378128978,
       "tag": "0040_email_change_undo_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798382417451,
+      "tag": "0041_dashboard_automation_indexes",
+      "breakpoints": true
     }
   ]
 }

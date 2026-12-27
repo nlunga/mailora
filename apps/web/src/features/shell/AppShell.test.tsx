@@ -101,6 +101,7 @@ describe('AppShell', () => {
     open('analyst');
     expect(await screen.findByText('Home')).toBeInTheDocument();
     expect(screen.queryAllByRole('link', { name: 'Billing' })).toHaveLength(0);
+    expect(screen.queryAllByRole('link', { name: 'Audit log' })).toHaveLength(0);
   });
 
   it('warns owners about a failed payment anywhere in the app', async () => {
@@ -109,6 +110,10 @@ describe('AppShell', () => {
       meters: [],
     });
     expect((await screen.findAllByRole('link', { name: 'Billing' })).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: 'Audit log' })[0]).toHaveAttribute(
+      'href',
+      '/app/settings/audit',
+    );
     expect(await screen.findByText(/last payment for your plan failed/)).toBeInTheDocument();
   });
 

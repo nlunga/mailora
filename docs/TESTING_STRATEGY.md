@@ -424,6 +424,29 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
 - Mutation checks: the two-factor requirement turned off, the undo token accepted as a confirm token, SES signing as well; each caught.
 - After the independent review: `settings.test.ts` A→B→C with the attacker undoing first, a late notice sending no link, two-factor turned off only when set up around the change, the old password refused, locked accounts refused, `app_mfa_clear_for_undo` refused outside an undo; `webhooks.test.ts` held calls not spending the organisation's allowance and showing "Waiting"; `sections-brand.test.ts` no unreadable default; `mfa.test.ts` an owner without two-factor refused, two-factor status hidden from analysts; `Tabs.test.tsx` menu items out of the tab order. Mutation checks, all caught: password kept, newer undo links kept, late link sent, locked account allowed, ceiling read skipped.
 
+## Slice A: audit log and automation activity (2026-12-27)
+
+- `audit.test.ts`:
+  - entries in words, with their actor, newest first;
+  - paging through rows that share a time, without skips or repeats;
+  - filters by category (`_` taken literally), member and dates;
+  - UTC days in sessions at UTC+14 and UTC−11, and impossible days refused;
+  - each actor kind, including a former member whose email never appears;
+  - staff rows without the administrator, reason, details or address, also when not named
+    `admin.*`;
+  - `audit:read` required, no other organisation's rows, tampered cursors refused.
+- `analytics.test.ts`: automation runs entered and finished in the period and the one before,
+  contacts in a run now, the busiest automations, and no other organisation's runs.
+- `security-matrix.test.ts`: the cross-organisation snapshot includes the audit log, less the
+  victim's own export rows.
+- Web:
+  - `AuditLogPage.test.tsx`: rows, details (nested values dropped), each actor kind, older
+    entries, filters through the address, every page of members, a former member chosen in the
+    address, and members without the permission;
+  - `AnalyticsPage.test.tsx`: the automation card's figures, changes, table and quiet state, and
+    failures of older runs;
+  - `AppShell.test.tsx`: the Audit log link only for those who may read it.
+
 ## Email in tests (slice 5)
 
 - **API integration tests:**

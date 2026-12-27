@@ -56,9 +56,9 @@ _Last updated: 2026-12-27_
 
 ## Partially implemented
 
-- Audit logging: written for auth, organisation and administrator events; platform administrators read it in the portal; no viewer inside an organisation.
 - Image library (slice 11b, ADR-0022): uploads (choose or drop) and import from an https address through the webhook request guard; optimised with sharp one at a time (type from the bytes, pixel limit before decoding, 1200 px wide, metadata removed, JPEG, PNG or GIF out); stored on a disk volume served by Nginx at `/i/` or in any S3-compatible bucket; per-plan storage limit (`imageStorageMb`) on the usage page; deduplication per organisation; files of deleted images removed by a worker job; "Choose from library" in the builder, brand kits and form landing pages; images in backups. Saved sections listed without rows (AUD-126).
 - Open-findings pass (2026-12-27, ADR-0023, migrations 0039 and 0040): form, API key and outbound limits shared through PostgreSQL; webhook and automation calls limited per host; Nginx limits per session with a per-address ceiling; organisations can require two-factor sign-in; QR code at setup; undo link after an email change; contact history paging; brand kit default promotion; strict DMARC alignment respected; keyboard support for tabs and menus; pop-up focus trap; base images pinned by digest.
+- Audit log viewer and automation activity (slice A, 2026-12-27, ADR-0024, migration 0041): owners and admins read their organisation's audit log at Settings → Audit log, filtered by kind of action, member and dates, 50 entries a page; Mailora staff actions shown without the administrator, reason, details or address. The dashboard shows automation runs entered, finished, exited and failed against the previous period, contacts in a run now, and the five busiest automations; recent activity includes automations.
 - CI: workflow written; **not yet executed on GitHub**.
 
 ## Outstanding (see roadmap)
@@ -68,11 +68,17 @@ Slices still to build:
 - Load tests again on the first server (21b ran on a workstation; AUD-337 and AUD-338 were measured on a local copy only).
 - 21 (also): hardening, load tests, documentation site, deployment guides and production verification; also automation history retention (AUD-202, done), a per-host webhook rate limit (AUD-203, done), custom tracking domains and a per-IP limit for invalid tracking tokens (AUD-193), data retention.
 
-Brief features not yet assigned to a slice: platform email through provider APIs; background exports; conditional content; A/B, transactional and RSS campaigns; DKIM key and `DATA_ENCRYPTION_KEY` rotation; custom MAIL FROM (SPF alignment); bounce handling for plain SMTP providers and soft-bounce thresholds; geography in reports; automation activity on the dashboard; an audit log viewer; the user manual.
+Brief features in progress (slices A to F, 2026-12-27; A done):
+
+- B: background exports.
+- C: conditional content.
+- D: A/B, transactional and RSS campaigns.
+- E: soft-bounce thresholds, bounce handling for plain SMTP providers (a polled IMAP mailbox), custom MAIL FROM (SPF alignment), and geography in reports (DB-IP Lite, country level).
+- F: DKIM key and `DATA_ENCRYPTION_KEY` rotation, and platform email through the SES API.
 
 ## Known defects / open findings
 
-Open: none. Partly fixed: AUD-250 (P3; Paystack's webhook header and event names still to confirm with test keys). Accepted (environment): AUD-002 (this workstation's Node 22.12). Fixed in the open-findings pass (2026-12-27): AUD-037, AUD-055, AUD-131, AUD-134, AUD-177, AUD-178, AUD-183, AUD-203, AUD-228, AUD-229, AUD-235, AUD-311, AUD-339, AUD-373, AUD-387, AUD-399, AUD-400, AUD-451, and its review findings AUD-453 to AUD-462 (AUD-463 accepted, AUD-464 no change); AUD-465 (a test that failed one run in three). Accepted (slice 21d): AUD-372. Mitigated: AUD-010, AUD-032, AUD-166 (slice 13), AUD-193 (slice 15), AUD-303 (slice 20). Fixed 2026-12-27: AUD-161 and its review findings AUD-436 to AUD-440 (AUD-441 accepted); AUD-202 and AUD-234 with their review findings AUD-442 to AUD-452 (AUD-445 and AUD-447 mitigated, AUD-446 and AUD-449 accepted).
+Open: none. Fixed in slice A (2026-12-27): AUD-466 to AUD-474, and AUD-475 partly fixed (the rest accepted). Partly fixed: AUD-250 (P3; Paystack's webhook header and event names still to confirm with test keys). Accepted (environment): AUD-002 (this workstation's Node 22.12). Fixed in the open-findings pass (2026-12-27): AUD-037, AUD-055, AUD-131, AUD-134, AUD-177, AUD-178, AUD-183, AUD-203, AUD-228, AUD-229, AUD-235, AUD-311, AUD-339, AUD-373, AUD-387, AUD-399, AUD-400, AUD-451, and its review findings AUD-453 to AUD-462 (AUD-463 accepted, AUD-464 no change); AUD-465 (a test that failed one run in three). Accepted (slice 21d): AUD-372. Mitigated: AUD-010, AUD-032, AUD-166 (slice 13), AUD-193 (slice 15), AUD-303 (slice 20). Fixed 2026-12-27: AUD-161 and its review findings AUD-436 to AUD-440 (AUD-441 accepted); AUD-202 and AUD-234 with their review findings AUD-442 to AUD-452 (AUD-445 and AUD-447 mitigated, AUD-446 and AUD-449 accepted).
 Mitigated (slice 9): AUD-092, AUD-095. Mitigated (slice 11): AUD-125. Accepted (slice 11b): AUD-415, AUD-416, AUD-417, AUD-418, AUD-433, AUD-434. Fixed (slice 11b review): AUD-421 (P1), AUD-422 (P2), AUD-423 to AUD-432, AUD-435. Accepted: AUD-349 (VitePress pre-release), AUD-001, AUD-004 (kept for now by the owner, 2026-12-25), AUD-251, AUD-267, AUD-269, AUD-270, AUD-277, AUD-278, AUD-279, AUD-301, AUD-302, AUD-024, AUD-039, AUD-040, AUD-054, AUD-067, AUD-068, AUD-070, AUD-072, AUD-076, AUD-091, AUD-104, AUD-107, AUD-114, AUD-118, AUD-119, AUD-129, AUD-132, AUD-135, AUD-180, AUD-227, AUD-236. No open P0, P1 or P2 (AUD-272 fixed in slice 21d). Details: [`audits/CODEBASE_AUDIT.md`](audits/CODEBASE_AUDIT.md).
 
 ## Quality gates (last run 2026-12-27)
@@ -173,6 +179,6 @@ isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time ·
 1. Confirm CI passes on GitHub.
 2. Before any real sending: self-host social icons (AUD-092); try SES in its sandbox with verified test addresses; measure delivery on the target host.
 3. Before real sending, also: set `DATA_ENCRYPTION_KEY` (backed up) and grant the worker's AWS identity the SES identity permissions; verify a real domain end to end (DNS, SES BYODKIM, a signed message checked by a receiver).
-4. Before launch, grant the first administrator with the CLI and point an uptime monitor at `/api/health/worker` (slice 20); Before launch (slice 19), confirm Paystack's webhook signature and fields with test keys (AUD-250), run `billing:sync-plans`, and give any existing customer a `manual` subscription (AUD-251). Soft-bounce thresholds. Automation activity on the dashboard.
+4. Before launch, grant the first administrator with the CLI and point an uptime monitor at `/api/health/worker` (slice 20); Before launch (slice 19), confirm Paystack's webhook signature and fields with test keys (AUD-250), run `billing:sync-plans`, and give any existing customer a `manual` subscription (AUD-251). Soft-bounce thresholds (slice E).
 5. Measure email rendering and the builder (production build) on the target VPS / modest hardware.
 6. Re-run the load tests on the server (AUD-337, AUD-338, and the new Nginx limits of AUD-339). Try `IMAGE_STORAGE=s3` against a real bucket (only a mocked client and the disk store were tested). On the first VPS: follow `docs/deployment/single-vps.md`, verify Let's Encrypt issuance and renewal, restore a backup there, re-run the load tests on a copy with no customers.

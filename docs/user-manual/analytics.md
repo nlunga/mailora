@@ -10,6 +10,12 @@ with the period before: emails sent, open and click rates, bounce, unsubscribe a
 active subscribers and contacts, with charts of emails sent and people who opened and clicked per
 day. See [Getting started](./getting-started.md#find-your-way-around).
 
+**Automation activity** shows, for the same period, how many contacts entered an automation, how
+many finished (and how many left early), how many failed, and how many are in one now. Below are
+the five automations most contacts entered, with how many of those contacts have completed so far,
+and their emails sent and the people who opened and clicked them since each was published. When no contact went through an automation, it says so.
+**Recent activity** includes automations being published, paused and resumed.
+
 ## Reports
 
 **Reports** compares campaigns and audiences over a **Date range**.
