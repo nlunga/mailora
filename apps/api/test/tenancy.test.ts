@@ -227,6 +227,9 @@ describe('schema guards', () => {
       platform_admins: [],
       // Two-factor secrets and recovery-code hashes: functions only (slice 22b).
       user_mfa: [],
+      // Kept by triggers (AUD-337): read only.
+      audience_counts: ['SELECT'],
+      audience_count_changes: ['SELECT'],
       user_recovery_codes: [],
       billing_events: [],
       form_confirmation_limits: [],

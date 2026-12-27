@@ -239,6 +239,20 @@
       "when": 1798355641576,
       "tag": "0033_two_factor_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798359674954,
+      "tag": "0034_contact_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798359705580,
+      "tag": "0035_audience_counts",
+      "breakpoints": true
     }
   ]
 }

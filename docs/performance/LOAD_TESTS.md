@@ -4,16 +4,16 @@ Measured on 2026-12-26 against the production stack (`deploy/compose.yaml`) with
 pinned to two CPU cores to stand in for the 2 vCPU / 2 GB minimum server (brief §2). The tools and
 how to re-run them are in [`loadtest/README.md`](../../loadtest/README.md).
 
-The runs found four defects, all fixed in this slice, and two costs left for later:
+The runs found four defects, all fixed in this slice, and two costs fixed later (2026-12-27):
 
-| Finding | What the load showed                                                                                                                                     | Change                                                                   | Effect                                                                       |
-| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| AUD-333 | The first large import into a new database slowed as it went: the contact "touch" trigger walked the organisation's contacts for every batch of 500      | Migration 0028: the triggers update by primary key                       | 100,000-row import 90.0 s → 54.7 s; batch cost no longer grows with the size |
-| AUD-334 | Every list sorted all of an organisation's rows to show one page: the descending indexes were `NULLS LAST`, the queries `DESC` (which means NULLS FIRST) | Migration 0029: indexes rebuilt as plain `DESC`; a schema test guards it | First page of contacts 72 → 12 ms; 50 users p95 708 → 112 ms                 |
-| AUD-335 | PostgreSQL was capped at one core and saturated there while the API used a fifth of one                                                                  | `deploy/compose.yaml`: no CPU cap on PostgreSQL, double CPU weight       | Capacity 68.6 → 109.6 requests a second                                      |
-| AUD-336 | Two requests failed (HTTP 500) at 300 users: concurrent parallel hash joins filled `/dev/shm`                                                            | `max_parallel_workers_per_gather = 0` on 2 vCPU                          | No errors in any later run                                                   |
-| AUD-337 | The audience list recounts every membership on each call (about 110 ms at 120,000 contacts), the largest database cost in the user mix                   | Open                                                                     |                                                                              |
-| AUD-338 | Contact search scans every contact (a `LIKE '%term%'`, about 47 ms at 120,000)                                                                           | Open                                                                     |                                                                              |
+| Finding | What the load showed                                                                                                                                     | Change                                                                                   | Effect                                                                                |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| AUD-333 | The first large import into a new database slowed as it went: the contact "touch" trigger walked the organisation's contacts for every batch of 500      | Migration 0028: the triggers update by primary key                                       | 100,000-row import 90.0 s → 54.7 s; batch cost no longer grows with the size          |
+| AUD-334 | Every list sorted all of an organisation's rows to show one page: the descending indexes were `NULLS LAST`, the queries `DESC` (which means NULLS FIRST) | Migration 0029: indexes rebuilt as plain `DESC`; a schema test guards it                 | First page of contacts 72 → 12 ms; 50 users p95 708 → 112 ms                          |
+| AUD-335 | PostgreSQL was capped at one core and saturated there while the API used a fifth of one                                                                  | `deploy/compose.yaml`: no CPU cap on PostgreSQL, double CPU weight                       | Capacity 68.6 → 109.6 requests a second                                               |
+| AUD-336 | Two requests failed (HTTP 500) at 300 users: concurrent parallel hash joins filled `/dev/shm`                                                            | `max_parallel_workers_per_gather = 0` on 2 vCPU                                          | No errors in any later run                                                            |
+| AUD-337 | The audience list recounts every membership on each call (about 110 ms at 120,000 contacts), the largest database cost in the user mix                   | Migration 0035 (2026-12-27, ADR-0021): changes appended by triggers, folded every minute | Read in 0.1 ms at any size (measured on a local copy, not re-run on the stack)        |
+| AUD-338 | Contact search scans every contact (a `LIKE '%term%'`, about 47 ms at 120,000)                                                                           | Migration 0034 (2026-12-27, ADR-0021): search by prefix on pattern indexes               | 0.2–1 ms, worst seen 11 ms, instead of 40–74 ms (local copy, not re-run on the stack) |
 
 **Memory was never the limit.** No container was killed or restarted in any run. The highest use
 against its limit was PostgreSQL's (462 of 512 MB), most of it reclaimable page cache. Under every
@@ -176,8 +176,8 @@ still gets one of the two cores (AUD-341).
 - **Memory fits** with room: the limits total about 1.5 GB, and under load the containers used
   under 700 MB together.
 - **CPU is the first limit**, and it is PostgreSQL's. About 105–110 API requests a second on the test
-  machine; perhaps half that on a typical VPS. Fixing AUD-337 and AUD-338 is the next step before
-  more hardware.
+  machine; perhaps half that on a typical VPS. Fixing AUD-337 and AUD-338 was the next step before
+  more hardware (done 2026-12-27, ADR-0021; not yet re-measured on the stack).
 - **Imports and sending are paced by design** (one import batch at a time; the provider's sending
   rate), so neither takes the server from interactive use.
 - Grow as [Resources and scaling](../deployment/scaling.md) describes; the first sign to watch is

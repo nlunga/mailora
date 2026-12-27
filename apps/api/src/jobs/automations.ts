@@ -127,7 +127,7 @@ async function finishRun(
     where organisation_id = ${organisationId} and id = ${runId}`);
 }
 
-/** Lock the run if it is still due, with what its steps need. */
+/** Lock the run and its contact if the run is still due, with what its steps need. */
 async function lockDueRun(tx: Transaction, organisationId: string, runId: number) {
   const [run] = (
     await tx.execute<RunRow>(sql`
@@ -145,7 +145,10 @@ async function lockDueRun(tx: Transaction, organisationId: string, runId: number
       join contacts c on c.organisation_id = r.organisation_id and c.id = r.contact_id
       where r.organisation_id = ${organisationId} and r.id = ${runId}
         and r.status in ('active', 'waiting') and r.wake_at <= now()
-      for update of r skip locked`)
+      -- The contact too, as the other membership writers do (AUD-051): its
+      -- email status stays as read until the step commits (ADR-0021). A run
+      -- whose contact is busy waits for the next tick.
+      for update of r, c skip locked`)
   ).rows;
   return run ?? null;
 }

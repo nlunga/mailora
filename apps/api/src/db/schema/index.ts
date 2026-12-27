@@ -315,6 +315,19 @@ export const contacts = pgTable(
     /** Address-level deliverability state; overrides every audience subscription. */
     emailStatus: contactEmailStatus('email_status').notNull().default('active'),
     emailStatusChangedAt: timestamp('email_status_changed_at', { withTimezone: true }),
+    /**
+     * Search keys (AUD-338), kept by PostgreSQL: lower() is not leakproof, so
+     * an index on an expression is never used under FORCE RLS, but one on a
+     * stored column is. Search is "starts with" (starts_with is leakproof).
+     */
+    emailDomain: text('email_domain').generatedAlwaysAs(sql`split_part(email, '@', 2)`),
+    // Runs of white space become one space, as the search term's do (filters.ts).
+    searchName: text('search_name').generatedAlwaysAs(
+      sql`lower(btrim(regexp_replace(coalesce(first_name, '') || ' ' || coalesce(last_name, ''), '[[:space:]]+', ' ', 'g')))`,
+    ),
+    searchLastName: text('search_last_name').generatedAlwaysAs(
+      sql`lower(btrim(regexp_replace(last_name, '[[:space:]]+', ' ', 'g')))`,
+    ),
     ...timestamps,
   },
   (t) => [
@@ -332,7 +345,71 @@ export const contacts = pgTable(
       .on(t.organisationId, t.emailStatus)
       .where(sql`${t.emailStatus} <> 'active'`),
     // No trigram indexes: LIKE operators are not leakproof, so PostgreSQL will
-    // not use them as index conditions on a FORCE RLS table (AUD-047).
+    // not use them as index conditions on a FORCE RLS table (AUD-047). Search
+    // is by prefix instead: starts_with is leakproof and becomes a range on
+    // these pattern indexes (AUD-338).
+    index('contacts_org_email_prefix_idx').on(t.organisationId, t.email.op('text_pattern_ops')),
+    index('contacts_org_domain_prefix_idx').on(
+      t.organisationId,
+      t.emailDomain.op('text_pattern_ops'),
+    ),
+    index('contacts_org_name_prefix_idx').on(t.organisationId, t.searchName.op('text_pattern_ops')),
+    index('contacts_org_last_name_prefix_idx').on(
+      t.organisationId,
+      t.searchLastName.op('text_pattern_ops'),
+    ),
+  ],
+);
+
+/**
+ * Audience counts (AUD-337, ADR-0021), by effective state: the subscription
+ * status, or `bounced` / `suppressed` when the contact's address is. Triggers
+ * on audience_memberships and contacts only append to
+ * `audience_count_changes` (no counter rows are locked, so writers never wait
+ * for or deadlock on each other); a job folds the changes into these totals
+ * every minute. The audience list reads both. The app role may only read.
+ */
+const countStateCheck = (name: string, column: unknown) =>
+  check(name, sql`${column} in ('subscribed', 'pending', 'unsubscribed', 'bounced', 'suppressed')`);
+
+export const audienceCounts = pgTable(
+  'audience_counts',
+  {
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    audienceId: uuid('audience_id')
+      .notNull()
+      .references(() => audiences.id, { onDelete: 'cascade' }),
+    state: text('state').notNull(),
+    members: bigint('members', { mode: 'number' }).notNull().default(0),
+  },
+  (t) => [
+    primaryKey({ name: 'audience_counts_pkey', columns: [t.audienceId, t.state] }),
+    index('audience_counts_org_idx').on(t.organisationId),
+    countStateCheck('audience_counts_state_check', t.state),
+  ],
+);
+
+/**
+ * Changes not yet folded into `audience_counts`. No foreign key on the
+ * audience: a change for an audience being deleted must not fail the write
+ * that made it (the fold drops changes of audiences that are gone).
+ */
+export const audienceCountChanges = pgTable(
+  'audience_count_changes',
+  {
+    id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    audienceId: uuid('audience_id').notNull(),
+    state: text('state').notNull(),
+    delta: bigint('delta', { mode: 'number' }).notNull(),
+  },
+  (t) => [
+    index('audience_count_changes_org_idx').on(t.organisationId),
+    countStateCheck('audience_count_changes_state_check', t.state),
   ],
 );
 

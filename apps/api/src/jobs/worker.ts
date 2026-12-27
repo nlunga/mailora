@@ -30,6 +30,7 @@ import {
   WEBHOOK_TICK_CRON,
   WEBHOOK_TICK_KEY,
   SESSION_CLEANUP_CRON,
+  AUDIENCE_COUNTS_CRON,
   PLATFORM_MONITOR_CRON,
   createQueueClient,
   ensureQueues,
@@ -43,6 +44,7 @@ import {
   type BillingEventJob,
   type JobSender,
 } from './queue.js';
+import { foldAudienceCounts } from './audience-counts.js';
 import { handleBillingTick } from './billing.js';
 import { errorCode, recordPlatformError } from '../lib/platform-errors.js';
 import {
@@ -375,6 +377,17 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
     },
   );
 
+  await boss.work(
+    QUEUES.audienceCounts.name,
+    { localConcurrency: 1, batchSize: 1, pollingIntervalSeconds: options.pollingIntervalSeconds },
+    async ([job]) => {
+      if (!job) return;
+      const outcome = await foldAudienceCounts(options.db);
+      if (outcome.truncated) logger.warn({ jobId: job.id, ...outcome }, 'audience counts backlog');
+      return outcome;
+    },
+  );
+
   const automationTimer = options.automations
     ? await startAutomations(boss, options, options.automations, schedule)
     : null;
@@ -390,6 +403,7 @@ export async function startWorker(options: WorkerOptions): Promise<WorkerHandle>
   if (schedule) {
     await boss.schedule(QUEUES.analyticsRollup.name, ANALYTICS_ROLLUP_CRON);
     await boss.schedule(QUEUES.sessionCleanup.name, SESSION_CLEANUP_CRON);
+    await boss.schedule(QUEUES.audienceCounts.name, AUDIENCE_COUNTS_CRON);
   }
 
   logger.info({ queues: Object.values(QUEUES).map((q) => q.name) }, 'worker started');

@@ -12,6 +12,7 @@
     "coverage": "vitest run --coverage",
     "db:generate": "npm run build -w @mailora/shared && drizzle-kit generate",
     "db:migrate": "tsx --conditions=source --env-file-if-exists=../../.env src/db/migrate.ts",
+    "counts:rebuild": "tsx --conditions=source --env-file-if-exists=../../.env src/db/rebuild-counts.ts",
     "dev:worker": "tsx watch --conditions=source --env-file-if-exists=../../.env src/worker.ts",
     "start:worker": "node dist/worker.js",
     "db:pgboss-sql": "tsx scripts/pgboss-sql.ts",

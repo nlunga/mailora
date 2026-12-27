@@ -23,6 +23,11 @@ async function publishedForm(page: Page, label: string) {
   await page.getByRole('button', { name: 'New form' }).click();
   const dialog = page.getByRole('dialog', { name: 'New form' });
   await dialog.getByRole('textbox', { name: 'Name' }).fill('Footer sign-up');
+  // The dialog picks the first audience once the list has loaded; creating
+  // before that leaves the form without one and publishing refuses it.
+  await expect(dialog.getByRole('combobox', { name: 'Audience people subscribe to' })).toHaveValue(
+    /.+/,
+  );
   await dialog.getByRole('button', { name: 'Create form' }).click();
 
   // Edit the heading: the preview follows; publishing waits for the save.

@@ -27,7 +27,7 @@ The list shows how many people are subscribed, pending and unsubscribed in each.
 
 ## Find contacts
 
-**Contacts** lists everyone. Narrow it with **Search** (email or name), **Audience**, **Status**,
+**Contacts** lists everyone. Narrow it with **Search** (the start of an email address, its domain, a first name with the last name, or a last name: `ada`, `gmail`, `ada love` and `lovelace` all find ada@gmail.com, Ada Lovelace; text in the middle of a word does not match), **Audience**, **Status**,
 **Tag** and **Segment**.
 
 ![The contacts list](../screenshots/contacts/contacts-desktop.png)

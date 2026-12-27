@@ -73,29 +73,38 @@ export async function taxonomyRoutes(app: FastifyInstance): Promise<void> {
           .where(eq(audiences.organisationId, organisationId))
           .orderBy(asc(sql`lower(${audiences.name})`))
           .limit(CONTACT_LIMITS.audiences);
-        // One grouped pass over the (organisation, audience, status) index.
-        const counts = await tx.execute<{
+        // Kept by triggers (AUD-337, ADR-0021): folded totals by effective
+        // state, plus the changes not yet folded (a minute's worth).
+        const kept = await tx.execute<{
           audience_id: string;
           state: SubscriberState;
-          n: number;
-        }>(sql`
-          select m.audience_id,
-                 case when c.email_status = 'active' then m.status::text else c.email_status::text end as state,
-                 count(*)::int as n
-            from audience_memberships m
-            join contacts c on c.organisation_id = m.organisation_id and c.id = m.contact_id
-           where m.organisation_id = ${organisationId}
-           group by 1, 2`);
+          members: string;
+        }>(sql`select audience_id, state, sum(members)::bigint as members
+                 from (select audience_id, state, members from audience_counts
+                        where organisation_id = ${organisationId}
+                       union all
+                       select audience_id, state, delta from audience_count_changes
+                        where organisation_id = ${organisationId}) k
+                group by 1, 2`);
         const empty = () =>
           Object.fromEntries(SUBSCRIBER_STATES.map((s) => [s, 0])) as Record<
             SubscriberState,
             number
           >;
         const byAudience = new Map<string, Record<SubscriberState, number>>();
-        for (const r of counts.rows) {
-          const entry = byAudience.get(r.audience_id) ?? empty();
-          entry[r.state] = r.n;
-          byAudience.set(r.audience_id, entry);
+        for (const r of kept.rows) {
+          const counts = byAudience.get(r.audience_id) ?? empty();
+          byAudience.set(r.audience_id, counts);
+          const members = Number(r.members);
+          if (members < 0) {
+            // Drift (something changed memberships around the triggers): show
+            // zero, and say so; audience_counts_rebuild repairs it.
+            request.log.warn(
+              { audienceId: r.audience_id, state: r.state, members },
+              'negative audience count',
+            );
+          }
+          counts[r.state] = Math.max(0, members);
         }
         return rows.map((a) => ({
           id: a.id,

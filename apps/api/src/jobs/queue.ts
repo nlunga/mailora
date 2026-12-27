@@ -89,6 +89,18 @@ export const QUEUES = {
       deleteAfterSeconds: 24 * 3600,
     },
   },
+  audienceCounts: {
+    name: 'maintenance.audience-counts',
+    options: {
+      // Folds audience count changes into the totals every minute (ADR-0021);
+      // one at a time. A missed run only leaves more for the next: the
+      // audience list adds unfolded changes itself.
+      policy: 'singleton',
+      retryLimit: 0,
+      expireInSeconds: 10 * 60,
+      deleteAfterSeconds: 3600,
+    },
+  },
   automationTick: {
     name: 'automations.tick',
     options: {
@@ -207,6 +219,9 @@ export const ANALYTICS_ROLLUP_CRON = '*/5 * * * *';
 export const AUTOMATION_TICK_CRON = '* * * * *';
 export const AUTOMATION_SWEEP_CRON = '* * * * *';
 export const AUTOMATION_TICK_KEY = 'automations';
+
+/** Audience count changes folded every minute (ADR-0021). */
+export const AUDIENCE_COUNTS_CRON = '* * * * *';
 
 /** Hourly, at a minute chosen to avoid the top-of-hour cron rush. */
 export const SESSION_CLEANUP_CRON = '17 * * * *';

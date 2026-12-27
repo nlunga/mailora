@@ -345,18 +345,28 @@ describe('contacts', () => {
 });
 
 describe('contact list', () => {
-  it('searches email and names literally (wildcards escaped)', async () => {
+  it('searches by the start of the email, its domain, the name or the last name (AUD-338)', async () => {
     const { api } = await tenant();
     await contact(api, { email: 'grace@navy.mil', firstName: 'Grace', lastName: 'Hopper' });
     await contact(api, { email: 'ada@engines.example', firstName: 'Ada', lastName: 'Lovelace' });
     await contact(api, { email: 'pct@example.com', firstName: '100% Real' });
     await contact(api, { email: 'under_score@example.com' });
     const emails = async (q: string) =>
-      (await list(api, `?search=${encodeURIComponent(q)}`)).items.map((c) => c.email);
-    expect(await emails('NAVY')).toEqual(['grace@navy.mil']);
-    expect(await emails('ada love')).toEqual(['ada@engines.example']);
-    expect(await emails('%')).toEqual(['pct@example.com']);
-    expect(await emails('_')).toEqual(['under_score@example.com']);
+      (await list(api, `?search=${encodeURIComponent(q)}`)).items.map((c) => c.email).sort();
+    expect(await emails('GRACE@')).toEqual(['grace@navy.mil']); // the address
+    expect(await emails('navy')).toEqual(['grace@navy.mil']); // the domain
+    expect(await emails('@NAVY.m')).toEqual(['grace@navy.mil']); // typed with its @
+    expect(await emails('  ada   love ')).toEqual(['ada@engines.example']); // "first last"
+    expect(await emails('hop')).toEqual(['grace@navy.mil']); // the last name
+    expect(await emails('example')).toEqual(['pct@example.com', 'under_score@example.com']);
+    // Literal text, no wildcards.
+    expect(await emails('100%')).toEqual(['pct@example.com']);
+    expect(await emails('under_')).toEqual(['under_score@example.com']);
+    expect(await emails('%')).toEqual([]);
+    expect(await emails('_')).toEqual([]);
+    // Not the middle of a word.
+    expect(await emails('race')).toEqual([]);
+    expect(await emails('elace')).toEqual([]);
   });
 
   it('filters by tag, audience and subscriber state', async () => {

@@ -2,12 +2,12 @@
 
 _Last updated: 2026-12-27_
 
-|                               |                                                                                                                                                                                                                                                                                                                                                          |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                                                                                                                                                                                                                                                                  |
-| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                                                                                                                                                                                                                                                                  |
-| Branch / last verified commit | `main` / `81d88ae` (slices 1–21c, pushed)                                                                                                                                                                                                                                                                                                                |
-| Current phase                 | Slices 1–21d delivered (21d committed as `37a369a`); slice 22a (account settings and organisation rename) committed as `24042bf`; slice 22b (two-factor sign-in, closes AUD-362) done, self-reviewed and independently reviewed (approve with follow-ups, all addressed); uncommitted. Not production-ready yet: see `docs/quality/RELEASE_READINESS.md` |
+|                               |                                                                                                                                                                                                                                                                            |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Canonical repository          | `https://github.com/nlunga/mailora.git`                                                                                                                                                                                                                                    |
+| Local checkout                | `/Users/innocent/Development/ReactJS/mailora`, Git initialised in place                                                                                                                                                                                                    |
+| Branch / last verified commit | `main` / `81d88ae` (slices 1–21c, pushed)                                                                                                                                                                                                                                  |
+| Current phase                 | Slices 1–21d delivered (21d committed as `37a369a`); slice 22a (account settings and organisation rename) committed as `24042bf`; slice 22b (two-factor sign-in, closes AUD-362) committed as `d5a7402`. Not production-ready yet: see `docs/quality/RELEASE_READINESS.md` |
 
 ## Implemented and verified
 
@@ -22,7 +22,7 @@ _Last updated: 2026-12-27_
 - Platform email (slice 5): SMTP transport (MailHog/Mailpit locally; any SMTP provider in production, TLS required), queued through pg-boss with id-only payloads; HTML + text templates.
 - Email verification (banner + resend), password reset (signs out everywhere; change notice), invitations (email link, role assignment via `canAssignRole`, resend/revoke, accept signed in or with a new account), member role changes, removal and leaving with a last-owner guarantee.
 - Password hashes no longer readable by the app role (AUD-022); the startup check refuses production if that drifts.
-- Contacts and audiences (slice 6): audiences with counts by subscriber state; contacts with typed custom fields, tags, per-audience subscription status and address suppression; append-only history including consent; keyset-paged list with search and filters; bulk actions (up to 500); consent attestation for manual subscribes; unsubscribes permanent for team actions; hashed per-organisation suppression list that survives deletion. Members list paginated (AUD-011).
+- Contacts and audiences (slice 6): audiences with counts by subscriber state; contacts with typed custom fields, tags, per-audience subscription status and address suppression; append-only history including consent; keyset-paged list with search and filters; bulk actions (up to 500); consent attestation for manual subscribes; unsubscribes permanent for team actions; hashed per-organisation suppression list that survives deletion. Members list paginated (AUD-011). Audience counts kept by triggers and contact search by prefix of the email, domain or name through indexes (AUD-337, AUD-338; ADR-0021).
 - CSV import and export (slice 7):
   - Import: streamed upload (comma, semicolon, tab or pipe; size, row, column and cell limits) into RLS-protected staging; column mapping with suggested targets and a preview checked by the shared validator; background import in batches of 500 that can resume after a failure or be cancelled; duplicate and invalid rows reported in a downloadable problem CSV.
   - Import rules: existing memberships are never changed, listed addresses come back suppressed, and subscribed imports need consent attestation.
@@ -63,7 +63,7 @@ _Last updated: 2026-12-27_
 
 Slices still to build:
 
-- 21d: security test pass, coverage report, release-readiness review. Load tests again on the first server (21b ran on a workstation).
+- Load tests again on the first server (21b ran on a workstation; AUD-337 and AUD-338 were measured on a local copy only).
 - 21 (also): hardening, load tests, documentation site, deployment guides and production verification; also automation history retention (AUD-202), a per-host webhook rate limit (AUD-203), custom tracking domains and a per-IP limit for invalid tracking tokens (AUD-193), data retention.
 - 11b: image uploads, image library and optimisation (AUD-120, AUD-126).
 
@@ -71,10 +71,12 @@ Brief features not yet assigned to a slice: platform email through provider APIs
 
 ## Known defects / open findings
 
-Open: AUD-002, AUD-126, AUD-161, AUD-250, AUD-337, AUD-338 (P3); AUD-055, AUD-131, AUD-134, AUD-177, AUD-178, AUD-183, AUD-202, AUD-203, AUD-228, AUD-229, AUD-234, AUD-235, AUD-311, AUD-339, AUD-373, AUD-387, AUD-399, AUD-400 (P4). Partly fixed: AUD-037 (P4). Accepted (slice 21d): AUD-372. Mitigated: AUD-010, AUD-032, AUD-166 (slice 13), AUD-193 (slice 15), AUD-303 (slice 20).
+Open: AUD-002, AUD-126, AUD-161, AUD-250 (P3); AUD-055, AUD-131, AUD-134, AUD-177, AUD-178, AUD-183, AUD-202, AUD-203, AUD-228, AUD-229, AUD-234, AUD-235, AUD-311, AUD-339, AUD-373, AUD-387, AUD-399, AUD-400 (P4). Partly fixed: AUD-037 (P4). Accepted (slice 21d): AUD-372. Mitigated: AUD-010, AUD-032, AUD-166 (slice 13), AUD-193 (slice 15), AUD-303 (slice 20).
 Mitigated (slice 9): AUD-092, AUD-095. Mitigated (slice 10): AUD-120. Mitigated (slice 11): AUD-125. Accepted: AUD-349 (VitePress pre-release), AUD-001, AUD-004 (kept for now by the owner, 2026-12-25), AUD-251, AUD-267, AUD-269, AUD-270, AUD-277, AUD-278, AUD-279, AUD-301, AUD-302, AUD-024, AUD-039, AUD-040, AUD-054, AUD-067, AUD-068, AUD-070, AUD-072, AUD-076, AUD-091, AUD-104, AUD-107, AUD-114, AUD-118, AUD-119, AUD-129, AUD-132, AUD-135, AUD-180, AUD-227, AUD-236. No open P0, P1 or P2 (AUD-272 fixed in slice 21d). Details: [`audits/CODEBASE_AUDIT.md`](audits/CODEBASE_AUDIT.md).
 
 ## Quality gates (last run 2026-12-27)
+
+AUD-337 and AUD-338, after the review fixes: `npm run check` passed (1,090 tests: email 33, shared 121, api 708, web 228; 2 opt-in skips); `npm run e2e` 53 passed, 5 skipped by design (an earlier run failed once in `forms.spec.ts`: the test created a form before the audience list had loaded, so the form had no audience; the test now waits for it); `npm run docs:build` and `format:check` pass; `db:generate` finds no schema drift. Sixteen mutation checks in all, each caught.
 
 Slice 22b, after the review fixes: `npm run check` passed (1,082 tests: email 33, shared 121, api 700, web 228; 2 opt-in skips); `npm run e2e` 53 passed, 5 skipped by design; `npm run docs:build` passed; 20 mutation checks caught.
 
@@ -150,6 +152,8 @@ isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time ·
 2026-12-26 slice 21b: self-review of the load-test findings and fixes (AUD-333–336 fixed, AUD-337–339 open). Independent review: approve with follow-ups; six P3s and three P4s (AUD-340–348), all fixed and verified, not re-reviewed.
 2026-12-26 slice 21d: self-review with mutation checks (AUD-272, AUD-332, AUD-371 fixed; AUD-372 accepted; AUD-373 open; AUD-012 closed, AUD-058 superseded). Independent review: approve with follow-ups; AUD-374–385 fixed (two of them, AUD-384 and AUD-385, intermittent automation-page faults found on the E2E re-run).
 
+2026-12-27 AUD-337 and AUD-338: self-review with seven mutation checks, each caught; measured on a local 150,000-contact copy. Independent review: approve with follow-ups; four P3s and four P4s (AUD-407–414), all fixed (counts redesigned as appended changes folded every minute; nine more mutation checks, each caught), not re-reviewed.
+
 2026-12-26 slice 21c: self-review (AUD-350–361 fixed, AUD-349 accepted, AUD-362 open). Independent review: approve with follow-ups; four P3s and four P4s (AUD-363–370), all fixed and verified by tests, not re-reviewed.
 
 ## Local environment notes
@@ -166,4 +170,4 @@ isolation · ADR-0004 server-side sessions · ADR-0005 segments at query time ·
 3. Before real sending, also: set `DATA_ENCRYPTION_KEY` (backed up) and grant the worker's AWS identity the SES identity permissions; verify a real domain end to end (DNS, SES BYODKIM, a signed message checked by a receiver).
 4. Before launch, grant the first administrator with the CLI and point an uptime monitor at `/api/health/worker` (slice 20); Before launch (slice 19), confirm Paystack's webhook signature and fields with test keys (AUD-250), run `billing:sync-plans`, and give any existing customer a `manual` subscription (AUD-251). Soft-bounce thresholds. Automation activity on the dashboard. Slice 11b: image uploads and library (AUD-120), saved sections listed without rows (AUD-126).
 5. Measure email rendering and the builder (production build) on the target VPS / modest hardware.
-6. Slice 22b: commit and push with approval. Decide on a QR code for setup (AUD-399). Performance: AUD-337 (audience counts) and AUD-338 (contact search) before more hardware. On the first VPS: follow `docs/deployment/single-vps.md`, verify Let's Encrypt issuance and renewal, pin image digests (AUD-311), restore a backup there, re-run the load tests on a copy with no customers.
+6. Decide on a QR code for setup (AUD-399). AUD-337 and AUD-338 (ADR-0021) done and reviewed, uncommitted: commit with approval; re-run the load tests on the server to confirm. On the first VPS: follow `docs/deployment/single-vps.md`, verify Let's Encrypt issuance and renewal, pin image digests (AUD-311), restore a backup there, re-run the load tests on a copy with no customers.

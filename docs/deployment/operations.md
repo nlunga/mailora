@@ -164,6 +164,7 @@ created by the worker itself; there is nothing to add to cron for them:
 | `platform.monitor`                                          | every 5 minutes                             | Resource snapshot, warnings, admin alert emails              |
 | `billing.tick`                                              | every 5 minutes                             | Subscription syncs, grace periods, expired checkouts         |
 | `maintenance.session-cleanup`                               | hourly at :17                               | Expired sessions and tokens; old logs; sending-domain checks |
+| `maintenance.audience-counts`                               | every minute                                | Folds audience count changes into the totals (ADR-0021)      |
 | `campaigns.dispatch`, `campaigns.deliver`                   | when a campaign is scheduled or sent        | Delivery in ~30-second slices                                |
 | `email.platform`, `contacts.import`, `campaigns.test-email` | on request                                  | Platform email, imports, test emails                         |
 
@@ -219,3 +220,15 @@ docker compose exec postgres psql -U postgres -d mailora -c "
 
 `campaign_recipients`, `contact_events` and `automation_run_steps` grow with sending; old request
 logs, sessions, platform errors and finished webhook deliveries are purged by the hourly cleanup.
+
+### Audience counts
+
+The audience list's counts are kept by database triggers (ADR-0021). Only a change made around them
+(manual SQL on memberships, `TRUNCATE`, disabled triggers) can make them wrong; a negative figure is
+shown as zero and logged as `negative audience count`. To recount, for all organisations or one:
+
+```bash
+docker compose run --rm migrate node dist/db/rebuild-counts.js [organisation-id]
+```
+
+It takes about 150 ms per 150,000 memberships and is safe while the application runs.

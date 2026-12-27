@@ -119,7 +119,7 @@ export default function ContactsPage() {
         <TextField
           label="Search"
           type="search"
-          placeholder="Email or name"
+          placeholder="Start of email, domain or name"
           value={searchText}
           onChange={(e) => {
             setSearchText(e.target.value);

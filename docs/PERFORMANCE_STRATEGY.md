@@ -293,8 +293,10 @@ read the figures as relative):
 | Capacity, straight to the API                                | 68.6 → **109.6 requests/s** (no pauses) with PostgreSQL uncapped and weighted (AUD-335, AUD-341); 0 errors |
 | Peak memory under any load: postgres / api / worker / nginx  | 462 / 116 / 173 / 10 MB (limits 512 / 448 / 512 / 64); no OOM kills                                        |
 
-- PostgreSQL's CPU is the first limit on 2 vCPU. Its largest costs in the user mix are the audience
-  list's counts (AUD-337) and contact search (AUD-338), both still linear in the organisation's size.
+- PostgreSQL's CPU is the first limit on 2 vCPU. Its two largest costs in the user mix, the audience
+  list's counts (AUD-337) and contact search (AUD-338), no longer grow with the organisation: counts
+  are kept by triggers and search uses prefix indexes (ADR-0021). The capacity figures above predate
+  that and were not re-run.
 - PostgreSQL has no CPU cap and double CPU weight (`cpu_shares: 2048`): caps are ceilings, so the
   weight is what keeps it a core when the api and worker are busy (AUD-341).
 - Parallel query is off (`max_parallel_workers_per_gather = 0`): on two cores it only made

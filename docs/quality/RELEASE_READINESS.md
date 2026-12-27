@@ -46,8 +46,6 @@ Open P3 findings:
 | ------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | AUD-250 | Paystack's webhook signature and fields are implemented from the documentation, not yet seen live  | Must do before taking payments: test keys                                                              |
 | AUD-161 | A bounce for a contact deleted meanwhile suppresses nothing, so a re-import could mail the address | Schedule: keep a hashed suppression list                                                               |
-| AUD-337 | The audience list counts every membership on each call (about 110 ms at 120,000 contacts)          | Schedule before large customers                                                                        |
-| AUD-338 | Contact search reads every contact (about 47 ms at 120,000)                                        | Schedule before large customers                                                                        |
 | AUD-126 | The builder loads every saved section with its content (up to about 5 MB)                          | Schedule with the image library (slice 11b)                                                            |
 | AUD-362 | Account settings and two-factor sign-in                                                            | Done in slices 22a and 22b. Left: QR code for setup (AUD-399), requiring it per organisation (AUD-400) |
 | AUD-002 | Local Node version below ESLint's stated floor (development machine only)                          | Accept                                                                                                 |
@@ -58,8 +56,8 @@ the restore guide says how to re-apply them, or back up more often).
 The 52 open, accepted or partly fixed P4 findings are listed in the [audit](../audits/CODEBASE_AUDIT.md);
 none affects another organisation's data or a member's permissions.
 
-Features from the brief not built yet (see the [project status](../PROJECT_STATUS.md)): two-factor
-sign-in for ordinary accounts, platform email through provider APIs, background exports,
+Features from the brief not built yet (see the [project status](../PROJECT_STATUS.md)): platform
+email through provider APIs, background exports,
 conditional content, A/B, transactional and RSS campaigns, image uploads, key rotation.
 
 ## Before go-live, in order
@@ -72,5 +70,6 @@ conditional content, A/B, transactional and RSS campaigns, image uploads, key ro
 5. Verify a real sending domain end to end and send through SES's sandbox to test addresses;
    self-host the social icons (AUD-092).
 6. Confirm Paystack with test keys (AUD-250) and run `billing:sync-plans`.
-7. Measure email rendering and the builder on the server.
+7. Measure email rendering and the builder on the server, and re-run the load tests there (slice 21b
+   ran on a workstation; the AUD-337 and AUD-338 fixes were measured on a local copy only).
 8. The owner accepts or schedules the residual risks above.

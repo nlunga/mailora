@@ -31,8 +31,9 @@ than a typical VPS, so read these as relative):
 | Contact list, first page  | 12 ms at 120,000 contacts; 20 pages deep, 126 ms in all  |
 | Mixed browsing            | 105–110 requests a second; 50 people at once: p95 112 ms |
 
-PostgreSQL is the limit; its largest costs left are audience counts (AUD-337) and contact search
-(AUD-338).
+PostgreSQL is the limit. Its two largest costs, audience counts (AUD-337) and contact search
+(AUD-338), were fixed afterwards (ADR-0021): counts are kept by triggers, and search matches the start
+of the email, domain or name through indexes. The figures above predate that.
 
 ## Practices
 

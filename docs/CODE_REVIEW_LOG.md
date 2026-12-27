@@ -1164,3 +1164,72 @@ notice says to make new codes; the real wait is given with `Retry-After`; the re
 sent before the challenge is used; the sign-in page keeps the email (keyed forms; it had reused the
 code box's input). Tests: explicit time steps, and the gaps listed. Nine more mutation checks, each
 caught. The mutation scripts ran from a scratch folder and are not kept in the repository.
+
+## 2026-12-27: AUD-337 and AUD-338: audience counts kept by triggers, contact search by prefix
+
+Scope: migrations 0034 and 0035, `contacts/taxonomy-routes.ts` (audience list), `contacts/filters.ts`
+(list and export search), the contacts search placeholder; ADR-0021. Search semantics chosen by the
+owner: "starts with" (email, domain, "first last", last name).
+
+Self-review (of the first design; the counts were redesigned after the independent review):
+
+- Row-level security: both counts tables are forced, read-only to the application role and filtered
+  by `app_current_org_id()`; the trigger functions are `SECURITY DEFINER` owned by `mailora_owner`
+  with `search_path` pinned and no execute for the application role or PUBLIC. Tests check the
+  privileges, a write refused (42501) and another organisation's counts invisible.
+- Correctness: a PL/pgSQL transition table exists only for its own event, so the trigger has one
+  branch per event. An inactive contact's memberships are subtracted before the contact is deleted
+  (`BEFORE DELETE`), so the membership cascade, which no longer finds the contact, does not count
+  them twice. Decrements only update, so a cascade from a deleted audience or organisation never
+  re-creates a row. Updates take counters in (audience, status) order (wrong across statements, and
+  superseded: see the independent review below). Tests compare the kept counts
+  with a full recount after every API action that changes memberships or contact status, and under
+  random bulk SQL inserts, status changes, moves between audiences and deletes.
+- Search: `starts_with` and `text_pattern_ops` are leakproof, so under FORCE RLS each of the four
+  conditions is an index range (a test reads the plan as the application role). The term's spaces
+  are collapsed in the application and its case folded by `lower()` in SQL, which the planner folds
+  to a constant. A first version lower-cased in JavaScript and broke the AUD-078 test (`İ` folds
+  differently); fixed. The term is a parameter, never a pattern, so `%` and `_` are literal.
+- Found while measuring and fixed before the tests: functions re-created by hand as the superuser on
+  the local databases had the wrong owner (`permission denied for function audience_counts_add`);
+  migrations run as `mailora_owner`, which the test database confirms.
+- Left: the load tests were not re-run on the stack; the figures are from a local 150,000-contact
+  copy as the application role (counts read under 0.1 ms; search 1–5 ms, worst seen 30 ms). Inserting
+  contacts is about a third slower with the four extra indexes.
+
+Mutation checks (each caught): no `BEFORE DELETE` trigger for inactive contacts; no email-status
+trigger; no update trigger on the membership counts; inactive members not subtracted in the list;
+no domain condition; no lower-casing; a "contains" condition added back. The scripts ran from a
+scratch folder and are not kept in the repository.
+
+Independent review: approve with follow-ups; four P3s and four P4s (AUD-407–AUD-414), all fixed.
+
+### Independent review findings (fixed: AUD-407–AUD-414)
+
+- P3: the count triggers sorted before the touch trigger that locks the contact, and the automation
+  step did not lock it, so a bounce committed while an automation added the contact to an audience
+  could leave it counted under its old state for good; the same order allowed a new deadlock.
+- P3: counters updated in place: per-row contact triggers took counter rows in scan order, so bulk
+  suppress or delete could deadlock with a bounce or another bulk action (the claimed lock order held
+  only within one statement), and every write to an audience queued behind the others.
+- P3: migration 0034 rewrote `contacts` three times under one long lock; the ADR said once.
+- P3: nothing detected or repaired drift, and a negative figure would show.
+- P4: a bounce during an audience delete failed on the counters' foreign key; `@gmail` found
+  nothing; JavaScript and the stored columns treated white space differently; collation upgrades
+  unmentioned; test gaps (unseeded `random()`, organisation delete, upserts, contact moves,
+  cross-tenant changes, function privileges, concurrency); stale comments.
+
+Fixes: the counts were redesigned (migration 0035 rewritten, not yet committed). Triggers append to
+`audience_count_changes` and never lock a counter; a minute job folds the changes
+(`audience_counts_compact`, one at a time) and the list adds unfolded changes itself. Membership
+triggers lock the contacts `FOR SHARE` in id order before reading their status and sort after the
+touch triggers; the automation step locks its contact. No foreign key on the audience in the
+changes. `audience_counts_rebuild` and `counts:rebuild` repair drift; the list floors at zero and
+logs. 0034 is one `ALTER TABLE` (about 2 s at 150,000 contacts). Search ignores a leading `@` for
+the domain and normalises the term in SQL with the stored columns' own expression. Tests: eight in
+`audience-counts.test.ts`, including two-connection interleavings and a no-wait check. Mutation
+checks, each caught: no `FOR SHARE` with the triggers sorted before the touch triggers; no `FOR
+SHARE` alone (caught by the case where the touch trigger takes no lock); no contact delete trigger;
+no status trigger; no organisation check on contact delete; no zero floor; unfolded changes not
+read; no `@` stripping; no white-space collapse. The local databases were rolled back to 0033 and
+re-migrated; the scratch database was dropped.

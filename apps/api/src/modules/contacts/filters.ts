@@ -1,7 +1,6 @@
 import { eq, sql, type SQL } from 'drizzle-orm';
 import type { ContactListQuery, SubscriberState, SubscriptionStatus } from '@mailora/shared';
 import { contacts } from '../../db/schema/index.js';
-import { escapeLike } from '../../lib/pagination.js';
 
 export type ContactFilters = Pick<ContactListQuery, 'search' | 'audienceId' | 'tagId'> & {
   state?: SubscriberState | undefined;
@@ -14,11 +13,22 @@ export type ContactFilters = Pick<ContactListQuery, 'search' | 'audienceId' | 't
  */
 export function contactFilterConditions(organisationId: string, query: ContactFilters): SQL[] {
   const where: SQL[] = [eq(contacts.organisationId, organisationId)];
-  if (query.search) {
-    // Lower-cased by PostgreSQL on both sides, so case folds consistently (AUD-078).
-    const term = `%${escapeLike(query.search)}%`;
-    where.push(sql`(${contacts.email} like lower(${term})
-      or lower(coalesce(${contacts.firstName}, '') || ' ' || coalesce(${contacts.lastName}, '')) like lower(${term}))`);
+  const term = searchTerm(query.search);
+  if (term) {
+    // "Starts with" on the email, its domain, "first last" and the last name
+    // (AUD-338). starts_with is leakproof, so under FORCE RLS it still becomes
+    // a range on the pattern indexes of these stored columns, where LIKE
+    // '%term%' read every contact.
+    // Normalised by PostgreSQL with the stored columns' own expression (runs
+    // of white space to one space, trimmed, lower case), so both sides always
+    // agree (AUD-078: JavaScript folds some letters differently). The
+    // functions are immutable, so on a parameter they are folded to a
+    // constant when the query is planned and the ranges still apply.
+    const folded = sql`lower(btrim(regexp_replace(${term}, '[[:space:]]+', ' ', 'g')))`;
+    where.push(sql`(starts_with(${contacts.email}, ${folded})
+      or starts_with(${contacts.emailDomain}, ltrim(${folded}, '@'))
+      or starts_with(${contacts.searchName}, ${folded})
+      or starts_with(${contacts.searchLastName}, ${folded}))`);
   }
   if (query.tagId) {
     where.push(sql`exists (select 1 from contact_tags ct
@@ -39,4 +49,9 @@ export function contactFilterConditions(organisationId: string, query: ContactFi
     where.push(inAudience());
   }
   return where;
+}
+
+/** The search box's text, or null when there is nothing to search for. */
+export function searchTerm(search: string | undefined): string | null {
+  return search?.trim() ? search : null;
 }
