@@ -29,13 +29,21 @@ export const tagInputSchema = z.object({
   name: plainText(50, 'Use at most 50 characters').min(1, 'Enter a tag name'),
 });
 
+/** Keys of a contact's own details: a custom field with one would shadow them in emails. */
+export const RESERVED_FIELD_KEYS: ReadonlySet<string> = new Set([
+  'email',
+  'first_name',
+  'last_name',
+]);
+
 export const customFieldKeySchema = z
   .string()
   .trim()
   .regex(
     /^[a-z][a-z0-9_]{0,39}$/,
     'Start with a letter; use lower-case letters, digits and underscores (max 40)',
-  );
+  )
+  .refine((k) => !RESERVED_FIELD_KEYS.has(k), 'That key is used by every contact already');
 
 export const customFieldCreateSchema = z.object({
   label: plainText(60, 'Use at most 60 characters').min(1, 'Enter a label'),

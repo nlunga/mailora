@@ -134,6 +134,30 @@ describe('saved sections', () => {
       backgroundColor: '#eeeeee',
       savedSection: { ...link, version: 4 },
     });
+    // A "Show to" rule belongs to this email's row, not to the saved section (ADR-0026).
+    const rule = {
+      match: 'all' as const,
+      rules: [{ field: 'contact.plan', op: 'is' as const, value: 'Pro' }],
+    };
+    const ruled = {
+      ...done.doc,
+      rows: done.doc.rows.map((row, i) => (i === 1 ? { ...row, showIf: rule } : row)),
+    };
+    const kept = ok(
+      replaceWithSavedSection(ruled, done.doc.rows[1]!.id, newer, {
+        ...link,
+        version: 5,
+      }) as DropResult,
+    );
+    expect(kept.doc.rows[1]!.showIf).toEqual(rule);
+    const theirs = { ...newer, showIf: { ...rule, match: 'any' as const } };
+    const plain = ok(
+      replaceWithSavedSection(done.doc, done.doc.rows[1]!.id, theirs, {
+        ...link,
+        version: 6,
+      }) as DropResult,
+    );
+    expect(plain.doc.rows[1]!.showIf).toBeUndefined();
 
     const big = {
       ...footer,

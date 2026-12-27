@@ -10,6 +10,8 @@
  * and a value can never become markup or a `javascript:` link.
  */
 
+import { resolveConditions, type RowCondition } from './conditions.js';
+
 /** Fallbacks cannot contain characters that matter in markup or the tag grammar. */
 export const MERGE_TAG_PATTERN =
   /\{\{\s*([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)?)\s*(?:\|\s*([^{}|<>"`\\]{0,100}?)\s*)?\}\}/g;
@@ -96,6 +98,12 @@ export interface MergeField {
 export interface MergeFields {
   nonce: string;
   fields: MergeField[];
+  /**
+   * Rules of the conditional rows, by index: regions between
+   * `{{mlr-<nonce>-if<n>}}` and `{{mlr-<nonce>-fi<n>}}` (ADR-0026). Absent in
+   * renders from before conditional content.
+   */
+  conditions?: RowCondition[];
 }
 
 export function mergeToken(nonce: string, index: number): string {
@@ -126,8 +134,15 @@ export function fillMergeFields(
   format: 'html' | 'text',
 ): string {
   if (!/^[0-9a-f]{16}$/.test(merge.nonce)) throw new Error('Invalid merge nonce');
+  // Conditional rows first, on the render as it was: values are inserted
+  // afterwards and never scanned for markers.
+  let resolved = resolveConditions(content, merge.nonce, merge.conditions, values);
+  // A dropped row leaves its blank lines behind in plain text.
+  if (format === 'text' && merge.conditions?.length) {
+    resolved = resolved.replace(/\n{3,}/g, '\n\n').trim();
+  }
   const token = new RegExp(`\\{\\{mlr-${merge.nonce}-(\\d{1,5})\\}\\}`, 'g');
-  return content.replace(token, (_m, index: string) => {
+  return resolved.replace(token, (_m, index: string) => {
     const field = merge.fields[Number(index)];
     if (!field) return '';
     const raw = valueFor(field, values);
@@ -168,8 +183,10 @@ export function restoreMergeTags(
   format: 'html' | 'text',
 ): string {
   if (!/^[0-9a-f]{16}$/.test(merge.nonce)) throw new Error('Invalid merge nonce');
+  // Other tools cannot carry the rules: every conditional row is kept.
+  const resolved = resolveConditions(content, merge.nonce, merge.conditions, null);
   const token = new RegExp(`\\{\\{mlr-${merge.nonce}-(\\d{1,5})\\}\\}`, 'g');
-  return content.replace(token, (_m, index: string) => {
+  return resolved.replace(token, (_m, index: string) => {
     const field = merge.fields[Number(index)];
     if (!field || !/^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$/.test(field.name)) return '';
     if (field.fallback === null) return `{{${field.name}}}`;

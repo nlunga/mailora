@@ -12,6 +12,7 @@
  */
 import { z } from 'zod';
 import { NO_CONTROL_CHARACTERS } from '../schemas/auth.js';
+import { rowConditionSchema } from './conditions.js';
 import { findMergeTags, isSafeAbsoluteUrl, isWholeMergeTag } from './merge-tags.js';
 
 export const EMAIL_DOCUMENT_VERSION = 1;
@@ -308,6 +309,8 @@ export const rowSchema = z
     /** Columns stack vertically on narrow screens (the usual behaviour). */
     stackOnMobile: z.boolean().default(true),
     visibility: z.enum(['all', 'desktop', 'mobile']).default('all'),
+    /** Shown only to contacts whose fields match (ADR-0026); everyone when absent. */
+    showIf: rowConditionSchema.optional(),
     /**
      * The saved section (and version) this row was copied from. The row is a
      * copy: changing the saved section never changes it unless someone

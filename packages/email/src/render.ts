@@ -160,6 +160,10 @@ export async function renderEmailDocument(
   }
 
   const tokenised = tokeniseDocument(doc, tokens);
+  const markers = new Map<string, { start: string; end: string }>();
+  for (const row of doc.rows) {
+    if (row.showIf) markers.set(row.id, tokens.conditional(row.showIf));
+  }
   const mjmlOptions = {
     ...options,
     ...(options.title !== undefined ? { title: tokens.text(options.title) } : {}),
@@ -175,7 +179,7 @@ export async function renderEmailDocument(
   }
 
   const { compile, preset } = loadMjml();
-  const result = await compile(documentToMjml(tokenised, sanitized, mjmlOptions), {
+  const result = await compile(documentToMjml(tokenised, sanitized, mjmlOptions, markers), {
     presets: [preset],
     validationLevel: 'soft',
     minify: true,
@@ -203,7 +207,7 @@ export async function renderEmailDocument(
   }
   return {
     html: result.html,
-    text: documentToText(tokenised, sanitized),
+    text: documentToText(tokenised, sanitized, markers),
     issues,
     sizeBytes,
     merge: tokens.result(),

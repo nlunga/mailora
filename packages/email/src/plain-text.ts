@@ -1,6 +1,6 @@
 import type { EmailBlock, EmailDocument, Inline, TextNode } from '@mailora/shared';
 import { htmlToText } from './sanitize.js';
-import type { SanitizedHtml } from './to-mjml.js';
+import type { RowMarkers, SanitizedHtml } from './to-mjml.js';
 
 const NETWORK_LABELS: Record<string, string> = {
   facebook: 'Facebook',
@@ -70,16 +70,26 @@ function blockText(block: EmailBlock, sanitized: SanitizedHtml): string {
  * the HTML); HTML blocks contribute the text of their sanitised markup. Mobile-only rows are left out: they usually repeat
  * desktop content in another layout.
  */
-export function documentToText(doc: EmailDocument, sanitized: SanitizedHtml): string {
+export function documentToText(
+  doc: EmailDocument,
+  sanitized: SanitizedHtml,
+  markers: RowMarkers = new Map(),
+): string {
   const parts: string[] = [];
   for (const row of doc.rows) {
     if (row.visibility === 'mobile') continue;
+    const own: string[] = [];
     for (const column of row.columns) {
       for (const block of column.blocks) {
         const text = blockText(block, sanitized).trim();
-        if (text) parts.push(text);
+        if (text) own.push(text);
       }
     }
+    if (own.length === 0) continue;
+    const marker = markers.get(row.id);
+    // A conditional row's text is one region, dropped whole for those who do not see it.
+    if (marker) parts.push(`${marker.start}${own.join('\n\n')}${marker.end}`);
+    else parts.push(...own);
   }
   return parts.join('\n\n').replace(/\n{3,}/g, '\n\n');
 }

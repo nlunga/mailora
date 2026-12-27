@@ -37,11 +37,39 @@ Add a fallback for people without that detail: `{{contact.first_name|there}}` be
 custom fields are available as `{{contact.<key>}}`. Links can be merge tags too, such as
 `{{unsubscribe_url}}`.
 
+## Show a section to some contacts
+
+A section can go only to contacts whose details match, for example a Pro offer only to contacts
+whose **Plan** is "Pro". Everyone else gets the email without it.
+
+1. Select the section and find **Show to** in its properties.
+2. Choose **Only contacts who match**.
+3. Choose a **Field** (email, first name, last name or one of your custom fields), a **Condition**
+   (**is**, **is not**, **contains**, **does not contain**, **has a value**, **has no value**) and,
+   where it needs one, a **Value**. Capital letters do not matter.
+4. **Add a rule** for up to five; then choose whether a contact must match **All of these rules**
+   or **Any of these rules**.
+
+The sentence under the rules says who will see the section. On the email such sections are marked
+**Shown to some contacts**. Choose **Everyone** to show it to all again.
+
+For a yes/no field, choose **Yes** or **No**. Type numbers as digits (`42`) and dates as
+year-month-day (`2026-12-31`). Keep the unsubscribe link in a section everyone sees: if it is only
+in sections shown to some contacts, the campaign cannot be sent. A **Show to** rule is not part of
+a saved section; updating a section from its saved version keeps the rule you set here.
+
+Mailora decides for each recipient as it sends. **Preview** shows every section; choose **Sections
+→ As a contact with…** and type values to see the email as such a contact would. Test emails show
+every section. A rule without its value, or on a field that does not exist, is listed in
+**Issues** and stops the campaign being sent; a field cannot be deleted while a campaign being
+sent or a live automation uses it in a rule. The **HTML file** export keeps every section.
+
 ## Check before sending
 
 **Issues** lists problems that would stop a campaign being sent or hurt how it displays: a missing
 unsubscribe link, an empty block or button, a link that is not a valid web address, an unknown
-merge tag, text that is hard to read on its background, missing preview text. Choose an issue to
+merge tag, text that is hard to read on its background, missing preview text, a **Show to** rule
+that cannot work. Choose an issue to
 select the item it is about.
 
 ![The builder's issues](../screenshots/builder/builder-issues.png)

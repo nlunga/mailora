@@ -42,9 +42,12 @@ export const sectionNameSchema = z
   .max(SECTION_LIMITS.name, `Use at most ${SECTION_LIMITS.name} characters`)
   .regex(NO_CONTROL_CHARACTERS, 'Use letters, numbers and punctuation only');
 
-/** The stored row: its link to a saved section is not part of the content. */
+/**
+ * The stored row: its link to a saved section is not part of the content, nor
+ * is a "Show to" rule, which belongs to where the row is used (ADR-0026).
+ */
 export const savedRowSchema = rowSchema
-  .transform(({ savedSection: _link, ...row }): EmailRow => row)
+  .transform(({ savedSection: _link, showIf: _rule, ...row }): EmailRow => row)
   .refine((row) => utf8Length(JSON.stringify(row)) <= SECTION_LIMITS.rowBytes, {
     message: `This section is too large to save (over ${SECTION_LIMITS.rowBytes / 1024} KB).`,
   });

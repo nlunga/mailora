@@ -32,6 +32,7 @@ import { addEmailsSent, emailsLeft } from '../modules/billing/usage.js';
 import { RenderPoolError } from '@mailora/email';
 import {
   DELIVERY_LIMITS,
+  RESERVED_FIELD_KEYS,
   emailDomain,
   fillMergeFields,
   personaliseText,
@@ -669,6 +670,8 @@ export function buildMessage(ctx: MessageContext, recipient: Recipient): Deliver
     unsubscribe_url: unsubscribePageUrl(deps.appOrigin, token),
   };
   for (const [id, key] of ctx.fieldKeys) {
+    // A custom field made before these keys were reserved never shadows the contact's own.
+    if (RESERVED_FIELD_KEYS.has(key)) continue;
     values[`contact.${key}`] = attributeText(recipient.attributes[id]);
   }
   const merge: MergeValues = values;

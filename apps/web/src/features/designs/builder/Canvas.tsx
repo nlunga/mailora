@@ -235,7 +235,7 @@ const RowView = memo(function RowView({
       }}
       tabIndex={readOnly ? undefined : 0}
       role="group"
-      aria-label={`${row.name || 'Section'}${selected ? ' (selected)' : ''}`}
+      aria-label={`${row.name || 'Section'}${row.showIf ? ', shown to some contacts' : ''}${selected ? ' (selected)' : ''}`}
       onFocus={(e) => {
         // Keyboard users select a section by tabbing to it.
         if (e.target === e.currentTarget && !selected) {
@@ -274,6 +274,16 @@ const RowView = memo(function RowView({
       {hidden && (
         <span className="absolute top-1 left-1 z-10 rounded bg-ink-800 px-1.5 py-0.5 font-sans text-[10px] font-medium text-white">
           Hidden on {mobile ? 'mobile' : 'desktop'}
+        </span>
+      )}
+      {row.showIf && (
+        <span
+          className={cn(
+            'absolute right-1 z-10 rounded bg-brand-700 px-1.5 py-0.5 font-sans text-[10px] font-medium text-white',
+            issues > 0 ? 'top-6' : 'top-1',
+          )}
+        >
+          Shown to some contacts
         </span>
       )}
       {issues > 0 && <IssueDot count={issues} />}

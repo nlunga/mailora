@@ -60,6 +60,7 @@ _Last updated: 2026-12-27_
 - Open-findings pass (2026-12-27, ADR-0023, migrations 0039 and 0040): form, API key and outbound limits shared through PostgreSQL; webhook and automation calls limited per host; Nginx limits per session with a per-address ceiling; organisations can require two-factor sign-in; QR code at setup; undo link after an email change; contact history paging; brand kit default promotion; strict DMARC alignment respected; keyboard support for tabs and menus; pop-up focus trap; base images pinned by digest.
 - Audit log viewer and automation activity (slice A, 2026-12-27, ADR-0024, migration 0041): owners and admins read their organisation's audit log at Settings → Audit log, filtered by kind of action, member and dates, 50 entries a page; Mailora staff actions shown without the administrator, reason, details or address. The dashboard shows automation runs entered, finished, exited and failed against the previous period, contacts in a run now, and the five busiest automations; recent activity includes automations.
 - Background exports (slice B, 2026-12-27, ADR-0025, migration 0042): **Export** on the contacts list, a campaign's recipient activity and the audit log asks for a CSV file built by the worker; the requester is emailed a link (never the file) and downloads it from **Exports**, for 7 days, after which it expires and the file is deleted. Each export is private to its requester. Files on the `exports` volume or a private S3 bucket. The streaming CSV routes stay for scripts.
+- Conditional content (slice C, 2026-12-27, ADR-0026): a section can be shown only to contacts whose fields match up to five rules (is, is not, contains, does not contain, has a value, has no value; all or any); decided for each recipient from the one render, before contact data is inserted. **Show to** in the builder, a canvas badge, and a preview as a contact with given values. Rules on unknown fields or without a value stop sending.
 - CI: workflow written; **not yet executed on GitHub**.
 
 ## Outstanding (see roadmap)
@@ -69,9 +70,8 @@ Slices still to build:
 - Load tests again on the first server (21b ran on a workstation; AUD-337 and AUD-338 were measured on a local copy only).
 - 21 (also): hardening, load tests, documentation site, deployment guides and production verification; also automation history retention (AUD-202, done), a per-host webhook rate limit (AUD-203, done), custom tracking domains and a per-IP limit for invalid tracking tokens (AUD-193), data retention.
 
-Brief features in progress (slices A to F, 2026-12-27; A and B done):
+Brief features in progress (slices A to F, 2026-12-27; A to C done):
 
-- C: conditional content.
 - D: A/B, transactional and RSS campaigns.
 - E: soft-bounce thresholds, bounce handling for plain SMTP providers (a polled IMAP mailbox), custom MAIL FROM (SPF alignment), and geography in reports (DB-IP Lite, country level).
 - F: DKIM key and `DATA_ENCRYPTION_KEY` rotation, and platform email through the SES API.

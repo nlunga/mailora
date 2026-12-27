@@ -695,3 +695,33 @@ describe('access', () => {
     expect(d.status).toBe('draft');
   });
 });
+
+describe('conditional rows in test emails (ADR-0026)', () => {
+  it('shows a member every conditional row, without markers', async () => {
+    const t = await tenant(ctx, 'Alice');
+    const s = await seeded(t);
+    const doc = sendableDocument();
+    doc.rows[0]!.showIf = {
+      match: 'all',
+      rules: [{ field: 'contact.first_name', op: 'is', value: 'nobody' }],
+    };
+    const design = await created(t, '/api/designs', { name: 'Conditional', document: doc });
+    const id = await readyCampaign(t, { ...s, design });
+    expect(
+      (await t.api('POST', `/api/campaigns/${id}/test`, { userIds: [t.userId] })).statusCode,
+    ).toBe(202);
+    const jobs = await ctx.owner.query<{ data: CampaignTestEmailJob }>(
+      `select data from pgboss.job where name = $1`,
+      [QUEUES.campaignTestEmail.name],
+    );
+    const mailer = new MemoryMailer();
+    await handleCampaignTestEmail(
+      { db: ctx.database.db, mailer, appOrigin: ORIGIN },
+      jobs.rows[0]!.data,
+    );
+    const email = mailer.last(t.email);
+    const firstRowText = JSON.stringify(doc.rows[0]).match(/"text":"([^"{}]{6,})"/)![1]!;
+    expect(email.html).toContain(firstRowText);
+    expect(`${email.html}${email.text}`).not.toMatch(/\{\{mlr-/);
+  });
+});

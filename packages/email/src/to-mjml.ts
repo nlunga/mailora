@@ -25,6 +25,9 @@ export interface MjmlOptions {
 /** Sanitised HTML for each HTML block, keyed by block id. */
 export type SanitizedHtml = ReadonlyMap<string, string>;
 
+/** Markers around conditional rows, keyed by row id (see `MergeTokeniser.conditional`). */
+export type RowMarkers = ReadonlyMap<string, { start: string; end: string }>;
+
 const HEADING_SIZES = { 1: 32, 2: 24, 3: 20 } as const;
 const MOBILE_BREAKPOINT = 480;
 
@@ -191,11 +194,21 @@ function rowToMjml(
   return `<mj-section${a('background-color', row.backgroundColor ?? doc.settings.contentBackgroundColor)}${a('full-width', row.fullWidth ? 'full-width' : undefined)}${a('padding', pad(row.padding))}${a('css-class', cssClass)}>${columns}</mj-section>`;
 }
 
+/**
+ * A conditional row between its markers. The markers are Mailora's own text
+ * (a random nonce and a number), never the author's, so mj-raw is safe here.
+ */
+function marked(section: string, marker: { start: string; end: string } | undefined): string {
+  if (!marker) return section;
+  return `<mj-raw>${marker.start}</mj-raw>${section}<mj-raw>${marker.end}</mj-raw>`;
+}
+
 /** The MJML source for a validated document. */
 export function documentToMjml(
   doc: EmailDocument,
   sanitized: SanitizedHtml,
   options: MjmlOptions = {},
+  markers: RowMarkers = new Map(),
 ): string {
   const s = doc.settings;
   const head = [
@@ -210,6 +223,8 @@ export function documentToMjml(
     // ignores media queries and shows mobile-only rows hidden by default.
     `<mj-style>a { color: ${hex(s.linkColor)}; } .mlr-hide-desktop { display: none; mso-hide: all; max-height: 0; overflow: hidden; } @media only screen and (max-width: ${MOBILE_BREAKPOINT}px) { .mlr-hide-mobile { display: none !important; } .mlr-hide-desktop { display: block !important; max-height: none !important; overflow: visible !important; } }</mj-style>`,
   ].join('');
-  const body = doc.rows.map((r) => rowToMjml(r, doc, sanitized, options)).join('');
+  const body = doc.rows
+    .map((r) => marked(rowToMjml(r, doc, sanitized, options), markers.get(r.id)))
+    .join('');
   return `<mjml${a('lang', options.lang ?? 'en')}><mj-head>${head}</mj-head><mj-body${a('width', `${s.width}px`)}${a('background-color', s.backgroundColor)}>${body}</mj-body></mjml>`;
 }

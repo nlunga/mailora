@@ -481,6 +481,29 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
   `ContactsPage.test.tsx` and `AuditLogPage.test.tsx` ask for exports with the filters shown.
 - E2E `exports.spec.ts`: export contacts, wait for the worker, download the file and read it.
 
+## Slice C: conditional content (2026-12-27)
+
+- Shared `conditions.test.ts`: every operator, ignoring case and spaces; all and any; rules on
+  anything but contact fields refused; regions kept or dropped per recipient, dropped when the rule
+  is missing, kept for previews and exports; markers of another render left alone and stray ones
+  removed; a contact value that imitates a marker stays text; blank lines collapsed in plain text;
+  rules described in words; the linter's two checks.
+- `render.test.ts`: one render, markers surviving MJML's minify, and each contact's HTML and text
+  holding only their rows; an unknown field reported; documents without rules unchanged.
+- API: `delivery.test.ts` sends two contacts with different custom-field values different rows (and
+  neither gets the other's); scheduling refused for a rule on a missing field;
+  `campaigns.test.ts`: test emails show every row.
+- Web `ShowToSection.test.tsx`: only contact fields offered, with labels; rules added, changed and
+  removed; the sentence; back to everyone; the preview's **Sections** control.
+- After the review: the unsubscribe link counted only outside conditional rows, the warning when
+  every row is conditional, spaces-only values, rules left out of saved sections and kept on
+  update, reserved field keys, a yes/no rule delivered, a field used by a sending campaign refused
+  deletion (and allowed once sent), tags/divs/cells/Outlook comments balanced for every
+  recipient, and the builder's yes/no, date and missing-field controls.
+- Mutation checks, all caught (8): an invalid rule kept, `is not` inverted, case-sensitive
+  comparison, all treated as any, no resolution before filling, no markers in HTML, none in text,
+  test emails without every row.
+
 ## Email in tests (slice 5)
 
 - **API integration tests:**

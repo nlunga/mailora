@@ -308,7 +308,12 @@ export function replaceWithSavedSection(
   const refusal = addRefusal(doc, Math.max(0, count(row) - count(old)));
   if (refusal) return { refused: refusal };
   const taken = documentIds(doc);
-  const copy = savedSectionCopy(row, link, taken);
+  // The row's own "Show to" rule stays: it belongs to this email, not the saved section.
+  const { showIf: _theirs, ...content } = row;
+  const copy = {
+    ...savedSectionCopy(content, link, taken),
+    ...(old.showIf ? { showIf: old.showIf } : {}),
+  };
   return {
     doc: { ...doc, rows: replaceAt(doc.rows, at, copy) },
     select: { kind: 'row', id: copy.id },

@@ -31,3 +31,4 @@ a later decision that changes one says so.
 | [0023](./0023-shared-rate-limits)                       | Rate limits shared by every process (PostgreSQL), outbound limits per host, Nginx limits per session                            |
 | [0024](./0024-audit-log-viewer-and-automation-activity) | The organisation's audit log for owners and admins (staff actions shown without details); automation activity on the dashboard  |
 | [0025](./0025-background-exports)                       | Background exports of contacts, campaign activity and the audit log: built by the worker, private to the requester, kept 7 days |
+| [0026](./0026-conditional-content)                      | Conditional content: rows shown only to contacts whose fields match, decided per recipient from one render                      |

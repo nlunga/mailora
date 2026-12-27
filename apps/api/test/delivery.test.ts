@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type {
+  EmailDocument,
   CampaignDetail,
   CampaignRecipientPage,
   DeliverabilityOverview,
@@ -1276,5 +1277,114 @@ describe('sending domains (slice 14)', () => {
         expect.objectContaining({ code: 'HIGH_BOUNCE_RATE', severity: 'error' }),
       ]),
     );
+  });
+});
+
+describe('conditional rows (ADR-0026)', () => {
+  it("sends each contact only the rows their fields match, without anyone else's", async () => {
+    const t = await tenant(ctx);
+    const s = await seeded(t);
+    const field = await t.api('POST', '/api/custom-fields', {
+      label: 'Plan',
+      key: 'plan',
+      type: 'text',
+    });
+    expect(field.statusCode, field.body).toBe(201);
+    const fieldId = field.json<{ id: string }>().id;
+    const vip = await t.api('POST', '/api/custom-fields', {
+      label: 'VIP',
+      key: 'vip',
+      type: 'boolean',
+    });
+    const vipId = vip.json<{ id: string }>().id;
+    const patched = await t.api('PATCH', `/api/contacts/${s.ann}`, {
+      attributes: { [fieldId]: 'Pro', [vipId]: true },
+    });
+    expect(patched.statusCode, patched.body).toBeLessThan(300);
+
+    // The sendable starter email, plus a row for Pro members and one for everyone else.
+    const doc = structuredClone(
+      (await t.api('GET', `/api/designs/${s.design}`)).json<{ document: EmailDocument }>().document,
+    );
+    const row = (id: string, words: string, showIf: EmailDocument['rows'][number]['showIf']) =>
+      ({
+        ...structuredClone(doc.rows.at(-1)!),
+        id,
+        showIf,
+        columns: [
+          {
+            id: `${id}c`,
+            padding: { top: 0, right: 0, bottom: 0, left: 0 },
+            verticalAlign: 'top' as const,
+            blocks: [
+              {
+                id: `${id}t`,
+                type: 'text' as const,
+                padding: { top: 0, right: 0, bottom: 0, left: 0 },
+                content: [{ type: 'paragraph' as const, children: [{ text: words }] }],
+              },
+            ],
+          },
+        ],
+      }) as unknown as EmailDocument['rows'][number];
+    doc.rows.unshift(
+      row('pro', 'Your Pro upgrade is live', {
+        match: 'all',
+        rules: [{ field: 'contact.plan', op: 'is', value: 'pro' }],
+      }),
+      row('free', 'Upgrade to Pro today', {
+        match: 'all',
+        rules: [{ field: 'contact.plan', op: 'is_not', value: 'pro' }],
+      }),
+      // A yes/no field reads Yes or No, as the builder offers it.
+      row('vip', 'A VIP gift for you', {
+        match: 'all',
+        rules: [{ field: 'contact.vip', op: 'is', value: 'Yes' }],
+      }),
+    );
+    const design = await t.api('POST', '/api/designs', { name: 'Plans', document: doc });
+    expect(design.statusCode, design.body).toBe(201);
+    const id = await queued(t, { ...s, design: design.json<{ id: string }>().id }, 2);
+    // While it is being sent, the field its rules read cannot be deleted.
+    const refused = await t.api('DELETE', `/api/custom-fields/${fieldId}`);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ error: { code: 'FIELD_IN_USE' } });
+    expect(refused.body).toMatch(/decides who sees a section of the campaign/);
+    const deps = deliveryDeps();
+    expect(await handleCampaignDelivery(deps, job(t, id))).toMatchObject({ sent: 2 });
+    const ann = deps.provider.sent.find((m) => m.to === 'ann@example.org')!;
+    const eve = deps.provider.sent.find((m) => m.to === 'eve@example.net')!;
+    expect(ann.html).toContain('Your Pro upgrade is live');
+    expect(ann.text).toContain('Your Pro upgrade is live');
+    expect(ann.html).not.toContain('Upgrade to Pro today');
+    expect(ann.text).not.toContain('Upgrade to Pro today');
+    expect(eve.html).toContain('Upgrade to Pro today');
+    expect(eve.html).not.toContain('Your Pro upgrade is live');
+    expect(eve.text).not.toContain('Your Pro upgrade is live');
+    expect(ann.html).toContain('A VIP gift for you');
+    expect(eve.html).not.toContain('A VIP gift for you');
+    for (const m of [ann, eve]) expect(`${m.html}${m.text}`).not.toMatch(/\{\{mlr-/);
+    // Once it has been sent the field can go.
+    expect((await t.api('DELETE', `/api/custom-fields/${fieldId}`)).statusCode).toBe(204);
+  });
+
+  it('refuses to schedule a campaign whose rule uses a field that does not exist', async () => {
+    const t = await tenant(ctx);
+    const s = await seeded(t);
+    const doc = (await t.api('GET', `/api/designs/${s.design}`)).json<{ document: EmailDocument }>()
+      .document;
+    doc.rows[0]!.showIf = {
+      match: 'all',
+      rules: [{ field: 'contact.tier', op: 'is_set', value: '' }],
+    };
+    const design = await t.api('POST', '/api/designs', { name: 'Broken', document: doc });
+    const id = await readyCampaign(t, { ...s, design: design.json<{ id: string }>().id });
+    const res = await t.api('POST', `/api/campaigns/${id}/schedule`, {
+      sendAt: 'now',
+      confirmRecipients: 2,
+    });
+    expect(res.statusCode).toBe(409);
+    expect(res.json<{ error: { code: string } }>().error.code).toBe('CAMPAIGN_NOT_READY');
+    expect(res.body).toContain('field that does not exist: tier');
   });
 });

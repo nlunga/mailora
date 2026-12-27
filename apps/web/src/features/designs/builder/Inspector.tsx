@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ShowToSection } from './ShowToSection';
 import {
   EMAIL_FONTS,
   EMAIL_LIMITS,
@@ -1027,6 +1028,7 @@ function RowPanel({ row }: { row: EmailRow }) {
           </p>
         )}
       </Section>
+      <ShowToSection row={row} onChange={(showIf, group) => edit.row(id, { showIf }, group)} />
     </>
   );
 }

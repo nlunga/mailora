@@ -9,7 +9,13 @@
  */
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { emailsLeft } from '../modules/billing/usage.js';
-import { fillMergeFields, personaliseText, type MergeValues } from '@mailora/shared';
+import {
+  fillMergeFields,
+  personaliseText,
+  resolveConditions,
+  type MergeFields,
+  type MergeValues,
+} from '@mailora/shared';
 import type { Database, Transaction } from '../db/client.js';
 import {
   campaigns,
@@ -25,6 +31,10 @@ import type { Mailer } from '../mail/mailer.js';
 import { checkCampaign, type DomainPolicy } from '../modules/campaigns/check.js';
 import { freezeRecipients, recipientSelection } from '../modules/campaigns/recipients.js';
 import type { CampaignDeliveryJob, CampaignDispatchJob, CampaignTestEmailJob } from './queue.js';
+
+/** Every conditional row kept, without its markers. */
+const showEveryRow = (content: string, merge: MergeFields) =>
+  resolveConditions(content, merge.nonce, merge.conditions, null);
 
 /** Freezing a large audience is one statement; give it longer than a request gets. */
 export const FREEZE_STATEMENT_TIMEOUT_MS = 120_000;
@@ -215,8 +225,9 @@ export async function handleCampaignTestEmail(
       await deps.mailer.send({
         to: person.email,
         subject: `[Test] ${personaliseText(row.subject || '(no subject)', values)}`,
-        html: fillMergeFields(row.html, row.merge, values, 'html'),
-        text: fillMergeFields(row.text, row.merge, values, 'text'),
+        // Testers are members, not contacts: they see every conditional row (ADR-0026).
+        html: fillMergeFields(showEveryRow(row.html, row.merge), row.merge, values, 'html'),
+        text: fillMergeFields(showEveryRow(row.text, row.merge), row.merge, values, 'text'),
       });
       sent += 1;
     } catch (err) {

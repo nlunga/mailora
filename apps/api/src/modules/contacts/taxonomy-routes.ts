@@ -351,6 +351,36 @@ export async function taxonomyRoutes(app: FastifyInstance): Promise<void> {
     const auth = await requireAuth(request);
     const { id } = parseInput(idParams, request.params);
     await inActiveOrganisation(app.db, auth, 'contacts:write', async ({ tx, organisationId }) => {
+      // A "Show to" rule on this field in an email being sent (or a live
+      // automation's) would silently change who sees the section (ADR-0026).
+      const [field] = await tx
+        .select({ key: customFields.key })
+        .from(customFields)
+        .where(and(eq(customFields.id, id), eq(customFields.organisationId, organisationId)));
+      if (!field) throw notFound('Field not found.');
+      const { rows: users } = await tx.execute<{ name: string; kind: string }>(sql`
+        select c.name, c.kind from campaigns c
+        join email_designs d on d.id = c.design_id and d.organisation_id = c.organisation_id
+        where c.organisation_id = ${organisationId}
+          and (c.status in ('scheduled', 'queued', 'sending', 'paused')
+               or (c.kind = 'automation' and c.automation_retired_at is null))
+          and jsonb_path_exists(
+                coalesce(c.sent_document, d.document),
+                '$.rows[*].showIf.rules[*] ? (@.field == $f)',
+                jsonb_build_object('f', ${`contact.${field.key}`}::text))
+        order by c.name limit 3`);
+      if (users.length > 0) {
+        throw new AppError(
+          409,
+          'FIELD_IN_USE',
+          `This field decides who sees a section of ${users
+            .map(
+              (u) =>
+                `${u.kind === 'automation' ? 'an automation email' : 'the campaign'} "${u.name}"`,
+            )
+            .join(', ')}. Remove that "Show to" rule first, or wait until it has been sent.`,
+        );
+      }
       // Stored values are keyed by field id, so they become unreachable at once
       // and can never reappear under a new field with the same key.
       const [row] = await tx

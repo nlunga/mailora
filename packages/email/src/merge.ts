@@ -1,6 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import {
   MERGE_TAG_PATTERN,
+  conditionEnd,
+  conditionStart,
   isWholeMergeTag,
   mergeToken,
   type EmailBlock,
@@ -9,6 +11,7 @@ import {
   type MergeContext,
   type MergeField,
   type MergeFields,
+  type RowCondition,
 } from '@mailora/shared';
 
 /** Most merge fields one email may use; further tags are dropped and reported. */
@@ -41,6 +44,8 @@ const attrEscape = (v: string) =>
 export class MergeTokeniser {
   readonly nonce = randomBytes(8).toString('hex');
   readonly fields: MergeField[] = [];
+  /** Rules of conditional rows, by index (see `conditional`). */
+  readonly conditions: RowCondition[] = [];
   /** Set when tags had to be dropped (limit reached, or a tag in an attribute that cannot hold one). */
   dropped = 0;
 
@@ -120,8 +125,21 @@ export class MergeTokeniser {
       .join('');
   }
 
+  /**
+   * Markers around a row shown only to some contacts (ADR-0026): the region
+   * between them is kept or dropped for each recipient by `fillMergeFields`.
+   */
+  conditional(condition: RowCondition): { start: string; end: string } {
+    const index = this.conditions.push(condition) - 1;
+    return { start: conditionStart(this.nonce, index), end: conditionEnd(this.nonce, index) };
+  }
+
   result(): MergeFields {
-    return { nonce: this.nonce, fields: this.fields };
+    return {
+      nonce: this.nonce,
+      fields: this.fields,
+      ...(this.conditions.length > 0 ? { conditions: this.conditions } : {}),
+    };
   }
 }
 

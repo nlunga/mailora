@@ -393,3 +393,100 @@ describe('documentToText', () => {
     );
   });
 });
+
+describe('conditional rows (ADR-0026)', () => {
+  const textRow = (id: string, words: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    padding: box,
+    ...extra,
+    columns: [
+      {
+        id: `${id}c`,
+        padding: box,
+        blocks: [
+          {
+            id: `${id}t`,
+            type: 'text',
+            padding: box,
+            content: [{ type: 'paragraph', children: [{ text: words }] }],
+          },
+        ],
+      },
+    ],
+  });
+  const doc = () =>
+    emailDocumentSchema.parse({
+      ...starterDocument(),
+      rows: [
+        textRow('a', 'Hello {{contact.first_name|there}}'),
+        textRow('b', 'Pro members: your upgrade is live', {
+          showIf: { rules: [{ field: 'contact.plan', op: 'is', value: 'Pro' }] },
+        }),
+        textRow('c', 'Free members: try Pro', {
+          showIf: {
+            match: 'any',
+            rules: [
+              { field: 'contact.plan', op: 'is_not_set' },
+              { field: 'contact.plan', op: 'is', value: 'Free' },
+            ],
+          },
+        }),
+        textRow('d', 'Goodbye'),
+      ],
+    });
+
+  it('renders once and shows each row only to the contacts it is for, in HTML and text', async () => {
+    const r = await renderEmailDocument(doc(), { mergeTags: tags });
+    expect(r.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(r.merge.conditions).toHaveLength(2);
+    // The compiled HTML keeps the markers (minifying does not drop them).
+    expect(r.html).toContain(`{{mlr-${r.merge.nonce}-if0}}`);
+    expect(r.html).toContain(`{{mlr-${r.merge.nonce}-fi1}}`);
+
+    const as = (values: Record<string, string>) => ({
+      html: fillMergeFields(r.html, r.merge, values, 'html'),
+      text: fillMergeFields(r.text, r.merge, values, 'text'),
+    });
+    const pro = as({ 'contact.first_name': 'Ada', 'contact.plan': 'pro' });
+    expect(pro.html).toContain('Pro members');
+    expect(pro.html).not.toContain('Free members');
+    expect(pro.text).toBe('Hello Ada\n\nPro members: your upgrade is live\n\nGoodbye');
+    const free = as({});
+    expect(free.html).not.toContain('Pro members');
+    expect(free.html).toContain('Free members');
+    expect(free.text).toBe('Hello there\n\nFree members: try Pro\n\nGoodbye');
+    for (const out of [pro, free]) {
+      expect(out.html).not.toContain('{{mlr-');
+      expect(out.text).not.toContain('{{mlr-');
+    }
+    // What is left is still a whole document: nothing cut in half, Outlook's comments included.
+    const none = as({ 'contact.plan': 'Gold' });
+    expect(none.html).not.toContain('members');
+    const count = (html: string, re: RegExp) => html.match(re)?.length ?? 0;
+    for (const out of [pro, free, none]) {
+      expect(count(out.html, /<table\b/g)).toBe(count(out.html, /<\/table>/g));
+      expect(count(out.html, /<div\b/g)).toBe(count(out.html, /<\/div>/g));
+      expect(count(out.html, /<td\b/g)).toBe(count(out.html, /<\/td>/g));
+      expect(count(out.html, /<!--\[if/g)).toBe(count(out.html, /<!\[endif\]-->/g));
+      expect(out.html.trim().endsWith('</html>')).toBe(true);
+    }
+  });
+
+  it('reports a rule on a field the organisation does not have', async () => {
+    const d = doc();
+    d.rows[1]!.showIf = {
+      match: 'all',
+      rules: [{ field: 'contact.tier', op: 'is_set', value: '' }],
+    };
+    const r = await renderEmailDocument(d, { mergeTags: tags });
+    expect(r.issues).toContainEqual(
+      expect.objectContaining({ code: 'CONDITION_FIELD_UNKNOWN', rowId: 'b', severity: 'error' }),
+    );
+  });
+
+  it('renders a document without conditions as before', async () => {
+    const r = await renderEmailDocument(withBlocks([]));
+    expect(r.merge.conditions).toBeUndefined();
+    expect(r.html).not.toContain('-if');
+  });
+});

@@ -1620,3 +1620,36 @@ Changes required: one P2, two P3s and seven P4s, recorded as AUD-476 to AUD-485.
   were strengthened until they were caught.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
+
+## 2026-12-27: Slice C, conditional content (ADR-0026)
+
+### Self-review
+
+- **Forging regions:** markers carry the render's random nonce and only the renderer writes them
+  (as `mj-raw`); regions are resolved before any contact value goes in; a contact value that
+  looks like a start or end marker stays text (tested).
+- **When in doubt, hidden:** a region with a missing or invalid rule is dropped; stray markers are
+  removed.
+- **Who sees everything:** test emails, the preview (by default) and the HTML export show every
+  row.
+- **Mutation checks, all caught (8):** an invalid rule kept, `is not` inverted, case-sensitive
+  comparison, all treated as any, no resolution before filling, no markers in HTML, none in text,
+  test emails without every row.
+
+### Independent review
+
+Changes required: one P2, four P3s and eight P4s, recorded as AUD-486 to AUD-493. No P1. The
+reviewer found no way to forge or close a region, and checked that dropping a region leaves
+balanced HTML (Outlook comments included) in every layout tried.
+
+- **AUD-486 (P2), fixed:** an unsubscribe link only in a conditional row passed the check.
+- **AUD-487 to AUD-490 (P3), fixed:** saved sections and rules; deleting a field in use; yes/no,
+  number and date values; reserved field keys.
+- **AUD-491 to AUD-493 (P4):** stronger structure test and UI tests, resolution skipped without
+  markers, fieldsets per rule, spaces-only values; three accepted as documented.
+- **Mutation checks of the fixes, all caught (9):** the unsubscribe link counted in a conditional
+  row, no all-conditional warning, spaces-only values, rules kept in saved sections, keys not
+  reserved, a replaced row losing its rule, a replaced row taking the section's rule, deletion of a
+  field in use, and a start marker inside a section.
+
+The fixes were verified by tests and mutation checks, but not re-reviewed.

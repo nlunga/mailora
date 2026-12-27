@@ -1,3 +1,4 @@
+import { CONDITION_NEEDS_VALUE } from './conditions.js';
 import type { EmailBlock, EmailDocument, Inline, TextNode } from './document.js';
 import {
   findMergeTags,
@@ -88,7 +89,7 @@ export function lintEmailDocument(doc: EmailDocument, options: LintOptions): Ema
       return;
     }
     checkText(value, where);
-    if (findMergeTags(value).some((t) => t.name === 'unsubscribe_url')) hasUnsubscribe = true;
+    if (findMergeTags(value).some((t) => t.name === 'unsubscribe_url')) foundUnsubscribe();
     if (/^https?:\/\/[^/?#]*\{\{/i.test(value)) {
       issues.push({
         severity: 'warning',
@@ -150,6 +151,14 @@ export function lintEmailDocument(doc: EmailDocument, options: LintOptions): Ema
   checkText(s.preheader, {});
   if (options.subject !== undefined) checkText(options.subject, {});
   let hasUnsubscribe = false;
+  /** An unsubscribe link only in rows some contacts never get (ADR-0026). */
+  let conditionalUnsubscribe = false;
+  let inConditionalRow = false;
+  let blocksForEveryone = 0;
+  const foundUnsubscribe = () => {
+    if (inConditionalRow) conditionalUnsubscribe = true;
+    else hasUnsubscribe = true;
+  };
   if (s.preheader.trim() === '') {
     issues.push({
       severity: 'info',
@@ -160,10 +169,31 @@ export function lintEmailDocument(doc: EmailDocument, options: LintOptions): Ema
 
   let blockCount = 0;
   for (const row of doc.rows) {
+    inConditionalRow = row.showIf !== undefined;
+    // A rule on a field the organisation does not have would hide the row from everyone.
+    for (const rule of row.showIf?.rules ?? []) {
+      if (CONDITION_NEEDS_VALUE.has(rule.op) && rule.value.trim() === '') {
+        issues.push({
+          severity: 'error',
+          code: 'CONDITION_VALUE_MISSING',
+          message: `This row's "Show to" rule needs a value to compare with`,
+          rowId: row.id,
+        });
+      }
+      if (!options.mergeTags.has(rule.field)) {
+        issues.push({
+          severity: 'error',
+          code: 'CONDITION_FIELD_UNKNOWN',
+          message: `This row's "Show to" rule uses a field that does not exist: ${rule.field.replace(/^contact\./, '')}`,
+          rowId: row.id,
+        });
+      }
+    }
     for (const column of row.columns) {
       const background = column.backgroundColor ?? row.backgroundColor ?? s.contentBackgroundColor;
       for (const block of column.blocks) {
         blockCount += 1;
+        if (!inConditionalRow) blocksForEveryone += 1;
         const where = { rowId: row.id, columnId: column.id, blockId: block.id };
         lintBlock(block, where, background);
       }
@@ -173,8 +203,17 @@ export function lintEmailDocument(doc: EmailDocument, options: LintOptions): Ema
     issues.push({
       severity: 'warning',
       code: 'UNSUBSCRIBE_MISSING',
+      message: conditionalUnsubscribe
+        ? 'Put the unsubscribe link ({{unsubscribe_url}}) in a section everyone sees: it is only in sections shown to some contacts'
+        : 'Add an unsubscribe link ({{unsubscribe_url}}): marketing email must let people opt out',
+    });
+  }
+  if (blockCount > 0 && blocksForEveryone === 0) {
+    issues.push({
+      severity: 'warning',
+      code: 'ALL_SECTIONS_CONDITIONAL',
       message:
-        'Add an unsubscribe link ({{unsubscribe_url}}): marketing email must let people opt out',
+        'Every section is shown only to some contacts: anyone who matches none of them gets an empty email',
     });
   }
   if (blockCount === 0) {
@@ -316,7 +355,7 @@ export function lintEmailDocument(doc: EmailDocument, options: LintOptions): Ema
         break;
       case 'html':
         checkText(block.html, where);
-        if (/href\s*=\s*["']?\s*\{\{\s*unsubscribe_url/i.test(block.html)) hasUnsubscribe = true;
+        if (/href\s*=\s*["']?\s*\{\{\s*unsubscribe_url/i.test(block.html)) foundUnsubscribe();
         if (block.html.trim() === '') {
           issues.push({
             severity: 'warning',

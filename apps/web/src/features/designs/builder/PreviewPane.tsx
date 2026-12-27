@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   EMAIL_LIMITS,
   fillMergeFields,
+  resolveConditions,
   type EmailDocument,
   type EmailIssue,
   type EmailPreview,
@@ -14,6 +15,8 @@ import { cn } from '../../../lib/cn';
 import { previewEmail } from '../api';
 import { DEVICE_WIDTHS, type Device } from './context';
 import { IssueList } from './IssueList';
+import { fieldLabeller } from './ShowToSection';
+import { useCustomFields } from '../../contacts/api';
 
 /** Sample values shown in previews; real values are filled in per recipient when sending. */
 export function sampleValues(organisationName: string): MergeValues {
@@ -70,15 +73,33 @@ export function PreviewPane({
     };
   }, [doc]);
 
-  const values = useMemo(() => sampleValues(organisationName), [organisationName]);
-  const html = useMemo(
-    () => (result ? fillMergeFields(result.html, result.merge, values, 'html') : ''),
-    [result, values],
+  // Conditional sections (ADR-0026): every one by default, or as a contact with given values.
+  const conditionFields = useMemo(
+    () => [...new Set(doc.rows.flatMap((r) => r.showIf?.rules.map((x) => x.field) ?? []))],
+    [doc],
   );
-  const text = useMemo(
-    () => (result ? fillMergeFields(result.text, result.merge, values, 'text') : ''),
-    [result, values],
+  const { data: customFields } = useCustomFields();
+  const label = useMemo(() => fieldLabeller(customFields), [customFields]);
+  const [asContact, setAsContact] = useState(false);
+  const [entered, setEntered] = useState<Record<string, string>>({});
+  const values = useMemo(
+    () => ({ ...sampleValues(organisationName), ...(asContact ? entered : {}) }),
+    [organisationName, asContact, entered],
   );
+  const html = useMemo(() => {
+    if (!result) return '';
+    const content = asContact
+      ? result.html
+      : resolveConditions(result.html, result.merge.nonce, result.merge.conditions, null);
+    return fillMergeFields(content, result.merge, values, 'html');
+  }, [result, values, asContact]);
+  const text = useMemo(() => {
+    if (!result) return '';
+    const content = asContact
+      ? result.text
+      : resolveConditions(result.text, result.merge.nonce, result.merge.conditions, null);
+    return fillMergeFields(content, result.merge, values, 'text');
+  }, [result, values, asContact]);
   const width = DEVICE_WIDTHS[device];
   const kb = result ? Math.round(result.sizeBytes / 1024) : 0;
 
@@ -119,6 +140,39 @@ export function PreviewPane({
           ) : null}
         </span>
       </div>
+      {conditionFields.length > 0 && (
+        <fieldset className="flex flex-wrap items-end gap-3 border-b border-ink-200 bg-ink-50 px-4 py-2 text-sm">
+          <legend className="sr-only">Sections shown only to some contacts</legend>
+          <label className="flex items-center gap-2">
+            <span className="text-ink-700">Sections</span>
+            <select
+              className="h-8 rounded-md border border-ink-200 bg-white px-2 text-sm"
+              value={asContact ? 'contact' : 'all'}
+              onChange={(e) => setAsContact(e.target.value === 'contact')}
+            >
+              <option value="all">Show every section</option>
+              <option value="contact">As a contact with…</option>
+            </select>
+          </label>
+          {asContact &&
+            conditionFields.map((field) => (
+              <label key={field} className="flex items-center gap-2">
+                <span className="text-ink-700">{label(field)}</span>
+                <input
+                  className="h-8 w-36 rounded-md border border-ink-200 bg-white px-2 text-sm"
+                  value={entered[field] ?? (values[field] as string | undefined) ?? ''}
+                  maxLength={500}
+                  onChange={(e) =>
+                    setEntered((v) => ({
+                      ...v,
+                      [field]: e.target.value.replace(/[\p{Cc}]/gu, ''),
+                    }))
+                  }
+                />
+              </label>
+            ))}
+        </fieldset>
+      )}
       {error && (
         <Alert tone="danger" className="m-4">
           {error}

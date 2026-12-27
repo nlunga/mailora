@@ -32,6 +32,9 @@ flowchart LR
 5. **Compile** with MJML 5 and minify (about 30% smaller, which matters for Gmail's 102 KB
    clipping).
 6. **Plain text** is generated from the document, not scraped from the HTML.
+7. **Conditional rows** (ADR-0026): a row with **Show to** rules is wrapped, in the HTML and the
+   text, between `{{mlr-<nonce>-if<n>}}` and `{{mlr-<nonce>-fi<n>}}`, and its rule is recorded as
+   `merge.conditions[n]`.
 
 ## Per recipient, at send time
 
@@ -39,8 +42,10 @@ The delivery job renders a campaign **once**, then for each recipient fills only
 (`fillMergeFields`):
 
 1. tracking placeholders first (per-recipient signed open and click URLs, [Delivery](./delivery.md));
-2. then merge fields, with the contact's values escaped for each token's context;
-3. the subject line through `personaliseText`, which turns control characters into spaces.
+2. conditional rows kept or dropped for the recipient, before any contact value is inserted (test
+   emails keep them all);
+3. then merge fields, with the contact's values escaped for each token's context;
+4. the subject line through `personaliseText`, which turns control characters into spaces.
 
 Because the nonce is random for each render and tracking is filled before contact data, a contact's
 name cannot imitate a token or inject a tracking URL.
