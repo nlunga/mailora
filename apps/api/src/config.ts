@@ -229,6 +229,11 @@ const envSchema = z.object({
   /** Absolute lifetime: a session expires this long after sign-in, however active. */
   SESSION_ABSOLUTE_TTL_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   TRUST_PROXY: trustProxySchema.default(false),
+  /**
+   * DB-IP "IP to Country Lite" CSV (plain or .gz) for countries in reports
+   * (ADR-0033). Unset: no countries. Read once at start-up.
+   */
+  GEOIP_COUNTRY_DB: z.string().trim().min(1).optional(),
   /** Per-IP limit on login and registration attempts. */
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(10),
   /** Failed logins allowed per account within 15 minutes before it is throttled. */

@@ -9,7 +9,10 @@
  *   plain "link not valid" page, never a redirect.
  *
  * Neither stores the IP address or user agent; the request is classified
- * (device, client, automated or not) and only that is kept. The image is
+ * (device, client, automated or not) and only that is kept, with the
+ * country of a person's address when a country database is configured
+ * (ADR-0033): never for privacy proxies or scanners, whose address is not
+ * the reader's. The image is
  * served even when recording fails; a click needs the database to find its
  * address, so a failure there shows the "not valid" page (and is logged).
  */
@@ -71,10 +74,11 @@ export async function trackingRoutes(app: FastifyInstance): Promise<void> {
       request.headers['user-agent'],
       request.method,
     );
+    const country = agent === 'person' ? (app.countryLookup?.country(request.ip) ?? null) : null;
     const result = await app.db.execute<{ url: string | null }>(
       sql`select app_record_email_event(
             ${target.organisationId}::uuid, ${target.campaignId}::uuid, ${target.recipientId}::bigint,
-            ${kind}, ${idx}::smallint, ${agent}, ${client}, ${device}) as url`,
+            ${kind}, ${idx}::smallint, ${agent}, ${client}, ${device}, ${country}) as url`,
     );
     return result.rows[0]?.url ?? null;
   }

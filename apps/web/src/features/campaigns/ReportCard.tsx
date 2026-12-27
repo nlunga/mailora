@@ -199,6 +199,62 @@ function Report({ r }: { r: CampaignReport }) {
         <Breakdown title="Devices" counts={r.devices} labels={DEVICE_LABELS} />
         <Breakdown title="Mail apps" counts={r.clients} labels={CLIENT_LABELS} />
       </div>
+      {Object.keys(r.countries).length > 0 && <Countries counts={r.countries} />}
+    </div>
+  );
+}
+
+/** The most common countries; the rest are summed. */
+const TOP_COUNTRIES = 10;
+
+let regionNames: Intl.DisplayNames | null | undefined;
+function countryName(code: string): string {
+  if (regionNames === undefined) {
+    try {
+      regionNames = new Intl.DisplayNames(undefined, { type: 'region' });
+    } catch {
+      regionNames = null;
+    }
+  }
+  try {
+    return regionNames?.of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/**
+ * People who opened or clicked, by country (ADR-0033), with the attribution
+ * DB-IP's licence (CC BY 4.0) asks for.
+ */
+function Countries({ counts }: { counts: Record<string, number> }) {
+  const sorted = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const top = sorted.slice(0, TOP_COUNTRIES);
+  const rest = sorted.slice(TOP_COUNTRIES).reduce((n, [, v]) => n + v, 0);
+  const shown: Record<string, number> = Object.fromEntries(top);
+  const labels: Record<string, string> = Object.fromEntries(
+    top.map(([code]) => [code, countryName(code)]),
+  );
+  if (rest > 0) {
+    shown.other = rest;
+    labels.other = 'Other countries';
+  }
+  return (
+    <div>
+      <Breakdown title="Countries (estimated)" counts={shown} labels={labels} pinLast="other" />
+      <p className="mt-2 text-xs text-ink-500">
+        People who opened or clicked, by where their connection came from. Opens through Apple Mail
+        Privacy Protection and link scanners are left out.{' '}
+        <a
+          href="https://db-ip.com"
+          target="_blank"
+          rel="noreferrer"
+          className="underline hover:text-ink-700"
+        >
+          IP geolocation by DB-IP <span className="sr-only">(opens in a new tab)</span>
+        </a>
+        .
+      </p>
     </div>
   );
 }
@@ -208,12 +264,17 @@ function Breakdown({
   title,
   counts,
   labels,
+  pinLast,
 }: {
   title: string;
   counts: Record<string, number>;
   labels: Record<string, string>;
+  /** A key listed last whatever its count, such as the sum of the rest. */
+  pinLast?: string;
 }) {
-  const entries = Object.entries(counts).sort((a, b) => b[1] - a[1]);
+  const entries = Object.entries(counts).sort(
+    (a, b) => Number(a[0] === pinLast) - Number(b[0] === pinLast) || b[1] - a[1],
+  );
   const total = entries.reduce((n, [, v]) => n + v, 0);
   return (
     <section>

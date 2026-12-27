@@ -31,7 +31,7 @@ and their emails sent and the people who opened and clicked them since each was 
 ## One campaign
 
 A campaign's own page has its full report: figures, engagement over time, clicks per link, devices
-and mail apps, and each recipient's activity. See [Campaigns](./campaigns.md#after-sending).
+and mail apps, countries (when your server has a country database), and each recipient's activity. See [Campaigns](./campaigns.md#after-sending).
 
 ## About the figures
 
@@ -42,4 +42,7 @@ and mail apps, and each recipient's activity. See [Campaigns](./campaigns.md#aft
 - **Rates** of opens and clicks are of emails that did not bounce. Bounce, complaint and
   unsubscribe rates are of emails sent.
 - Figures refresh every few minutes. Times show in your browser's time zone.
-- Mailora does not record recipients' IP addresses or locations.
+- Mailora does not record recipients' IP addresses. When your server has a country database,
+  it keeps only the country an open or click came from, and only for people (not Apple's privacy
+  proxy or link scanners). A VPN or a work network can place someone elsewhere, so countries are
+  estimates too. Country data: IP geolocation by [DB-IP](https://db-ip.com).

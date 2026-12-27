@@ -164,7 +164,7 @@ describe.runIf(VOLUME > 0)(`delivery at ${VOLUME} recipients`, () => {
     const recordStart = performance.now();
     for (const r of sample.rows) {
       await ctx.owner.query(
-        `select app_record_email_event($1, $2, $3, 'open', null, 'person', 'apple_mail', 'mobile')`,
+        `select app_record_email_event($1, $2, $3, 'open', null, 'person', 'apple_mail', 'mobile', null)`,
         [t.orgId, id, r.id],
       );
     }

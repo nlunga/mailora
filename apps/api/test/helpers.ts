@@ -38,7 +38,9 @@ export interface TestContext {
 
 export async function createTestContext(
   env: Record<string, string> = {},
-  deps: Pick<AppDependencies, 'webhooks' | 'images'> & { billingProvider?: BillingProvider } = {},
+  deps: Pick<AppDependencies, 'webhooks' | 'images' | 'countryLookup'> & {
+    billingProvider?: BillingProvider;
+  } = {},
 ): Promise<TestContext> {
   // High default so suites are not throttled; the rate-limit test lowers it explicitly.
   // Image files go to a fresh temporary directory per context (ADR-0022).
@@ -77,6 +79,7 @@ export async function createTestContext(
     webhooks: deps.webhooks,
     billing,
     images: deps.images,
+    countryLookup: deps.countryLookup,
   });
   const owner = new pg.Pool({ connectionString: process.env.DATABASE_MIGRATION_URL, max: 2 });
   return {

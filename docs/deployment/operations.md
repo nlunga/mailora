@@ -176,6 +176,11 @@ of old step details, up to 100,000 runs an hour.
 Migrations 0039 (shared rate limits, two-factor requirement) and 0040 (email-change undo) are
 quick: they add a column with a default, an unlogged table and functions.
 
+Migration 0051 (countries, ADR-0033) is quick too: it adds nullable columns and a check that is
+not validated against existing rows (all of them have no country), so `email_events` is not
+scanned. The recording function gains an optional argument, so the previous release keeps
+recording opens and clicks during the update and after a rollback.
+
 ## Rollbacks
 
 _Verified._ After an update, `deploy/scripts/rollback.sh` puts the `:previous` images back into
@@ -278,6 +283,20 @@ docker compose run --rm migrate node dist/db/rebuild-counts.js [organisation-id]
 ```
 
 It takes about 150 ms per 150,000 memberships and is safe while the application runs.
+
+### Country database
+
+Countries in reports come from DB-IP's Lite file (ADR-0033). Once a month, download the new file,
+check it and move it over the old one, then `docker compose restart api` (the commands are in
+[Environment](./environment.md#api); `up -d` alone does not reload it). The log line
+`country database loaded` gives its number of ranges. If the API will not start after an update,
+the file is not a complete country file: download it again, or unset `GEOIP_COUNTRY_DB` to start
+without countries.
+
+Countries are kept per open and click with its time, like the device and mail app: pseudonymous
+data about a recipient, removed with the campaign or the contact. On a very small campaign a
+country total can point to one person. Behind a CDN, set `TRUST_PROXY` so the API sees the
+reader's address, or every country will be the CDN's.
 
 ### Image files
 

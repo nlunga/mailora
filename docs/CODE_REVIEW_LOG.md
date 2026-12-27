@@ -1654,6 +1654,43 @@ balanced HTML (Outlook comments included) in every layout tried.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
 
+## 2026-12-27: Slice E4, countries in reports (ADR-0033, migration 0051)
+
+### Self-review
+
+- **Privacy:** the address is used once, for the lookup, and only for a person; the database
+  function and a check keep a country off a proxy's or scanner's event.
+- **Memory:** measured with the real DB-IP Lite file under the API's 192 MB heap. A first version
+  kept the loading arrays alive through its closures (44 MB); the lookup now holds only typed
+  arrays (about 20 MB).
+- **Mutation checks before the review:** 8 of 11 caught; the three survivors are redundant guards
+  (Node's own IPv6 validation, the function's person check behind the route's, the check behind
+  the roll-up's filter).
+
+### Independent review
+
+No P1: the reviewer confirmed no address is stored, logged or carried in an error. One P2, five
+P3s and eight P4s, recorded as AUD-555 to AUD-568. The reviewer checked address parsing (zones,
+mapped and hex forms, `::` edges, leading zeros, long input), the binary search, typed-array and
+BigInt maths, gzip errors, the function body against migration 0017, the grants, the roll-up, CSV
+safety and the licence's attribution, and found them sound.
+
+- **AUD-555 (P2), fixed:** the country is an optional argument of the one recording function, so
+  the previous release keeps recording during an update and after a rollback (a test calls it
+  with eight arguments).
+- **AUD-556 to AUD-560 (P3), fixed:** the check added `NOT VALID`; any line not of three columns
+  refuses the file; `docker compose restart api` for updates; `deploy/geoip/` in the repository;
+  the install folder.
+- **AUD-561 to AUD-568 (P4), fixed:** streams closed; tighter limits; overlaps refused; "Other
+  countries" last; the new tab announced; privacy notes; stronger tests; the header comment, the
+  CSV credit's blank line and a safe download.
+- **Migration 0051** was changed after it was applied: the changes were applied by hand to the
+  dev, test and E2E databases and its recorded hash updated.
+- **Mutation checks of the fixes:** 6 of 7 caught. The survivor is closing the file handles, which
+  no test observes without reaching into the streams.
+
+The fixes were verified by tests, mutation checks and the real file, but not re-reviewed.
+
 ## 2026-12-27: Slice E3, SES MAIL FROM (ADR-0032, migration 0050)
 
 ### Self-review

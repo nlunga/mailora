@@ -70,6 +70,14 @@ export async function refreshCampaignStats(
           and agent in ('person', 'privacy_proxy')
         group by client) d
     ),
+    countries as (
+      -- People only: a privacy proxy's or scanner's address is not the reader's.
+      select coalesce(jsonb_object_agg(country, n), '{}'::jsonb) as v from (
+        select country, count(distinct recipient_id)::int as n from email_events
+        where organisation_id = ${org} and campaign_id = ${c} and agent = 'person'
+          and country is not null
+        group by country) d
+    ),
     started as (
       select started_at from campaigns where organisation_id = ${org} and id = ${c}
     ),
@@ -95,12 +103,13 @@ export async function refreshCampaignStats(
     insert into campaign_stats as s (
       campaign_id, organisation_id, refreshed_at, recipients, sent, delivered, failed, skipped,
       hard_bounces, soft_bounces, complaints, unsubscribes, opens_unique, opens_human_unique,
-      opens_total, clicks_unique, clicks_human_unique, clicks_total, links, devices, clients, timeline)
+      opens_total, clicks_unique, clicks_human_unique, clicks_total, links, devices, clients, countries,
+      timeline)
     select ${c}, ${org}, now(), r.recipients, r.sent, r.delivered, r.failed, r.skipped,
       r.hard_bounces, r.soft_bounces, r.complaints, r.unsubscribes, r.opens_unique,
       r.opens_human_unique, r.opens_total, r.clicks_unique, r.clicks_human_unique, r.clicks_total,
-      links.v, devices.v, clients.v, timeline.v
-    from r, links, devices, clients, timeline
+      links.v, devices.v, clients.v, countries.v, timeline.v
+    from r, links, devices, clients, countries, timeline
     on conflict (campaign_id) do update set
       refreshed_at = excluded.refreshed_at, recipients = excluded.recipients,
       sent = excluded.sent, delivered = excluded.delivered, failed = excluded.failed,
@@ -110,7 +119,7 @@ export async function refreshCampaignStats(
       opens_human_unique = excluded.opens_human_unique, opens_total = excluded.opens_total,
       clicks_unique = excluded.clicks_unique, clicks_human_unique = excluded.clicks_human_unique,
       clicks_total = excluded.clicks_total, links = excluded.links, devices = excluded.devices,
-      clients = excluded.clients, timeline = excluded.timeline`);
+      clients = excluded.clients, countries = excluded.countries, timeline = excluded.timeline`);
 }
 
 type DayColumn =

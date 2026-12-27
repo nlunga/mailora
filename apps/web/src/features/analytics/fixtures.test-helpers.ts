@@ -139,6 +139,7 @@ export const report = (over: Partial<CampaignReport> = {}): CampaignReport => ({
     { idx: 1, url: 'https://example.com/shop', clicks: 5, uniqueClicks: 5, humanUniqueClicks: 2 },
   ],
   devices: { mobile: 300, desktop: 200 },
+  countries: {},
   clients: { apple_mail: 400, gmail: 150 },
   timeline: [
     { hour: '2026-12-10T09:00:00.000Z', opens: 200, clicks: 30 },

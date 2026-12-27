@@ -1440,6 +1440,8 @@ export const emailEvents = pgTable(
     agent: text('agent').$type<'person' | 'privacy_proxy' | 'scanner'>().notNull(),
     client: text('client').notNull(),
     device: text('device').notNull(),
+    /** ISO country of a person's address (ADR-0033); never the address itself. */
+    country: text('country'),
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -1453,6 +1455,10 @@ export const emailEvents = pgTable(
     check('email_events_kind', sql`${t.kind} in ('open', 'click')`),
     check('email_events_agent', sql`${t.agent} in ('person', 'privacy_proxy', 'scanner')`),
     check('email_events_link', sql`(${t.kind} = 'click') = (${t.linkIdx} is not null)`),
+    check(
+      'email_events_country',
+      sql`${t.country} is null or (${t.country} ~ '^[A-Z]{2}$' and ${t.agent} = 'person')`,
+    ),
   ],
 );
 
@@ -1481,6 +1487,8 @@ export const campaignStats = pgTable(
     links: jsonb('links').$type<CampaignLinkStat[]>().notNull().default([]),
     devices: jsonb('devices').$type<Record<string, number>>().notNull().default({}),
     clients: jsonb('clients').$type<Record<string, number>>().notNull().default({}),
+    /** People who opened or clicked, by country (ADR-0033). */
+    countries: jsonb('countries').$type<Record<string, number>>().notNull().default({}),
     timeline: jsonb('timeline').$type<CampaignTimelinePoint[]>().notNull().default([]),
   },
   (t) => [

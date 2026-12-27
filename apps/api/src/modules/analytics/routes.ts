@@ -92,6 +92,7 @@ type StatsRow = {
   links: CampaignReport['links'];
   devices: Record<string, number>;
   clients: Record<string, number>;
+  countries: Record<string, number>;
   timeline: CampaignReport['timeline'];
 };
 
@@ -717,6 +718,7 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
       links: s.links,
       devices: s.devices,
       clients: s.clients,
+      countries: s.countries,
       timeline: s.timeline,
       ...(await campaignRevenue(tx, organisationId, id)),
     };
@@ -764,6 +766,18 @@ export async function analyticsRoutes(app: FastifyInstance): Promise<void> {
       '\r\n',
       csvLine(['link', 'clicks', 'unique_clicks', 'unique_clicks_people_estimated']),
       ...r.links.map((l) => csvLine([l.url, l.clicks, l.uniqueClicks, l.humanUniqueClicks])),
+      // DB-IP's licence (CC BY 4.0) asks for the attribution with the data (ADR-0033).
+      ...(Object.keys(r.countries).length === 0
+        ? []
+        : [
+            '\r\n',
+            csvLine(['country', 'people_estimated']),
+            ...Object.entries(r.countries)
+              .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+              .map(([country, n]) => csvLine([country, n])),
+            '\r\n',
+            csvLine(['IP geolocation by DB-IP (https://db-ip.com), CC BY 4.0']),
+          ]),
     ];
     return reply
       .header('content-disposition', `attachment; filename="campaign-report-${id}.csv"`)

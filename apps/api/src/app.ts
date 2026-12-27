@@ -1,4 +1,5 @@
 import Fastify, { type FastifyError, type FastifyInstance } from 'fastify';
+import type { CountryLookup } from './delivery/geoip.js';
 import cookie from '@fastify/cookie';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
@@ -82,6 +83,8 @@ declare module 'fastify' {
     exportStore: ExportStore;
     /** DNS for "Import from address" (replaced in tests). */
     imageLookup: Lookup | null;
+    /** IP address to country, for opens and clicks (ADR-0033); null when not configured. */
+    countryLookup: CountryLookup | null;
     /** Uploads and imports received or processed at once (IMAGE_LIMITS.concurrentPerProcess). */
     imageConcurrency: number;
   }
@@ -106,6 +109,8 @@ export interface AppDependencies {
   billing?: BillingDeps;
   /** Image storage and import DNS (ADR-0022); built from the config when absent. */
   images?: { store?: ImageStore; lookup?: Lookup; concurrency?: number };
+  /** Countries of opens and clicks (ADR-0033); none when absent. */
+  countryLookup?: CountryLookup | null;
 }
 
 export async function buildApp({
@@ -117,6 +122,7 @@ export async function buildApp({
   billing,
   images,
   exportStore,
+  countryLookup,
 }: AppDependencies): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -151,6 +157,7 @@ export async function buildApp({
   app.decorate('imageStore', images?.store ?? createImageStore(config, config.appOrigin));
   app.decorate('exportStore', exportStore ?? createExportStore(config));
   app.decorate('imageLookup', images?.lookup ?? null);
+  app.decorate('countryLookup', countryLookup ?? null);
   app.decorate('imageConcurrency', images?.concurrency ?? IMAGE_LIMITS.concurrentPerProcess);
   app.decorate('platformSettings', new SettingsCache(db));
   app.decorate(

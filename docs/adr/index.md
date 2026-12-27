@@ -38,3 +38,4 @@ a later decision that changes one says so.
 | [0030](./0030-soft-bounce-limit)                        | Soft bounces counted per contact; an organisation's limit of soft bounces in a row marks an address bounced                     |
 | [0031](./0031-bounce-mailbox)                           | Bounces through an SMTP relay: signed envelope senders, reports read from a mailbox over IMAP                                   |
 | [0032](./0032-ses-mail-from)                            | With SES, each domain's MAIL FROM is set to `bounce.<domain>`, falling back to SES's own until its records are published        |
+| [0033](./0033-countries-from-db-ip)                     | Countries in campaign reports from DB-IP Lite, held in memory; only a person's country is kept, never the address               |

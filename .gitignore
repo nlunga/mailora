@@ -40,3 +40,6 @@ loadtest/results/
 # Documentation site build output (slice 21c)
 docs/.vitepress/dist/
 docs/.vitepress/cache/
+# DB-IP country database (ADR-0033): downloaded by the operator.
+deploy/geoip/*
+!deploy/geoip/.gitkeep

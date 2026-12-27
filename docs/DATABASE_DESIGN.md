@@ -399,6 +399,12 @@ handlers re-read data under `withTenant`.
 - `data_exports`: `requested_by` (the person; cascade), `kind` (`contacts`, `campaign_activity`, `audit`), `params` (jsonb: the filters or the campaign, nothing else), `status` (`queued`, `running`, `ready`, `failed`, `expired`), `file_name` (`^[a-z0-9-]{1,100}[.]csv$`), `storage_key` (unique; `xx/<32 base62>.csv`), `row_count`, `byte_size`, `error` (≤ 300), created, started, finished and expiry times. A ready row has a key and an expiry, and no other row has either (check). Indexes `(organisation_id, requested_by, created_at desc)` for the list and a partial index on `expires_at` where ready. Forced RLS with all four policies on `organisation_id = app_current_org_id() AND requested_by = app_current_user_id()`: an export is its requester's alone. The app may select, insert and delete, and update only the build columns (status, key, counts, error, times) and `params`, from which the worker removes the contacts search text once the build ends (leaving `searched: true`).
 - `app_expire_exports(limit)` (`SECURITY DEFINER`, hourly): ready exports past their expiry become `expired` with no key, and their keys are returned for the worker to delete the files. `app_purge_old_exports(days)` fails builds still running 75 minutes after they started and exports waiting a day (dropping their search text), and deletes failed and expired rows older than the given days (at least 7; the worker passes 30).
 
+### Countries (migration 0051, ADR-0033)
+
+- `email_events.country`: the ISO country of a person's address, null otherwise; the check `email_events_country` allows only two capital letters, and only when `agent = 'person'`. The address itself is never stored.
+- `campaign_stats.countries` (jsonb, default `{}`): distinct people per country.
+- `app_record_email_event` takes the country as an optional ninth argument (default null, so the previous release's eight-argument calls still work) and keeps it only for a person. The check is added `NOT VALID`: every existing row has no country, and validating would scan the table under an exclusive lock.
+
 ### SES MAIL FROM (migration 0050, ADR-0032)
 
 - `sending_domains.mail_from_domain`, `mail_from_mx`, `mail_from_status` (`pending` or `verified`, checked) and `mail_from_spf_found` (null until looked up); all null with an SMTP relay: the custom MAIL FROM domain set on the SES identity, the MX host its record points at, SES's status (it looks up only the MX), and Mailora's own lookup of its SPF record. Written by the worker's domain check.

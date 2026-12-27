@@ -1,6 +1,7 @@
 import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDatabase } from './db/client.js';
+import { loadCountryDatabase } from './delivery/geoip.js';
 import { checkRestrictedRole } from './db/role-check.js';
 import { createQueueClient, ensureQueues } from './jobs/queue.js';
 
@@ -21,7 +22,19 @@ const queue = createQueueClient({
 await queue.start();
 // Idempotent; lets the API enqueue even if the worker has never started.
 await ensureQueues(queue);
-const app = await buildApp({ config, db: database.db, pool: database.pool, jobs: queue });
+// Countries for reports (ADR-0033): a configured file that cannot be read stops
+// the start, rather than quietly reporting no countries.
+const countryLookup = config.GEOIP_COUNTRY_DB
+  ? await loadCountryDatabase(config.GEOIP_COUNTRY_DB)
+  : null;
+const app = await buildApp({
+  config,
+  db: database.db,
+  pool: database.pool,
+  jobs: queue,
+  countryLookup,
+});
+if (countryLookup) app.log.info({ ranges: countryLookup.size }, 'country database loaded');
 
 const roleProblem = await checkRestrictedRole(database.pool);
 if (roleProblem) {

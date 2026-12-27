@@ -160,6 +160,10 @@ unsubscribing (link scanners open links, so a GET never changes anything); mail 
   "estimated".
 - **No IP address or user agent is stored**, only a coarse mail client and device class. Counters are
   capped per recipient.
+- **Countries (ADR-0033):** with `GEOIP_COUNTRY_DB` set, the API loads DB-IP's Lite CSV into typed
+  arrays at start-up and looks up each person's address on arrival (`delivery/geoip.ts`); only the
+  ISO country reaches `app_record_email_event`, which keeps it only for a person. The roll-up counts
+  people per country into `campaign_stats.countries`; the report and its CSV credit DB-IP.
 - **Roll-up:** every 5 minutes `analytics.rollup` updates `campaign_stats` and daily statistics for
   campaigns with new events, so dashboards never scan events.
 

@@ -663,3 +663,20 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
   `-include`, no record, a failed lookup).
 - Web `DomainPage.test.tsx`: the MX and TXT records, the Priority row, only the host copied, the
   Published state per record, and the card's wording.
+
+## Slice E4: countries in reports (2026-12-27)
+
+- API `geoip.test.ts`: IPv4 and IPv6 ranges at their edges, gaps, `ZZ`, reversed and malformed
+  ranges, any line order, mapped IPv4, non-addresses, exact address parsing, plain and gzipped
+  files; refused files (the city file's columns, too few columns, a long line, overlaps, too many
+  ranges, missing, empty, corrupt or cut short).
+- API `analytics.test.ts`: a person's country stored and the proxy's not; IPv4, IPv6 and mapped
+  addresses; none for an address not in the database, a scanner or without a database; the
+  function dropping a proxy's, a scanner's or a malformed country, and still taking the previous
+  release's eight-argument call; the check refusing a country on a scanner's event or a non-code; the report's countries and the CSV section
+  with the attribution.
+- Web `ReportCard.test.tsx`: the 10 largest countries by name, the rest summed and listed last
+  even when largest, DB-IP credited (the new tab announced);
+  nothing about countries without any.
+- Checked by hand: the real DB-IP Lite file (711 225 ranges) loads in 1.6 s under the API's 192 MB
+  heap (60 MB peak, about 20 MB kept) and answers well-known addresses correctly.

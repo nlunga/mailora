@@ -114,6 +114,8 @@ services:
       - images:/var/lib/mailora/images
       # Background exports (ADR-0025): read here for downloads, never mounted in Nginx.
       - exports:/var/lib/mailora/exports
+      # DB-IP country database for reports (ADR-0033), if GEOIP_COUNTRY_DB names a file here.
+      - ./geoip:/var/lib/mailora/geoip:ro
     # Image optimisation (ADR-0022) runs in this process, one image at a time,
     # outside the JS heap: a 40-megapixel WebP with transparency needs about
     # 230 MB more, and up to four uploads (40 MiB) may wait their turn.

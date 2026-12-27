@@ -16,12 +16,13 @@ import { createMemoryProvider } from '../src/delivery/providers.js';
 import { signTrackingToken } from '../src/delivery/tracking.js';
 import { campaignFixtures, type Seeded } from './campaign-fixtures.js';
 import { testSecretBox } from './domain-fixtures.js';
+import { parseCountryCsv } from '../src/delivery/geoip.js';
 import { ORIGIN, createTestContext, resetDatabase, type TestContext } from './helpers.js';
 import { memberWithRole, tenant, type Tenant } from './tenant-helpers.js';
 
 let ctx: TestContext;
 beforeAll(async () => {
-  ctx = await createTestContext();
+  ctx = await createTestContext({}, { countryLookup: parseCountryCsv(COUNTRIES) });
 });
 afterAll(async () => ctx.close());
 beforeEach(async () => resetDatabase(ctx.owner));
@@ -84,8 +85,26 @@ async function sent(
   return { id, messages: d.provider.sent };
 }
 
-const hit = (url: string, userAgent = CHROME_MAC, method: 'GET' | 'HEAD' = 'GET') =>
-  ctx.app.inject({ method, url: url.replace(ORIGIN, ''), headers: { 'user-agent': userAgent } });
+/** A tiny country database (ADR-0033): documentation ranges only. */
+const COUNTRIES = [
+  '192.0.2.0,192.0.2.255,ZA',
+  '198.51.100.0,198.51.100.255,DE',
+  '2001:db8::,2001:db8:ffff:ffff:ffff:ffff:ffff:ffff,FR',
+].join('\n');
+const SOUTH_AFRICA = '192.0.2.10';
+
+const hit = (
+  url: string,
+  userAgent = CHROME_MAC,
+  method: 'GET' | 'HEAD' = 'GET',
+  remoteAddress = SOUTH_AFRICA,
+) =>
+  ctx.app.inject({
+    method,
+    url: url.replace(ORIGIN, ''),
+    headers: { 'user-agent': userAgent },
+    remoteAddress,
+  });
 
 const links = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]!);
 const pixel = (html: string) => /<img src="([^"]+\/api\/t\/o\/[^"]+)"/.exec(html)?.[1];
@@ -157,12 +176,13 @@ describe('tracking', () => {
     expect(eveRow.opened_at).not.toBeNull();
     expect(eveRow.human_opened_at).toBeNull();
     const events = await ctx.owner.query(
-      `select agent, client, device from email_events where campaign_id = $1 order by id`,
+      `select agent, client, device, country from email_events where campaign_id = $1 order by id`,
       [id],
     );
+    // The country of a person's address only (ADR-0033); a proxy's is not the reader's.
     expect(events.rows).toEqual([
-      { agent: 'person', client: 'apple_mail', device: 'mobile' },
-      { agent: 'privacy_proxy', client: 'apple_mail', device: 'unknown' },
+      { agent: 'person', client: 'apple_mail', device: 'mobile', country: 'ZA' },
+      { agent: 'privacy_proxy', client: 'apple_mail', device: 'unknown', country: null },
     ]);
     // Nothing identifying is stored.
     const cols = await ctx.owner.query(
@@ -252,10 +272,77 @@ describe('tracking', () => {
     ]);
     const ann = messages.find((m) => m.to === 'ann@example.org')!;
     await hit(links(ann.html).find((h) => h.includes('/api/t/c/'))!);
-    const events = await ctx.owner.query(`select agent from email_events where campaign_id = $1`, [
-      id,
+    const events = await ctx.owner.query(
+      `select agent, country from email_events where campaign_id = $1`,
+      [id],
+    );
+    // A scanner's address is not the reader's: no country (ADR-0033).
+    expect(events.rows).toEqual([{ agent: 'scanner', country: null }]);
+  });
+
+  it('records a person’s country only, from IPv4, IPv6 and mapped addresses, never the address (ADR-0033)', async () => {
+    const t = await tenant(ctx);
+    const s = await seeded(t);
+    const { id, messages } = await sent(t, s);
+    const ann = messages.find((m) => m.to === 'ann@example.org')!;
+    const eve = messages.find((m) => m.to === 'eve@example.net')!;
+    await hit(pixel(ann.html)!, CHROME_MAC, 'GET', '::ffff:198.51.100.7');
+    await hit(pixel(ann.html)!, CHROME_MAC, 'GET', '2001:db8::1');
+    await hit(pixel(eve.html)!, CHROME_MAC, 'GET', '203.0.113.9'); // not in the database
+    const events = await ctx.owner.query(
+      `select country from email_events where campaign_id = $1 order by id`,
+      [id],
+    );
+    expect(events.rows.map((r) => r.country)).toEqual(['DE', 'FR', null]);
+    // Without a database, nothing is looked up.
+    const before = ctx.app.countryLookup;
+    (ctx.app as { countryLookup: unknown }).countryLookup = null;
+    try {
+      await hit(pixel(eve.html)!, CHROME_MAC, 'GET', SOUTH_AFRICA);
+    } finally {
+      (ctx.app as { countryLookup: unknown }).countryLookup = before;
+    }
+    const last = await ctx.owner.query(
+      `select country from email_events where campaign_id = $1 order by id desc limit 1`,
+      [id],
+    );
+    expect(last.rows[0].country).toBeNull();
+    // The function keeps a country only for a person, and only as a code;
+    // the previous release's eight-argument call still works (no country).
+    const recipient = await recipientRow(id, 'ann@example.org');
+    const call = (agent: string, country: string | null) =>
+      ctx.owner.query(
+        `select app_record_email_event($1, $2, $3, 'open', null, $4, 'other', 'desktop', $5)`,
+        [t.orgId, id, recipient.id, agent, country],
+      );
+    await call('privacy_proxy', 'ZA');
+    await call('scanner', 'ZA');
+    await call('person', 'za');
+    await call('person', '192.0.2.1');
+    await ctx.owner.query(
+      `select app_record_email_event($1, $2, $3, 'open', null, 'person', 'other', 'desktop')`,
+      [t.orgId, id, recipient.id],
+    );
+    const direct = await ctx.owner.query(
+      `select agent, country from email_events where campaign_id = $1 order by id desc limit 5`,
+      [id],
+    );
+    expect(direct.rows.reverse()).toEqual([
+      { agent: 'privacy_proxy', country: null },
+      { agent: 'scanner', country: null },
+      { agent: 'person', country: null },
+      { agent: 'person', country: null },
+      { agent: 'person', country: null },
     ]);
-    expect(events.rows).toEqual([{ agent: 'scanner' }]);
+    // And the table refuses a country on anyone else's event, or a non-code.
+    const insert = (agent: string, country: string) =>
+      ctx.owner.query(
+        `insert into email_events (organisation_id, campaign_id, recipient_id, kind, agent, client, device, country)
+         values ($1, $2, $3, 'open', $4, 'x', 'x', $5)`,
+        [t.orgId, id, recipient.id, agent, country],
+      );
+    await expect(insert('scanner', 'ZA')).rejects.toThrow(/email_events_country/);
+    await expect(insert('person', 'zaf')).rejects.toThrow(/email_events_country/);
   });
 
   it('caps what one recipient can record', async () => {
@@ -265,7 +352,7 @@ describe('tracking', () => {
     const row = await recipientRow(id, 'ann@example.org');
     for (let i = 0; i < 55; i += 1) {
       await ctx.owner.query(
-        `select app_record_email_event($1, $2, $3, 'open', null, 'person', 'other', 'desktop')`,
+        `select app_record_email_event($1, $2, $3, 'open', null, 'person', 'other', 'desktop', null)`,
         [t.orgId, id, row.id],
       );
     }
@@ -278,7 +365,7 @@ describe('tracking', () => {
     // Another organisation's ids match nothing.
     const other = await tenant(ctx, 'Bob');
     const none = await ctx.owner.query(
-      `select app_record_email_event($1, $2, $3, 'open', null, 'person', 'other', 'desktop') as url`,
+      `select app_record_email_event($1, $2, $3, 'open', null, 'person', 'other', 'desktop', null) as url`,
       [other.orgId, id, row.id],
     );
     expect(none.rows[0].url).toBeNull();
@@ -345,6 +432,8 @@ describe('reports', () => {
     });
     expect(r.devices).toEqual({ mobile: 1 });
     expect(r.clients).toEqual({ apple_mail: 2 });
+    // Ann opened and clicked from South Africa: one person. Eve's proxy is not counted.
+    expect(r.countries).toEqual({ ZA: 1 });
     expect(r.timeline.reduce((n, p) => n + p.opens, 0)).toBe(1);
 
     const today = new Date().toISOString().slice(0, 10);
@@ -571,6 +660,10 @@ describe('reports', () => {
     expect(report.headers['content-type']).toContain('text/csv');
     expect(report.body).toContain('unique_opens_people_estimated,1');
     expect(report.body).toContain('https://example.com/read,1,1,1');
+    expect(report.body).toContain('country,people_estimated\r\nZA,1\r\n');
+    expect(report.body).toContain(
+      'ZA,1\r\n\r\n"IP geolocation by DB-IP (https://db-ip.com), CC BY 4.0"\r\n',
+    );
     expect((await t.api('GET', '/api/analytics/campaigns.csv')).body).toContain(
       'open_rate_percent',
     );

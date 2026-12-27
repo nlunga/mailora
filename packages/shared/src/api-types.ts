@@ -732,6 +732,11 @@ export interface CampaignReport {
   /** Opens by device class and email client (people only; estimated). */
   devices: Record<string, number>;
   clients: Record<string, number>;
+  /**
+   * People who opened or clicked, by ISO country (ADR-0033). Empty unless the
+   * server has a country database; shown with DB-IP's attribution.
+   */
+  countries: Record<string, number>;
   timeline: CampaignTimelinePoint[];
   /** Orders attributed to the campaign (ADR-0015): a person clicked it within 5 days before. */
   orders: number;

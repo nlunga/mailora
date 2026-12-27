@@ -59,10 +59,12 @@ account) before resuming.
 | **Bounced**, **Complaints**, **Unsubscribed** | ÷ sent                                                                                       |
 | **Links**                                     | Clicks per link                                                                              |
 | **Mail apps**, **Devices**                    | What people read it on                                                                       |
+| **Countries**                                 | Where people's connections came from (when the server has a country database)                |
 | **Revenue from orders**                       | Orders from your shop attributed to this campaign (when connected through the API)           |
 
 Open rates are estimates: Apple Mail loads images for privacy whether or not the email is read, and
 many people block images. Treat clicks as the more reliable measure. Mailora does not record
-recipients' IP addresses or locations.
+recipients' IP addresses; it keeps only the country of a person's open or click, when your server
+has a country database (IP geolocation by [DB-IP](https://db-ip.com)).
 
 **Reports** (in the menu) compares campaigns over a period.

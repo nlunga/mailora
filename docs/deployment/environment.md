@@ -83,6 +83,7 @@ Set by `compose.yaml`, not here: `DATABASE_URL`, `HOST`, `PORT`, `TRUST_PROXY=1`
 | `EMAIL_RENDER_TIMEOUT_MS`                       | 10 000                             | Longest email render                                                                       |
 | `EMAIL_RENDER_MAX_HEAP_MB`                      | 256 (compose: API 128, worker 160) | Heap ceiling of the email render thread; with `NODE_OPTIONS`, must fit the container limit |
 | `SES_SNS_TOPIC_ARNS`                            | empty (endpoint off)               | SNS topics allowed to post SES events                                                      |
+| `GEOIP_COUNTRY_DB`                              | empty (no countries)               | DB-IP Lite country CSV (`.csv.gz`) for countries in reports (ADR-0033); see below          |
 
 ### Platform email (worker)
 
@@ -129,6 +130,27 @@ Verification, password reset, invitations and admin alerts.
 | `PAYSTACK_ALLOW_TEST_KEY`                                  | `false`                        | `true` only on a staging site with `sk_test_…`                    |
 | `BILLING_VAT_RATE`                                         | 0                              | VAT included in prices (0.15 once VAT-registered in South Africa) |
 | `BILLING_SELLER_NAME`, `_ADDRESS`, `_VAT_NUMBER`, `_EMAIL` | `Mailora`, —                   | Seller details on invoices                                        |
+
+**Countries in reports (ADR-0033).** Download DB-IP's free "IP to Country Lite" CSV into
+`deploy/geoip/` (mounted read-only in the API at `/var/lib/mailora/geoip`) and set
+`GEOIP_COUNTRY_DB=/var/lib/mailora/geoip/dbip-country-lite.csv.gz`:
+
+```bash
+cd /opt/mailora/deploy
+# Downloaded beside the live file, checked, then moved over it in one step.
+curl -fsSL -o geoip/dbip-country-lite.csv.gz.new \
+  "https://download.db-ip.com/free/dbip-country-lite-$(date -u +%Y-%m).csv.gz"
+gzip -t geoip/dbip-country-lite.csv.gz.new && mv geoip/dbip-country-lite.csv.gz.new geoip/dbip-country-lite.csv.gz
+docker compose up -d api        # the first time, after setting GEOIP_COUNTRY_DB
+docker compose restart api      # each later update (the container's settings did not change)
+```
+
+`deploy/geoip/` is in the repository (empty), owned by the `mailora` user. DB-IP publishes a new
+file each month; repeat the download and restart the API to use it. The API refuses to start if
+the file is set but cannot be read, and refuses a file that is not the country file (a line with
+other than three columns, such as the city file's). The data is licensed CC BY 4.0: Mailora
+shows "IP geolocation by DB-IP" wherever countries appear. Only the country is kept, never the
+address.
 
 ### Background exports (API and worker, ADR-0025)
 
