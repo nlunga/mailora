@@ -77,6 +77,12 @@ found, so sending never waits for them. The worker's AWS identity needs `ses:Sen
 permission for MAIL FROM leaves it unset and logs the error's name (`mailFromError`) with each
 domain check.
 
+At start the worker asks SES for each configuration set it is given (`SES_CONFIGURATION_SET` with
+`DELIVERY_PROVIDER=ses`, `MAIL_SES_CONFIGURATION_SET` with `MAIL_TRANSPORT=ses`) and refuses to
+start, naming it, if SES says it does not exist: a misspelt name would fail every send. Grant
+`ses:GetConfigurationSet` on those sets; without it, or if SES cannot be reached, the worker logs
+`could not check SES configuration set` with the error's name and starts anyway.
+
 Gmail and Yahoo require bulk senders to authenticate (aligned SPF or DKIM), publish DMARC, offer
 one-click unsubscribe and keep complaints under 0.3%. Mailora signs with the sending domain's DKIM
 key and adds `List-Unsubscribe` and `List-Unsubscribe-Post: List-Unsubscribe=One-Click` to every

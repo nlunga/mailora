@@ -58,6 +58,9 @@ async function lockForRotation(tx: Transaction, scope: SQL | undefined) {
 
 export async function sendingDomainRoutes(app: FastifyInstance): Promise<void> {
   const box = secretBoxFromConfig(app.config);
+  /** The permission alone (a refusal is the usual 403), before costly work. */
+  const requireManage = (auth: Awaited<ReturnType<typeof requireAuth>>) =>
+    inActiveOrganisation(app.db, auth, 'deliverability:manage', async () => undefined);
   const view = (row: SendingDomainRow): SendingDomain =>
     domainView(row, { spfInclude: app.config.SENDING_SPF_INCLUDE });
 
@@ -99,7 +102,9 @@ export async function sendingDomainRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/sending-domains', manageLimit, async (request, reply) => {
     const auth = await requireAuth(request);
     const { domain } = parseInput(sendingDomainCreateSchema, request.body);
-    // Generated before the transaction: it takes a few hundred milliseconds.
+    // Generated before the transaction: it takes a few hundred milliseconds,
+    // so only for members who may add domains (AUD-591).
+    await requireManage(auth);
     const key = await generateDkimKey();
     const row = await inActiveOrganisation(
       app.db,
@@ -263,7 +268,9 @@ export async function sendingDomainRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/sending-domains/:id/dkim-rotation', manageLimit, async (request, reply) => {
     const auth = await requireAuth(request);
     const { id } = parseInput(idParams, request.params);
-    // Generated before the transaction: it takes a few hundred milliseconds.
+    // Generated before the transaction: it takes a few hundred milliseconds,
+    // so only for members who may manage domains (AUD-591).
+    await requireManage(auth);
     let key = await generateDkimKey();
     const row = await inActiveOrganisation(
       app.db,

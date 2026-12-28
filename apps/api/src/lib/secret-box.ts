@@ -8,9 +8,11 @@
  * not decrypt.
  *
  * Formats (base64url parts):
- * - `v2.<key id>.<iv>.<tag>.<ciphertext>`: written now. The key id is derived
- *   from the key (an HMAC, so it reveals nothing about it) and names the key
- *   that opens the value.
+ * - `v2.<key id>.<iv>.<tag>.<ciphertext>`: written during a rotation. The key
+ *   id is an HMAC under the key and the installation's origin, so it reveals
+ *   nothing about the key, and two installations sharing a key get different
+ *   ids (AUD-579). A value with an id not recognised (the origin changed) is
+ *   opened by trying each key, like v1.
  * - `v1.<iv>.<tag>.<ciphertext>`: written before key rotation (ADR-0034);
  *   opened by trying each configured key.
  *
@@ -44,10 +46,14 @@ export function isDevEncryptionKey(value: string): boolean {
   return key !== null && key.equals(Buffer.from(DEV_DATA_ENCRYPTION_KEY, 'base64'));
 }
 
-/** A key's public id: 8 base64url characters of an HMAC under it. */
-export function keyIdOf(key: Buffer): string {
+/**
+ * A key's public id: 8 base64url characters of an HMAC under it, over a label
+ * and the installation's scope (its origin), so dumps of two installations
+ * that share a key do not show it.
+ */
+export function keyIdOf(key: Buffer, scope = ''): string {
   return createHmac('sha256', key)
-    .update('mailora data key id v1')
+    .update(`mailora data key id v1\u0000${scope}`)
     .digest()
     .subarray(0, 6)
     .toString('base64url');
@@ -56,10 +62,12 @@ export function keyIdOf(key: Buffer): string {
 /**
  * @param keyBase64 the current key: seals, and opens what it sealed.
  * @param previousBase64 retired keys, kept only to open older values.
+ * @param scope the installation (its origin), part of every key id.
  */
 export function createSecretBox(
   keyBase64: string,
   previousBase64: readonly string[] = [],
+  scope = '',
 ): SecretBox {
   const key = parseEncryptionKey(keyBase64);
   if (!key) throw new Error('DATA_ENCRYPTION_KEY must be 32 bytes, base64-encoded');
@@ -68,9 +76,9 @@ export function createSecretBox(
     if (!k) throw new Error('DATA_ENCRYPTION_KEY_PREVIOUS must hold 32-byte base64 keys');
     return k;
   });
-  const currentId = keyIdOf(key);
+  const currentId = keyIdOf(key, scope);
   const byId = new Map<string, Buffer>();
-  for (const k of [...previous].reverse()) byId.set(keyIdOf(k), k);
+  for (const k of [...previous].reverse()) byId.set(keyIdOf(k, scope), k);
   byId.set(currentId, key);
   const all = [key, ...previous.filter((k) => !k.equals(key))];
 
@@ -110,24 +118,28 @@ export function createSecretBox(
     },
     open(sealed, context) {
       const parts = sealed.split('.');
+      // Each key in turn; a wrong key fails the tag check.
+      const tryEach = (iv: string, tag: string, ciphertext: string) => {
+        for (const k of all) {
+          try {
+            return decrypt(k, iv, tag, ciphertext, context);
+          } catch {
+            // the next key
+          }
+        }
+        throw new Error('Sealed with a key that is not configured');
+      };
       if (parts[0] === 'v2' && parts.length === 5) {
         const [, id, iv, tag, ciphertext] = parts;
         const k = byId.get(id!);
-        if (!k) throw new Error('Sealed with a key that is not configured');
-        return decrypt(k, iv!, tag!, ciphertext!, context);
+        // A recognised id opens with its own key only. An id not recognised
+        // was written under another scope (the origin changed): try each key.
+        if (k) return decrypt(k, iv!, tag!, ciphertext!, context);
+        return tryEach(iv!, tag!, ciphertext!);
       }
       if (parts[0] === 'v1' && parts.length === 4) {
         const [, iv, tag, ciphertext] = parts;
-        // No key id: each key in turn; a wrong key fails the tag check.
-        let failure: unknown;
-        for (const k of all) {
-          try {
-            return decrypt(k, iv!, tag!, ciphertext!, context);
-          } catch (err) {
-            failure = err;
-          }
-        }
-        throw failure;
+        return tryEach(iv!, tag!, ciphertext!);
       }
       throw new Error('Unrecognised sealed value');
     },
@@ -138,6 +150,11 @@ export function createSecretBox(
 export function secretBoxFromConfig(config: {
   DATA_ENCRYPTION_KEY: string;
   DATA_ENCRYPTION_KEY_PREVIOUS?: readonly string[];
+  APP_ORIGIN: string;
 }): SecretBox {
-  return createSecretBox(config.DATA_ENCRYPTION_KEY, config.DATA_ENCRYPTION_KEY_PREVIOUS ?? []);
+  return createSecretBox(
+    config.DATA_ENCRYPTION_KEY,
+    config.DATA_ENCRYPTION_KEY_PREVIOUS ?? [],
+    new URL(config.APP_ORIGIN).origin,
+  );
 }

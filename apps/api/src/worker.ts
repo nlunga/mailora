@@ -12,6 +12,11 @@ import {
   createSesProviderDomains,
   relayProviderDomains,
 } from './delivery/provider-domains.js';
+import {
+  checkSesConfigurationSets,
+  createSesConfigurationSetApi,
+  MissingConfigurationSetError,
+} from './delivery/ses-configuration-sets.js';
 import { secretBoxFromConfig } from './lib/secret-box.js';
 import { createExportStore } from './lib/storage/exports.js';
 import { deliveryProviderConfig, loadWorkerConfig, mailTransportConfig } from './jobs/config.js';
@@ -44,6 +49,32 @@ if (roleProblem) {
     process.exit(1);
   }
   logger.warn(roleProblem);
+}
+
+// The SES configuration sets named, checked once (AUD-600): a set SES says
+// does not exist stops the start; other failures are only logged.
+const sesSets = [
+  config.DELIVERY_PROVIDER === 'ses' ? config.SES_CONFIGURATION_SET : undefined,
+  config.MAIL_TRANSPORT === 'ses' ? config.MAIL_SES_CONFIGURATION_SET : undefined,
+];
+if (config.SES_REGION && sesSets.some(Boolean)) {
+  try {
+    await checkSesConfigurationSets(
+      await createSesConfigurationSetApi(config.SES_REGION),
+      sesSets,
+      config.SES_REGION,
+      logger,
+    );
+  } catch (err) {
+    if (!(err instanceof MissingConfigurationSetError)) {
+      // The check itself could not run (the SDK failed to load): only warn.
+      logger.warn({ err }, 'could not check SES configuration sets');
+    } else {
+      logger.fatal({ err }, 'SES configuration set missing');
+      await database.close();
+      process.exit(1);
+    }
+  }
 }
 
 const mailer = createMailer(mailTransportConfig(config), logger);

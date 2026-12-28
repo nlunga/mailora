@@ -738,3 +738,8 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
   configuration set refused for platform email; set names checked; the development sender
   refused with SES in production; the SES input's addresses; a failed load tried again; SES's
   error name recorded without its message. Mutation checks of the fixes: 7 of 7 caught.
+- Follow-up fixes (AUD-579, AUD-591, AUD-600): key ids differ between installations sharing a key,
+  values from another scope still open and a recognised id opens with its own key only; no DKIM
+  key is generated for a member without the permission (a pass-through spy on the generator); the
+  worker's start check of SES configuration sets (missing refused, other failures only warned, each
+  name asked once). Mutation checks: 8 of 8 caught.

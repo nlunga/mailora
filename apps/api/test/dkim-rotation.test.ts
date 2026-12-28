@@ -1,5 +1,19 @@
 /** DKIM key rotation per sending domain (ADR-0035): API, checks, switch and provider. */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as Dkim from '../src/delivery/dkim.js';
+
+// Counts key generations, calling the real generator (AUD-591).
+const generated = vi.hoisted(() => ({ count: 0 }));
+vi.mock('../src/delivery/dkim.js', async (original) => {
+  const real = await original<typeof Dkim>();
+  return {
+    ...real,
+    generateDkimKey: async () => {
+      generated.count += 1;
+      return real.generateDkimKey();
+    },
+  };
+});
 import type { SendingDomain } from '@mailora/shared';
 import { dkimKeyContext, dkimRecordName, dkimRecordValue } from '../src/delivery/dkim.js';
 import type { TxtResolver } from '../src/delivery/dns-check.js';
@@ -172,18 +186,27 @@ describe('DKIM key rotation (ADR-0035)', () => {
     const member = await memberWithRole(ctx, 'campaign_manager');
     const t = member.owner;
     const { d } = await verifiedDomain(t, 'alice.example');
+    // The spy counts: an owner's new domain generates one key.
+    const counted = generated.count;
     const fresh = (
       await t.api('POST', '/api/sending-domains', { domain: 'new.example' })
     ).json<SendingDomain>();
+    expect(generated.count).toBe(counted + 1);
     expect(
       (await t.api('POST', `/api/sending-domains/${fresh.id}/dkim-rotation`)).json(),
     ).toMatchObject({
       error: { code: 'DKIM_NOT_VERIFIED' },
     });
 
+    const before = generated.count;
     expect(
       (await member.api('POST', `/api/sending-domains/${d.id}/dkim-rotation`)).statusCode,
     ).toBe(403);
+    // Nor when adding a domain: no key is generated for a member who may not.
+    expect(
+      (await member.api('POST', '/api/sending-domains', { domain: 'x.example' })).statusCode,
+    ).toBe(403);
+    expect(generated.count).toBe(before);
     const other = await tenant(ctx, 'Mallory');
     expect((await other.api('POST', `/api/sending-domains/${d.id}/dkim-rotation`)).statusCode).toBe(
       404,

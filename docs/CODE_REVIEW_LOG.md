@@ -1654,6 +1654,27 @@ balanced HTML (Outlook comments included) in every layout tried.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
 
+## 2026-12-28: Follow-up, the accepted F findings fixed (AUD-579, AUD-591, AUD-600)
+
+- **AUD-579:** data key ids are scoped to the installation's origin; values under ids not
+  recognised open by trying each key, a recognised id opens with its own key only.
+- **AUD-591:** the permission is checked before a DKIM key is generated.
+- **AUD-600:** the worker refuses to start when SES says a named configuration set does not exist.
+- **Mutation checks:** 8 of 8 caught.
+
+### Independent review
+
+No P1 or P2; two P3s and three P4s, recorded as AUD-602 to AUD-605. The reviewer confirmed stored
+v1 and v2 values still open, the new prefix passes the reseal function's shape check, every
+caller derives the same origin, the permission check matches the main transaction's errors, and
+`NotFoundException` is SESv2's name for a missing set.
+
+- **AUD-602, AUD-603 (P3), fixed:** the spy test checks a positive count; only a missing set stops
+  the worker.
+- **AUD-604 (P4), fixed;** AUD-605 (P4) accepted.
+
+The fixes were verified by tests, but not re-reviewed.
+
 ## 2026-12-28: Slice F3, platform email through the SES API (ADR-0036)
 
 ### Self-review

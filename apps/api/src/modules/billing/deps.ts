@@ -31,7 +31,7 @@ export function createBillingDeps(
 ): BillingDeps {
   return {
     provider: options.provider ?? createBillingProvider(config),
-    secretBox: secretBoxFromConfig(config),
+    secretBox: secretBoxFromConfig({ ...config, APP_ORIGIN: config.appOrigin }),
     appOrigin: config.appOrigin,
     vatRate: config.BILLING_VAT_RATE,
     seller: {

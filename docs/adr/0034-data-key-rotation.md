@@ -14,9 +14,13 @@ regular rotation, needs a way to move to a new key without downtime or data loss
 ## Decision
 
 - **Key ids.** During a rotation, values are sealed as `v2.<key id>.<iv>.<tag>.<ciphertext>`. The
-  key id is 8 base64url characters of an HMAC-SHA256 under the key, so it names the key without
-  revealing anything about it. `v1.<iv>.<tag>.<ciphertext>` values are opened by trying each
-  configured key, the current one first; the GCM tag rejects a wrong key.
+  key id is 8 base64url characters of an HMAC-SHA256 under the key, over a label and the
+  installation's origin (`APP_ORIGIN`), so it names the key without revealing anything about it,
+  and two installations sharing a key get different ids (AUD-579). `v1.<iv>.<tag>.<ciphertext>`
+  values, and `v2` values whose id is not recognised (written before the origin changed), are
+  opened by trying each configured key, the current one first; the GCM tag rejects a wrong key. A
+  recognised id opens with its own key only. Values under an id not recognised are not under the
+  current prefix, so a reseal (the one running, or the next rotation's) seals them again.
 - **Rollback-safe writing.** Outside a rotation (no previous key) Mailora keeps sealing in the
   `v1` format, which the release before this one reads, so an ordinary rollback is unaffected
   (expand-then-contract). A later release may write `v2` always.
@@ -57,8 +61,9 @@ regular rotation, needs a way to move to a new key without downtime or data loss
   be regenerated. While a previous key is configured, someone holding it with write access to the
   database could plant values that the job carries over; keep that window short.
 - A rollback is impossible during a rotation, and after one to a release before this ADR.
-- Key ids are the same for the same key, so two database dumps show whether they share a key.
-  Environments should never share a key anyway.
+- Key ids are the same for the same key within an installation; dumps of two installations (two
+  origins) do not show whether they share a key (AUD-579). Environments should never share a key
+  anyway.
 - Backups taken before step 5 hold values under the previous key. Keep that key, with the backups,
   for as long as they are kept.
 - Unsubscribe tokens (`UNSUBSCRIBE_SECRET`) still have no rotation; that is a separate secret.

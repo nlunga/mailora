@@ -207,6 +207,10 @@ To replace it:
 5. Take a backup, then remove `DATA_ENCRYPTION_KEY_PREVIOUS` and `docker compose up -d api worker`.
    Keep the old key with any backup taken before this step.
 
+Key ids include `APP_ORIGIN` (AUD-579). Upgrading to a release that scopes them, or changing
+`APP_ORIGIN`, in the middle of a rotation is safe: values written under the old ids still open, and
+the reseal seals them again, so its remaining count rises once before it falls.
+
 **After a leak.** Rotating protects what is sealed from now on; it does not undo a leak. If the key
 leaked together with the database or a backup, the secrets themselves are exposed: also give each
 sending domain a new DKIM key, rotate every webhook secret, and ask customers to save their card

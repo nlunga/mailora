@@ -60,16 +60,16 @@ A = API, W = worker. Defaults apply when a variable is unset.
 
 ### Core
 
-| Variable                       | A   | W   | Default                       | Meaning                                                                                      |
-| ------------------------------ | --- | --- | ----------------------------- | -------------------------------------------------------------------------------------------- |
-| `NODE_ENV`                     | ✓   | ✓   | `development`                 | Must be `production` (turns on every production check)                                       |
-| `LOG_LEVEL`                    | ✓   | ✓   | `info`                        | `fatal` … `trace`, `silent`                                                                  |
-| `APP_ORIGIN`                   | ✓   | ✓   | —                             | `https://` origin of the site; links in emails and the CSRF check use it                     |
-| `UNSUBSCRIBE_SECRET`           | ✓   | ✓   | dev value (refused)           | Signs unsubscribe links, at least 32 characters                                              |
-| `DATA_ENCRYPTION_KEY`          | ✓   | ✓   | dev value (refused)           | 32 bytes, base64: seals DKIM keys, webhook secrets, card authorizations                      |
-| `DATA_ENCRYPTION_KEY_PREVIOUS` | ✓   | ✓   | empty                         | During a rotation only: retired keys, comma-separated (at most 3), that only open (ADR-0034) |
-| `DB_STATEMENT_TIMEOUT_MS`      | ✓   | ✓   | 15 000 (API), 60 000 (worker) | Longest SQL statement                                                                        |
-| `MONITOR_DISK_PATH`            | ✓   | ✓   | `/`                           | Filesystem the admin monitor reports                                                         |
+| Variable                       | A   | W   | Default                       | Meaning                                                                                                                                                  |
+| ------------------------------ | --- | --- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                     | ✓   | ✓   | `development`                 | Must be `production` (turns on every production check)                                                                                                   |
+| `LOG_LEVEL`                    | ✓   | ✓   | `info`                        | `fatal` … `trace`, `silent`                                                                                                                              |
+| `APP_ORIGIN`                   | ✓   | ✓   | —                             | `https://` origin of the site; links in emails and the CSRF check use it. The API and the worker must have the same value: the data key's ids include it |
+| `UNSUBSCRIBE_SECRET`           | ✓   | ✓   | dev value (refused)           | Signs unsubscribe links, at least 32 characters                                                                                                          |
+| `DATA_ENCRYPTION_KEY`          | ✓   | ✓   | dev value (refused)           | 32 bytes, base64: seals DKIM keys, webhook secrets, card authorizations                                                                                  |
+| `DATA_ENCRYPTION_KEY_PREVIOUS` | ✓   | ✓   | empty                         | During a rotation only: retired keys, comma-separated (at most 3), that only open (ADR-0034)                                                             |
+| `DB_STATEMENT_TIMEOUT_MS`      | ✓   | ✓   | 15 000 (API), 60 000 (worker) | Longest SQL statement                                                                                                                                    |
+| `MONITOR_DISK_PATH`            | ✓   | ✓   | `/`                           | Filesystem the admin monitor reports                                                                                                                     |
 
 Set by `compose.yaml`, not here: `DATABASE_URL`, `HOST`, `PORT`, `TRUST_PROXY=1` (one Nginx hop),
 `NODE_OPTIONS`.

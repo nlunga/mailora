@@ -13,6 +13,7 @@ import {
   isDevEncryptionKey,
   keyIdOf,
   parseEncryptionKey,
+  secretBoxFromConfig,
 } from './secret-box.js';
 
 describe('secret box', () => {
@@ -141,6 +142,41 @@ describe('secret box key rotation (ADR-0034)', () => {
     const [, , iv, tag, ct] = before.split('.');
     const forged = ['v2', box.currentPrefix.split('.')[1], iv, tag, ct].join('.');
     expect(() => createSecretBox(NEW, [OLD]).open(forged, 'ctx')).toThrow();
+  });
+
+  it('gives the same key different ids in two installations, and opens a value from another scope (AUD-579)', () => {
+    const one = createSecretBox(NEW, [OLD], 'https://one.example');
+    const two = createSecretBox(NEW, [OLD], 'https://two.example');
+    expect(one.currentPrefix).not.toBe(two.currentPrefix);
+    expect(keyIdOf(Buffer.from(NEW, 'base64'), 'https://one.example')).toBe(
+      one.currentPrefix.split('.')[1],
+    );
+    // The origin changed: an id not recognised is opened by trying each key,
+    // and is not under the current prefix, so a rotation seals it again.
+    const sealed = one.seal('secret', 'ctx');
+    expect(two.open(sealed, 'ctx')).toBe('secret');
+    expect(sealed.startsWith(two.currentPrefix)).toBe(false);
+    // Under a key no longer configured it is still refused, naming no key.
+    expect(() => createSecretBox(OLDER, [], 'https://two.example').open(sealed, 'ctx')).toThrow(
+      'Sealed with a key that is not configured',
+    );
+    // A recognised id opens with its own key only.
+    const [, , iv, tag, ct] = createSecretBox(OLD, [OLDER], 'https://one.example')
+      .seal('x', 'ctx')
+      .split('.');
+    const forged = ['v2', one.currentPrefix.split('.')[1], iv, tag, ct].join('.');
+    expect(() => one.open(forged, 'ctx')).toThrow();
+  });
+
+  it('builds the box from the settings, scoped to the origin', () => {
+    const box = secretBoxFromConfig({
+      DATA_ENCRYPTION_KEY: NEW,
+      DATA_ENCRYPTION_KEY_PREVIOUS: [OLD],
+      APP_ORIGIN: 'https://one.example/app',
+    });
+    expect(box.currentPrefix).toBe(
+      createSecretBox(NEW, [OLD], 'https://one.example').currentPrefix,
+    );
   });
 
   it('refuses malformed values and bad previous keys', () => {
