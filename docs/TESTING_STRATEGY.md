@@ -724,3 +724,17 @@ left out of a campaign and receives nothing. Results: [security tests](quality/S
   rotation's first week and not after; a check that lost a race carrying on with the switched
   domain; data key rotation of a pending next key; the web page hiding cancelling once found.
   Mutation checks of the fixes: 7 of 7 caught.
+
+## Slice F3: platform email through the SES API (2026-12-28)
+
+- API `mail/mailer.test.ts`: the whole message sent to SES as raw MIME (from, to, subject,
+  `Auto-Submitted`, the link), SES's message id returned, no configuration set unless named, the
+  named one used, and a refusal failing the send.
+- API `jobs/config.test.ts`: `MAIL_TRANSPORT=ses` mapped to the SES transport; `SES_REGION`
+  required; the configuration set only with `ses`, and only a valid name; production needing no
+  SMTP server with SES.
+- Mutation checks: 7 of 7 caught.
+- Review fixes (AUD-593 to AUD-600): the shipped empty env lines accepted; the campaigns'
+  configuration set refused for platform email; set names checked; the development sender
+  refused with SES in production; the SES input's addresses; a failed load tried again; SES's
+  error name recorded without its message. Mutation checks of the fixes: 7 of 7 caught.

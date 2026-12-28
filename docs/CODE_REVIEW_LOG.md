@@ -1654,6 +1654,33 @@ balanced HTML (Outlook comments included) in every layout tried.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
 
+## 2026-12-28: Slice F3, platform email through the SES API (ADR-0036)
+
+### Self-review
+
+- **Shape:** the same nodemailer message as SMTP, through its SES transport (raw MIME), the same
+  request bounds as campaign delivery, the job's own retries.
+- **Mutation checks before the review:** 7 of 7 caught.
+
+### Independent review
+
+One P2, four P3s and three P4s, recorded as AUD-593 to AUD-600. No P1. The reviewer read
+nodemailer's SES transport to confirm the per-message configuration set and message id, and found
+no token or address in logs or errors, no new header injection, and no other code path reading
+`MAIL_TRANSPORT`. It confirmed SES events with unknown message ids touch no campaign data.
+
+- **AUD-593 (P2), fixed:** empty env lines mean unset for the worker's optional mail settings,
+  so the shipped template works with `ses`.
+- **AUD-594 to AUD-597 (P3), fixed:** the campaigns' configuration set refused and the default-set
+  behaviour documented; SES error names recorded; the missing tests; the status page.
+- **AUD-598 to AUD-600 (P4):** fixed (a failed load retried, IAM and credentials notes, set names
+  and the development sender checked); a missing set found only at the first send, accepted.
+- **Mutation checks of the fixes:** 7 of 7 caught.
+- **AUD-601 (P3), fixed:** the final run, just after midnight UTC, found two analytics tests that
+  depended on the time of day; they now keep their sends on today's UTC date.
+
+The fixes were verified by tests and mutation checks, but not re-reviewed.
+
 ## 2026-12-28: Slice F2, DKIM key rotation (ADR-0035, migrations 0053 and 0054)
 
 ### Self-review

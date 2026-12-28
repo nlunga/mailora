@@ -92,28 +92,29 @@ Set by `compose.yaml`, not here: `DATABASE_URL`, `HOST`, `PORT`, `TRUST_PROXY=1`
 
 Verification, password reset, invitations and admin alerts.
 
-| Variable                     | Default | Meaning                                                                      |
-| ---------------------------- | ------- | ---------------------------------------------------------------------------- |
-| `MAIL_TRANSPORT`             | `smtp`  | `log` is refused in production                                               |
-| `MAIL_FROM`                  | —       | Sender, e.g. `"Mailora <no-reply@mail.example.com>"`                         |
-| `SMTP_HOST`, `SMTP_PORT`     | —, 1025 | Provider's SMTP endpoint (587 STARTTLS or 465)                               |
-| `SMTP_SECURE`                | `false` | `true` for implicit TLS on 465; otherwise STARTTLS is required in production |
-| `SMTP_USER`, `SMTP_PASSWORD` | —       | Provider credentials                                                         |
+| Variable                     | Default | Meaning                                                                                  |
+| ---------------------------- | ------- | ---------------------------------------------------------------------------------------- |
+| `MAIL_TRANSPORT`             | `smtp`  | `smtp`, `ses` (the SES API with `SES_REGION`, ADR-0036) or `log` (refused in production) |
+| `MAIL_SES_CONFIGURATION_SET` | —       | `ses` only: a configuration set for platform email alone; never the campaigns'           |
+| `MAIL_FROM`                  | —       | Sender, e.g. `"Mailora <no-reply@mail.example.com>"`                                     |
+| `SMTP_HOST`, `SMTP_PORT`     | —, 1025 | `smtp` only: provider's SMTP endpoint (587 STARTTLS or 465); required in production      |
+| `SMTP_SECURE`                | `false` | `true` for implicit TLS on 465; otherwise STARTTLS is required in production             |
+| `SMTP_USER`, `SMTP_PASSWORD` | —       | Provider credentials                                                                     |
 
 ### Campaign delivery (worker; the API reads the provider and rate)
 
-| Variable                                                       | Default   | Meaning                                                                                                                     |
-| -------------------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `DELIVERY_PROVIDER`                                            | `smtp`    | `smtp` or `ses`                                                                                                             |
-| `DELIVERY_SMTP_HOST`, `_PORT`, `_SECURE`, `_USER`, `_PASSWORD` | —         | The relay for campaigns (may be the same as platform email)                                                                 |
-| `DELIVERY_BOUNCE_ADDRESS`                                      | —         | Bounce mailbox for the relay (ADR-0031): envelope senders become `local+token@domain`. With `DELIVERY_BOUNCE_IMAP_URL` only |
-| `DELIVERY_BOUNCE_IMAP_URL`                                     | —         | `imaps://user:password@host/mailbox` of that mailbox, read every 5 minutes (`imap://` refused in production)                |
-| `SES_REGION`, `SES_CONFIGURATION_SET`                          | —         | For `ses`; credentials from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`                                                 |
-| `DELIVERY_RATE_PER_SECOND`                                     | 10        | Messages per second across all campaigns: stay within the provider's rate                                                   |
-| `DELIVERY_CONCURRENCY`, `DELIVERY_BATCH_SIZE`                  | 4, 50     | Parallel sends and recipients claimed per batch                                                                             |
-| `SENDING_DOMAIN_POLICY`                                        | `require` | Only `require` is allowed in production (verified, DKIM-signed domains)                                                     |
-| `SENDING_SPF_INCLUDE`                                          | —         | The provider's SPF include, checked on domain pages                                                                         |
-| `EMAIL_SOCIAL_ICON_BASE_URL`                                   | —         | `https://…/` where social icons are served (AUD-092)                                                                        |
+| Variable                                                       | Default   | Meaning                                                                                                                            |
+| -------------------------------------------------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `DELIVERY_PROVIDER`                                            | `smtp`    | `smtp` or `ses`                                                                                                                    |
+| `DELIVERY_SMTP_HOST`, `_PORT`, `_SECURE`, `_USER`, `_PASSWORD` | —         | The relay for campaigns (may be the same as platform email)                                                                        |
+| `DELIVERY_BOUNCE_ADDRESS`                                      | —         | Bounce mailbox for the relay (ADR-0031): envelope senders become `local+token@domain`. With `DELIVERY_BOUNCE_IMAP_URL` only        |
+| `DELIVERY_BOUNCE_IMAP_URL`                                     | —         | `imaps://user:password@host/mailbox` of that mailbox, read every 5 minutes (`imap://` refused in production)                       |
+| `SES_REGION`, `SES_CONFIGURATION_SET`                          | —         | For `DELIVERY_PROVIDER=ses` or `MAIL_TRANSPORT=ses` (the region); credentials from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` |
+| `DELIVERY_RATE_PER_SECOND`                                     | 10        | Messages per second across all campaigns: stay within the provider's rate                                                          |
+| `DELIVERY_CONCURRENCY`, `DELIVERY_BATCH_SIZE`                  | 4, 50     | Parallel sends and recipients claimed per batch                                                                                    |
+| `SENDING_DOMAIN_POLICY`                                        | `require` | Only `require` is allowed in production (verified, DKIM-signed domains)                                                            |
+| `SENDING_SPF_INCLUDE`                                          | —         | The provider's SPF include, checked on domain pages                                                                                |
+| `EMAIL_SOCIAL_ICON_BASE_URL`                                   | —         | `https://…/` where social icons are served (AUD-092)                                                                               |
 
 ### Worker tuning
 

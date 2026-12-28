@@ -43,7 +43,8 @@ credential and invitation lookups. They do this automatically when the role is n
 read `password_hash`.
 
 **Worker email settings.** In production, set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`,
-`SMTP_PASSWORD` and `MAIL_FROM` to a provider's SMTP endpoint. Use `SMTP_SECURE=true` for port 465;
+`SMTP_PASSWORD` and `MAIL_FROM` to a provider's SMTP endpoint, or `MAIL_TRANSPORT=ses` with
+`SES_REGION` and `MAIL_FROM` to use the SES API (ADR-0036). Use `SMTP_SECURE=true` for port 465;
 otherwise STARTTLS is required. `APP_ORIGIN` must be https. `MAIL_TRANSPORT=log` is refused.
 
 The API process receives only `DATABASE_URL` (app role). `DATABASE_MIGRATION_URL` (owner role) is

@@ -439,8 +439,18 @@ export class EmailDeliveryError extends Error {
   readonly code: string | undefined;
   readonly responseCode: number | undefined;
   constructor(cause: unknown) {
-    const detail = cause as { code?: unknown; responseCode?: unknown };
-    const code = typeof detail?.code === 'string' ? detail.code : undefined;
+    const detail = cause as { code?: unknown; responseCode?: unknown; name?: unknown };
+    let code = typeof detail?.code === 'string' ? detail.code : undefined;
+    // nodemailer tags every SES error ESES; the SDK's error name says which
+    // (MessageRejected, AccessDeniedException…). Never its message, which may
+    // quote the address.
+    if (
+      code === 'ESES' &&
+      typeof detail.name === 'string' &&
+      /^[A-Za-z]{1,60}$/.test(detail.name)
+    ) {
+      code = `ESES ${detail.name}`;
+    }
     const responseCode = typeof detail?.responseCode === 'number' ? detail.responseCode : undefined;
     super(`Email delivery failed (${code ?? 'unknown'}${responseCode ? ` ${responseCode}` : ''})`);
     this.name = 'EmailDeliveryError';

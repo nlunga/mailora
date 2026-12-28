@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   dataEncryptionKeySchema,
+  emptyAsUnset,
   previousDataKeysSchema,
   billingEnvShape,
   imageStorageEnvShape,
@@ -11,6 +12,13 @@ import {
   socialIconBaseUrlSchema,
   spfIncludeSchema,
 } from '../config.js';
+
+/** An empty line in the env file (`SMTP_HOST=`) means unset, as with the API's settings. */
+const unset = <T extends z.ZodType>(schema: T) => z.preprocess(emptyAsUnset, schema.optional());
+/** SES's rule for configuration set names. */
+const sesConfigurationSetName = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, 'Use letters, digits, - and _ (at most 64)');
 import type { DeliveryProviderConfig } from '../delivery/providers.js';
 import { DEV_UNSUBSCRIBE_SECRET } from '../delivery/unsubscribe-token.js';
 import type { MailTransportConfig } from '../mail/mailer.js';
@@ -35,19 +43,29 @@ const workerEnvSchema = z.object({
   WORKER_SHUTDOWN_TIMEOUT_SECONDS: z.coerce.number().int().min(1).max(600).default(30),
   /** Public origin of the web app; used to build links in emails. */
   APP_ORIGIN: z.url(),
-  /** `smtp` sends; `log` prints messages instead (refused in production). */
-  MAIL_TRANSPORT: z.enum(['smtp', 'log']).default('smtp'),
+  /**
+   * `smtp` sends through an SMTP server; `ses` through the Amazon SES API
+   * (ADR-0036, with `SES_REGION`); `log` prints messages instead (refused in
+   * production).
+   */
+  MAIL_TRANSPORT: z.enum(['smtp', 'ses', 'log']).default('smtp'),
+  /**
+   * An SES configuration set for platform email only (ADR-0036); none by
+   * default (SES then applies the sending identity's default set); never
+   * the campaigns' set, whose events Mailora reads.
+   */
+  MAIL_SES_CONFIGURATION_SET: unset(sesConfigurationSetName),
   MAIL_FROM: z.string().min(3).default('Mailora <no-reply@localhost>'),
   /** Required in production; defaults to a local catcher (MailHog/Mailpit) otherwise. */
-  SMTP_HOST: z.string().min(1).optional(),
+  SMTP_HOST: unset(z.string().min(1)),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
   /** true = implicit TLS (port 465). STARTTLS is used automatically when offered. */
   SMTP_SECURE: z
     .enum(['true', 'false'])
     .default('false')
     .transform((v) => v === 'true'),
-  SMTP_USER: z.string().optional(),
-  SMTP_PASSWORD: z.string().optional(),
+  SMTP_USER: unset(z.string()),
+  SMTP_PASSWORD: unset(z.string()),
 
   // ---- Campaign delivery (ADR-0010) ----
   /** `smtp`: a provider's SMTP relay (a local catcher in development). `ses`: Amazon SES API. */
@@ -55,11 +73,11 @@ const workerEnvSchema = z.object({
   /** The file system the resource monitor reports on (ADR-0017). */
   MONITOR_DISK_PATH: z.string().min(1).default('/'),
   /** Required in production for `smtp`; defaults to a local catcher otherwise. */
-  DELIVERY_SMTP_HOST: z.string().min(1).optional(),
+  DELIVERY_SMTP_HOST: unset(z.string().min(1)),
   DELIVERY_SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(1025),
   DELIVERY_SMTP_SECURE: booleanFlag,
-  DELIVERY_SMTP_USER: z.string().optional(),
-  DELIVERY_SMTP_PASSWORD: z.string().optional(),
+  DELIVERY_SMTP_USER: unset(z.string()),
+  DELIVERY_SMTP_PASSWORD: unset(z.string()),
   /** Required for `ses`. Credentials come from the standard AWS environment or role. */
   SES_REGION: z
     .string()
@@ -103,7 +121,7 @@ const workerEnvSchema = z.object({
       .optional(),
   ),
   /** SES configuration set that publishes bounce and complaint events. */
-  SES_CONFIGURATION_SET: z.string().min(1).max(64).optional(),
+  SES_CONFIGURATION_SET: unset(sesConfigurationSetName),
   /** Messages per second across all campaigns (keep within the provider's limit). */
   DELIVERY_RATE_PER_SECOND: z.coerce.number().min(0.1).max(500).default(10),
   /** Automation runs processed at once by each worker (ADR-0013). */
@@ -148,6 +166,11 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
   if (parsed.data.NODE_ENV === 'production') {
     const problems: string[] = [];
     if (parsed.data.MAIL_TRANSPORT === 'log') problems.push('MAIL_TRANSPORT=log is not allowed');
+    // The development default: SES refuses every message from it. (The local
+    // production stack keeps it, with its own mail catcher over SMTP.)
+    if (parsed.data.MAIL_TRANSPORT === 'ses' && /@localhost>?\s*$/i.test(parsed.data.MAIL_FROM)) {
+      problems.push('MAIL_FROM must be an address at your own domain');
+    }
     if (parsed.data.MAIL_TRANSPORT === 'smtp' && !parsed.data.SMTP_HOST) {
       problems.push('SMTP_HOST must be set');
     }
@@ -185,11 +208,37 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
       'Invalid worker configuration:\n  SES_REGION must be set for DELIVERY_PROVIDER=ses',
     );
   }
+  if (parsed.data.MAIL_TRANSPORT === 'ses' && !parsed.data.SES_REGION) {
+    throw new Error(
+      'Invalid worker configuration:\n  SES_REGION must be set for MAIL_TRANSPORT=ses',
+    );
+  }
+  if (
+    parsed.data.MAIL_SES_CONFIGURATION_SET &&
+    parsed.data.MAIL_SES_CONFIGURATION_SET === parsed.data.SES_CONFIGURATION_SET
+  ) {
+    throw new Error(
+      "Invalid worker configuration:\n  MAIL_SES_CONFIGURATION_SET must not be the campaigns' SES_CONFIGURATION_SET (Mailora reads its events)",
+    );
+  }
+  if (parsed.data.MAIL_SES_CONFIGURATION_SET && parsed.data.MAIL_TRANSPORT !== 'ses') {
+    throw new Error(
+      'Invalid worker configuration:\n  MAIL_SES_CONFIGURATION_SET is for MAIL_TRANSPORT=ses',
+    );
+  }
   return parsed.data;
 }
 
 export function mailTransportConfig(config: WorkerConfig): MailTransportConfig {
   if (config.MAIL_TRANSPORT === 'log') return { kind: 'log', from: config.MAIL_FROM };
+  if (config.MAIL_TRANSPORT === 'ses') {
+    return {
+      kind: 'ses',
+      from: config.MAIL_FROM,
+      region: config.SES_REGION!,
+      configurationSet: config.MAIL_SES_CONFIGURATION_SET,
+    };
+  }
   return {
     kind: 'smtp',
     from: config.MAIL_FROM,

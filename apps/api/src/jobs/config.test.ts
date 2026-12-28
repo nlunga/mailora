@@ -8,6 +8,7 @@ const base = {
 };
 /** Production settings that are not under test. */
 const delivery = {
+  MAIL_FROM: 'Mailora <no-reply@mail.example.com>',
   UNSUBSCRIBE_SECRET: 'test-only-secret-'.padEnd(40, 'x'),
   DELIVERY_SMTP_HOST: 'smtp.delivery.example.com',
   DATA_ENCRYPTION_KEY: Buffer.alloc(32, 3).toString('base64'),
@@ -209,6 +210,78 @@ describe('worker configuration', () => {
     } catch (err) {
       expect(String(err)).not.toContain('hunter2-secret');
     }
+  });
+
+  it('sends platform email through the SES API when asked (ADR-0036)', () => {
+    const ses = loadWorkerConfig({ ...base, MAIL_TRANSPORT: 'ses', SES_REGION: 'eu-west-1' });
+    expect(mailTransportConfig(ses)).toEqual({
+      kind: 'ses',
+      from: ses.MAIL_FROM,
+      region: 'eu-west-1',
+      configurationSet: undefined,
+    });
+    expect(
+      mailTransportConfig(
+        loadWorkerConfig({
+          ...base,
+          MAIL_TRANSPORT: 'ses',
+          SES_REGION: 'eu-west-1',
+          MAIL_SES_CONFIGURATION_SET: 'platform-mail',
+        }),
+      ),
+    ).toMatchObject({ configurationSet: 'platform-mail' });
+    expect(() => loadWorkerConfig({ ...base, MAIL_TRANSPORT: 'ses' })).toThrow(
+      /SES_REGION must be set for MAIL_TRANSPORT=ses/,
+    );
+    expect(() =>
+      loadWorkerConfig({ ...base, MAIL_SES_CONFIGURATION_SET: 'platform-mail' }),
+    ).toThrow(/MAIL_SES_CONFIGURATION_SET is for MAIL_TRANSPORT=ses/);
+    expect(() =>
+      loadWorkerConfig({
+        ...base,
+        MAIL_TRANSPORT: 'ses',
+        SES_REGION: 'eu-west-1',
+        MAIL_SES_CONFIGURATION_SET: 'bad name!',
+      }),
+    ).toThrow(/MAIL_SES_CONFIGURATION_SET/);
+    // Production: no SMTP server needed with SES, and the shipped empty lines are fine.
+    const prod = { ...base, ...delivery, NODE_ENV: 'production', DELIVERY_SMTP_HOST: 'relay' };
+    expect(() => loadWorkerConfig(prod)).toThrow(/SMTP_HOST must be set/);
+    const sesProd = {
+      ...prod,
+      MAIL_TRANSPORT: 'ses',
+      SES_REGION: 'eu-west-1',
+      MAIL_FROM: 'Mailora <no-reply@mail.example.com>',
+    };
+    expect(
+      loadWorkerConfig({
+        ...sesProd,
+        SMTP_HOST: '',
+        SMTP_USER: '',
+        SMTP_PASSWORD: '',
+        MAIL_SES_CONFIGURATION_SET: '',
+        SES_CONFIGURATION_SET: '',
+      }),
+    ).toMatchObject({
+      MAIL_TRANSPORT: 'ses',
+      SMTP_HOST: undefined,
+      MAIL_SES_CONFIGURATION_SET: undefined,
+    });
+    // The development sender is refused with SES, where it can never work.
+    expect(() =>
+      loadWorkerConfig({ ...sesProd, MAIL_FROM: 'Mailora <no-reply@localhost>' }),
+    ).toThrow(/MAIL_FROM must be an address at your own domain/);
+    // Never the campaigns' configuration set, whose events Mailora reads.
+    expect(() =>
+      loadWorkerConfig({
+        ...sesProd,
+        SES_CONFIGURATION_SET: 'campaigns',
+        MAIL_SES_CONFIGURATION_SET: 'campaigns',
+      }),
+    ).toThrow(/must not be the campaigns'/);
+    expect(() => loadWorkerConfig({ ...base, SES_CONFIGURATION_SET: 'bad name!' })).toThrow(
+      /SES_CONFIGURATION_SET/,
+    );
   });
 
   it('shares the sending domain settings with the API, refusing the unsafe ones in production', () => {

@@ -77,9 +77,16 @@ async function sent(
   });
   const d = deps();
   await handleCampaignDelivery(d, { organisationId: t.orgId, campaignId: id });
-  // Past the "clicked within seconds of sending" scanner rule.
+  // Past the "clicked within 10 seconds of sending" scanner rule, but on
+  // today's UTC date, which the daily figures are kept by: a run just after
+  // midnight UTC failed with "an hour ago" landing on yesterday. In the first
+  // 15 seconds of a UTC day, wait until the rule can be met today.
+  const sinceMidnight = Date.now() % 86_400_000;
+  if (sinceMidnight < 15_000) await new Promise((r) => setTimeout(r, 15_000 - sinceMidnight));
   await ctx.owner.query(
-    `update campaign_recipients set sent_at = now() - interval '1 hour' where campaign_id = $1`,
+    `update campaign_recipients
+       set sent_at = greatest(now() - interval '1 hour', date_trunc('day', now(), 'UTC') + interval '1 second')
+     where campaign_id = $1`,
     [id],
   );
   return { id, messages: d.provider.sent };

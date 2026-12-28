@@ -19,8 +19,14 @@ campaign email to it, port 587 with STARTTLS (or 465 with `*_SECURE=true`). Boun
 are not reported back to Mailora with a relay: watch the provider's dashboard.
 
 **Amazon SES** (`DELIVERY_PROVIDER=ses`): reports deliveries, bounces and complaints back to
-Mailora, which suppresses bad addresses automatically. Platform email can still go through SES's
-SMTP interface (`SMTP_HOST=email-smtp.<region>.amazonaws.com`, port 587, SMTP credentials).
+Mailora, which suppresses bad addresses automatically. Platform email can go through the SES API
+too (`MAIL_TRANSPORT=ses`, ADR-0036): the same AWS identity and `SES_REGION`, no SMTP credentials.
+`MAIL_FROM`'s domain must be verified in SES, and while the account is in SES's sandbox only
+verified recipients get sign-up and reset emails. Without `MAIL_SES_CONFIGURATION_SET`, SES uses the sending identity's default set, which is the
+campaigns' set if `MAIL_FROM`'s domain is also one of your sending domains in Mailora: name a set
+for platform email alone then (the campaigns' own set is refused, since Mailora reads its events),
+and allow `ses:SendEmail` on its ARN. Platform email shares SES's sending rate with campaigns. SES's SMTP interface (`SMTP_HOST=email-smtp.<region>.amazonaws.com`, port 587,
+SMTP credentials) still works as well.
 
 Whichever you choose, set `DELIVERY_RATE_PER_SECOND` within the provider's sending rate (SES shows
 it under Account dashboard), and leave SES's sandbox before real sending.

@@ -41,3 +41,4 @@ a later decision that changes one says so.
 | [0033](./0033-countries-from-db-ip)                     | Countries in campaign reports from DB-IP Lite, held in memory; only a person's country is kept, never the address                              |
 | [0034](./0034-data-key-rotation)                        | `DATA_ENCRYPTION_KEY` rotation: key ids in sealed values, previous keys that only open, and a worker job that seals everything again           |
 | [0035](./0035-dkim-key-rotation)                        | DKIM key rotation per sending domain: a second selector published beside the current one, switched to once found (SES given the new key first) |
+| [0036](./0036-platform-email-through-ses-api)           | Platform email through the Amazon SES API (`MAIL_TRANSPORT=ses`), with its own optional configuration set                                      |

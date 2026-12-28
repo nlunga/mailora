@@ -55,7 +55,7 @@ const topicArnList = z
     },
   );
 
-const emptyAsUnset = (v: unknown) => (v === '' ? undefined : v);
+export const emptyAsUnset = (v: unknown) => (v === '' ? undefined : v);
 
 /** Encrypts secrets at rest (DKIM private keys). API and worker must share it. */
 export const dataEncryptionKeySchema = z.preprocess(
