@@ -28,8 +28,10 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { ConfirmButton } from '../../components/ui/ConfirmButton';
 import { Dialog } from '../../components/ui/Dialog';
 import { SelectField } from '../../components/ui/SelectField';
+import { Icon } from '../../components/ui/Icon';
 import { Spinner } from '../../components/ui/Spinner';
 import { TextField } from '../../components/ui/TextField';
+import { buttonClass } from '../../components/ui/button-styles';
 import { ApiError } from '../../lib/api';
 import { useCan, useSession } from '../auth/session';
 import { useAudiences } from '../contacts/api';
@@ -96,6 +98,16 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
   const check = useCampaignCheck(campaign.id, checked);
   const issues = checked ? (check.data?.issues ?? []) : [];
 
+  // Remount with fresh values whenever the saved campaign changes.
+  const settings = (
+    <SettingsForm
+      key={campaign.updatedAt}
+      campaign={campaign}
+      editable={editable}
+      issues={issues}
+    />
+  );
+
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -103,7 +115,9 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
           ← Campaigns
         </Link>
         <div className="mt-2 flex flex-wrap items-center gap-3">
-          <h1 className="text-2xl font-semibold text-ink-900">{campaign.name}</h1>
+          <h1 className="text-[1.625rem] leading-tight font-semibold tracking-[-0.022em] text-ink-900">
+            {campaign.name}
+          </h1>
           <Badge tone={STATUS_TONES[campaign.status]}>
             {CAMPAIGN_STATUS_LABELS[campaign.status]}
           </Badge>
@@ -128,7 +142,7 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
         canSend={canSend}
         canWrite={canWrite}
       />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex flex-col gap-6">
           {campaign.delivery && (
             <DeliveryCard
@@ -152,14 +166,27 @@ function CampaignView({ campaign, fetchedAt }: { campaign: CampaignDetail; fetch
               live={campaign.status === 'queued' || campaign.status === 'sending'}
             />
           )}
-          {/* Remount with fresh values whenever the saved campaign changes. */}
-          <SettingsForm
-            key={campaign.updatedAt}
-            campaign={campaign}
-            editable={editable}
-            issues={issues}
-          />
-          <ContentCard campaign={campaign} editable={editable} issues={issues} />
+          {editable ? (
+            <>
+              {settings}
+              <ContentCard campaign={campaign} editable issues={issues} />
+            </>
+          ) : (
+            <>
+              <ContentCard campaign={campaign} editable={false} issues={issues} />
+              {/* Fixed once sent: kept for reference, out of the way of the results. */}
+              <details className="group">
+                <summary className="flex w-fit cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium text-ink-700 hover:text-ink-900 [&::-webkit-details-marker]:hidden">
+                  <Icon
+                    name="chevron"
+                    className="size-4 -rotate-90 transition-transform group-open:rotate-0"
+                  />
+                  Campaign settings
+                </summary>
+                <div className="mt-3">{settings}</div>
+              </details>
+            </>
+          )}
         </div>
         <div className="flex flex-col gap-6">
           {/* Pre-send checks: moot once the campaign is under way or finished. */}
@@ -773,7 +800,7 @@ function ContentCard({
           {doc.data && <DesignThumbnail doc={doc.data.document} />}
         </Suspense>
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
+      <div className="flex min-w-0 flex-1 basis-52 flex-col gap-3">
         <h2 className="text-base font-semibold text-ink-900">Email</h2>
         <p className="text-sm text-ink-600">
           {editable
@@ -792,7 +819,7 @@ function ContentCard({
         <div className="flex flex-wrap gap-2">
           <Link
             to={`/app/designs/${campaign.designId}/edit`}
-            className="inline-flex h-9 items-center rounded-md bg-brand-600 px-3 text-sm font-medium text-white hover:bg-brand-700"
+            className={buttonClass({ size: 'sm' })}
           >
             {editable ? 'Edit email' : 'View email'}
           </Link>

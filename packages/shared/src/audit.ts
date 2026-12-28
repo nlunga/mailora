@@ -139,6 +139,8 @@ const LABELS: Record<string, string> = {
   'sending_domain.dkim_rotated': 'DKIM key rotated',
   'sending_domain.dkim_rotation_cancelled': 'DKIM key rotation cancelled',
   'sending_domain.dkim_rotation_started': 'DKIM key rotation started',
+  'sending_domain.tracking_removed': 'Tracking domain removed',
+  'sending_domain.tracking_set': 'Tracking domain set',
   'sending_domain.verification_lost': 'Sending domain no longer verified',
   'sending_domain.verified': 'Sending domain verified',
   'webhook.auto_disabled': 'Webhook turned off after failures',

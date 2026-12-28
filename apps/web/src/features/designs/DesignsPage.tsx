@@ -7,6 +7,8 @@ import { Card } from '../../components/ui/Card';
 import { ConfirmButton } from '../../components/ui/ConfirmButton';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { buttonClass } from '../../components/ui/button-styles';
 import { timeAgo } from '../../lib/time';
 import { useCan } from '../auth/session';
 import { useCreateDesign, useDeleteDesign, useDesigns, useDuplicateDesign } from './api';
@@ -37,10 +39,7 @@ export default function DesignsPage() {
         actions={
           canWrite && (
             <>
-              <Link
-                to="/app/templates"
-                className="inline-flex h-10 items-center rounded-md border border-ink-200 bg-white px-4 text-sm font-medium text-ink-800 shadow-xs hover:bg-ink-50"
-              >
+              <Link to="/app/templates" className={buttonClass({ variant: 'secondary' })}>
                 Start from a template
               </Link>
               <Button onClick={newDesign} loading={create.isPending}>
@@ -58,14 +57,11 @@ export default function DesignsPage() {
       )}
       {designs.isError && <Alert tone="danger">{designs.error.message}</Alert>}
       {designs.data && designs.data.length === 0 && (
-        <Card className="px-6 py-12 text-center">
-          <h2 className="text-base font-semibold text-ink-900">No email designs yet</h2>
-          <p className="mt-1 text-sm text-ink-500">
-            {canWrite
-              ? 'Start from a template, or from a simple layout with a heading, text, a button and a footer.'
-              : 'Email designs created by your team will appear here.'}
-          </p>
-        </Card>
+        <EmptyState icon="mail" title="No email designs yet">
+          {canWrite
+            ? 'Start from a template, or from a simple layout with a heading, text, a button and a footer.'
+            : 'Email designs created by your team will appear here.'}
+        </EmptyState>
       )}
       {designs.data && designs.data.length > 0 && (
         <Card className="overflow-hidden">

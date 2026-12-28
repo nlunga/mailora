@@ -10,6 +10,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Card } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
+import { buttonClass } from '../../components/ui/button-styles';
 import { timeAgo } from '../../lib/time';
 import { useCan, useSession } from '../auth/session';
 import { useAnalyticsOverview } from '../analytics/api';
@@ -57,10 +58,7 @@ export default function OverviewPage() {
             Create an organisation to start managing audiences and campaigns, or ask a colleague to
             invite you.
           </p>
-          <Link
-            to="/app/organisations/new"
-            className="mt-5 inline-flex h-10 items-center rounded-md bg-brand-600 px-4 text-sm font-medium text-white shadow-xs hover:bg-brand-700"
-          >
+          <Link to="/app/organisations/new" className={buttonClass({ className: 'mt-5' })}>
             Create organisation
           </Link>
         </Card>
@@ -87,7 +85,7 @@ function Dashboard({ firstName, orgName }: { firstName: string; orgName: string 
     <div className="flex flex-col gap-6">
       <PageHeader
         title={`Welcome, ${firstName}`}
-        description={`You're working in ${orgName}.`}
+        description={`How ${orgName} is doing.`}
         actions={canRead ? <RangePicker value={range} onChange={setRange} /> : undefined}
       />
       {!canRead && (
@@ -135,57 +133,67 @@ function Figures({ data }: { data: AnalyticsOverview }) {
           </div>
         </Card>
       )}
-      <section aria-label="Key figures" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <KpiTile
-          label="Emails sent"
-          value={numberFormat.format(c.sent)}
-          change={delta(c.sent, p.sent, 'count')}
-          hint={`${numberFormat.format(c.campaignsSent)} campaigns`}
-        />
-        <KpiTile
-          label="Open rate (estimated)"
-          value={percent(c.rates.openRate)}
-          change={delta(c.rates.openRate, p.rates.openRate, 'rate')}
-        />
-        <KpiTile
-          label="Click rate (estimated)"
-          value={percent(c.rates.clickRate)}
-          change={delta(c.rates.clickRate, p.rates.clickRate, 'rate')}
-        />
-        <KpiTile
-          label="Active subscribers"
-          value={numberFormat.format(data.contacts.activeSubscribers)}
-          change={null}
-          noChangeText="As of now"
-          hint={`${numberFormat.format(c.newSubscriptions)} subscribed · ${numberFormat.format(
-            c.unsubscribedContacts,
-          )} unsubscribed in this period`}
-        />
-        <KpiTile
-          label="Bounce rate"
-          value={percent(c.rates.bounceRate)}
-          change={delta(c.rates.bounceRate, p.rates.bounceRate, 'rate')}
-          goodWhen="down"
-        />
-        <KpiTile
-          label="Unsubscribe rate"
-          value={percent(c.rates.unsubscribeRate)}
-          change={delta(c.rates.unsubscribeRate, p.rates.unsubscribeRate, 'rate')}
-          goodWhen="down"
-        />
-        <KpiTile
-          label="Complaint rate"
-          value={percent(c.rates.complaintRate)}
-          change={delta(c.rates.complaintRate, p.rates.complaintRate, 'rate')}
-          goodWhen="down"
-        />
-        <KpiTile
-          label="Contacts"
-          value={numberFormat.format(data.contacts.total)}
-          change={null}
-          noChangeText="As of now"
-          hint={`${numberFormat.format(c.newContacts)} added in this period`}
-        />
+      <section aria-label="Key figures" className="flex flex-col gap-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <KpiTile
+            label="Emails sent"
+            value={numberFormat.format(c.sent)}
+            change={delta(c.sent, p.sent, 'count')}
+            hint={`${numberFormat.format(c.campaignsSent)} ${c.campaignsSent === 1 ? 'campaign' : 'campaigns'}`}
+            spark={data.days.map((d) => d.sent)}
+          />
+          <KpiTile
+            label="Open rate (estimated)"
+            value={percent(c.rates.openRate)}
+            change={delta(c.rates.openRate, p.rates.openRate, 'rate')}
+          />
+          <KpiTile
+            label="Click rate (estimated)"
+            value={percent(c.rates.clickRate)}
+            change={delta(c.rates.clickRate, p.rates.clickRate, 'rate')}
+          />
+          <KpiTile
+            label="Active subscribers"
+            value={numberFormat.format(data.contacts.activeSubscribers)}
+            change={null}
+            noChangeText="As of now"
+            hint={`${numberFormat.format(c.newSubscriptions)} subscribed · ${numberFormat.format(
+              c.unsubscribedContacts,
+            )} unsubscribed in this period`}
+          />
+        </div>
+        {/* Health figures: worth a glance, so quieter than the four above. */}
+        <Card className="grid grid-cols-2 gap-px overflow-hidden bg-ink-200 lg:grid-cols-4">
+          <KpiTile
+            compact
+            label="Bounce rate"
+            value={percent(c.rates.bounceRate)}
+            change={delta(c.rates.bounceRate, p.rates.bounceRate, 'rate')}
+            goodWhen="down"
+          />
+          <KpiTile
+            compact
+            label="Unsubscribe rate"
+            value={percent(c.rates.unsubscribeRate)}
+            change={delta(c.rates.unsubscribeRate, p.rates.unsubscribeRate, 'rate')}
+            goodWhen="down"
+          />
+          <KpiTile
+            compact
+            label="Complaint rate"
+            value={percent(c.rates.complaintRate)}
+            change={delta(c.rates.complaintRate, p.rates.complaintRate, 'rate')}
+            goodWhen="down"
+          />
+          <KpiTile
+            compact
+            label="Contacts"
+            value={numberFormat.format(data.contacts.total)}
+            change={null}
+            noChangeText="As of now"
+            hint={`${numberFormat.format(c.newContacts)} added in this period`}
+          />
+        </Card>
       </section>
       {(data.revenue.current.orders > 0 || data.revenue.previous.orders > 0) && (
         <section
@@ -235,7 +243,7 @@ function Figures({ data }: { data: AnalyticsOverview }) {
         </Card>
       </div>
       <Automations data={data.automations} />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <Card className="overflow-hidden">
           <div className="flex items-center justify-between border-b border-ink-100 px-5 py-4">
             <h2 className="text-base font-semibold text-ink-900">Campaigns in this period</h2>
@@ -409,7 +417,7 @@ function ActivityItem({ item }: { item: AnalyticsActivity }) {
           )}
         </p>
       )}
-      <p className="text-xs text-ink-400">{timeAgo(item.at)}</p>
+      <p className="text-xs text-ink-500">{timeAgo(item.at)}</p>
     </li>
   );
 }

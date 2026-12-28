@@ -141,7 +141,7 @@ function Deliveries({ endpointId, canManage }: { endpointId: string; canManage: 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <caption className="sr-only">Recent deliveries</caption>
-            <thead className="bg-ink-50 text-left text-xs text-ink-500 uppercase">
+            <thead className="bg-ink-50 text-left text-xs text-ink-500">
               <tr>
                 <th scope="col" className="px-5 py-2 font-medium">
                   When

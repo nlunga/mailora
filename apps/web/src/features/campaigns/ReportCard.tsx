@@ -9,14 +9,14 @@ import {
 import { Alert } from '../../components/ui/Alert';
 import { Card } from '../../components/ui/Card';
 import { Spinner } from '../../components/ui/Spinner';
+import { buttonClass } from '../../components/ui/button-styles';
 import { timeAgo } from '../../lib/time';
 import { useCan } from '../auth/session';
 import { exportUrls, useCampaignReport } from '../analytics/api';
 import { numberFormat, percent } from '../analytics/parts';
 import { SERIES_COLOURS } from '../analytics/TrendChart';
 
-const exportLink =
-  'inline-flex h-9 items-center rounded-md border border-ink-200 bg-white px-3 text-sm font-medium text-ink-800 shadow-xs hover:bg-ink-50';
+const exportLink = buttonClass({ variant: 'secondary', size: 'sm' });
 
 /** Engagement for a campaign that has started sending (ADR-0012). */
 export function ReportCard({ campaignId, live }: { campaignId: string; live: boolean }) {

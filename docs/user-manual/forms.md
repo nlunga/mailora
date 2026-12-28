@@ -4,6 +4,9 @@ Sign-up forms let people subscribe to an audience from your website, or from a p
 
 ![The forms list](../screenshots/forms/forms-list.png)
 
+For a complete example, from the first question to the new contact, see
+[Put a sign-up form on your website](../tutorials/sign-up-form.md).
+
 ## Create a form
 
 _Marketing managers, administrators and owners._
@@ -20,8 +23,30 @@ _Marketing managers, administrators and owners._
 ![The form editor](../screenshots/forms/form-editor.png)
 
 - **Details:** name, **Shown as** (the type), audience and **Tags to add (optional)** to everyone who signs up.
-- **Fields:** the email address is always first. **Add a field** adds first name, last name or one
-  of your custom fields; each has a **Label**, a **Placeholder** and **Required**.
+- **Fields:** the email address is always there. Under **New question**, choose a type, then type the
+  question (and its choices, one per line). Mailora makes a contact field to keep the answers, so
+  you can use them in segments and merge tags. **Add a field** adds first name, last name or a contact
+  field you already have. Each field has a **Label** and **Required**, and **Shown as** where it can be
+  asked in more than one way.
+
+  | Type                                  | What visitors get                   | Kept as                                |
+  | ------------------------------------- | ----------------------------------- | -------------------------------------- |
+  | **Short text**, **Long text**         | One line, or a larger box           | Text, up to 500 characters on one line |
+  | **Phone number**, **Website address** | A line that is checked              | Text                                   |
+  | **Drop-down list**, **Single choice** | One of your choices                 | Text                                   |
+  | **Multiple choice**                   | Any of your choices                 | Text, such as `News, Events`           |
+  | **Number**, **Rating (1 to 5)**       | A number, or five options           | Number                                 |
+  | **Date**                              | A date picker                       | Date                                   |
+  | **Tick box**                          | A box; not ticked means no          | Yes or no                              |
+  | **Yes or no**                         | Two options; can be left unanswered | Yes or no                              |
+  | **Must agree**                        | A box people must tick to sign up   | Yes or no                              |
+
+  ![Adding a question](../screenshots/guides/form-2-question.png)
+
+  ![A question's settings](../screenshots/guides/form-3-field.png)
+
+  To find people by a multiple choice answer, use **contains** in a segment.
+
 - **Text:** the **Heading**, **Introduction**, **Button** text, and the **Consent notice** shown above
   the button. The notice is kept with each subscription as a record of consent; add your **Privacy
   policy address (optional)**.
@@ -50,6 +75,8 @@ Choose **Publish**. **Share and embed** then gives you:
 - **Embed: paste where the form should appear** (or **Pop-up: paste before `</body>`**): a short
   script for your website;
 - **Without scripts: an iframe of the hosted page**, for sites that do not allow scripts.
+
+![A form embedded in a website](../screenshots/guides/form-9-embedded.png)
 
 Use **Copy** beside each. **Unpublish** takes the form offline. The hosted page works on phones:
 

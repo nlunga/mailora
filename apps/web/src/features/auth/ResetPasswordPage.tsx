@@ -4,6 +4,7 @@ import { passwordResetConfirmSchema } from '@mailora/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { TextField } from '../../components/ui/TextField';
+import { buttonClass } from '../../components/ui/button-styles';
 import { apiErrorState, zodFieldErrors, type FieldErrors } from '../../lib/forms';
 import { useUrlToken } from '../../lib/use-url-token';
 import { AuthLayout } from './AuthLayout';
@@ -54,10 +55,7 @@ export default function ResetPasswordPage() {
           <Alert tone="success">
             Your password has been changed and you've been signed out on every device.
           </Alert>
-          <Link
-            to="/login"
-            className="inline-flex h-11 items-center justify-center rounded-md bg-brand-600 px-5 font-medium text-white hover:bg-brand-700"
-          >
+          <Link to="/login" className={buttonClass({ size: 'lg' })}>
             Sign in
           </Link>
         </div>

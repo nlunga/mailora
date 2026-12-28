@@ -72,6 +72,8 @@ describe('TwoFactorCard', () => {
     const qr = await screen.findByRole('img', { name: 'QR code for your authenticator app' });
     expect(qr.getAttribute('src')).toMatch(/^data:image\/svg\+xml;charset=utf-8,%3Csvg/);
     expect(document.querySelector('svg rect')).toBeNull();
+    // The password is not carried into the code box, which shows what it holds.
+    expect(screen.getByLabelText('Code from the app')).toHaveValue('');
     expect(await screen.findByTestId('mfa-secret')).toHaveTextContent(
       'JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP',
     );

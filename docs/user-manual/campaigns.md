@@ -5,6 +5,9 @@ the [campaign setup guide](../campaign-guide/index.md). A
 [transactional email](#transactional-emails), such as a receipt, is made the same way and sent by
 your own app, one person at a time.
 
+New to campaigns? [Send your first campaign](../tutorials/first-campaign.md) shows every step with an
+example.
+
 ## The campaigns list
 
 **Campaigns** lists your campaigns under **Current** and **Archived**, each with its status, subject,
@@ -12,6 +15,10 @@ audience and when it was sent or scheduled. **Duplicate** copies a campaign into
 **Archive** moves a finished one out of the way (and **Unarchive** brings it back).
 
 ![The campaigns list](../screenshots/campaigns/campaign-list-sent.png)
+
+Drafts wait here until you finish them:
+
+![The campaigns list with drafts](../screenshots/campaigns/campaign-list.png)
 
 ## Create a campaign
 
@@ -24,6 +31,14 @@ _Campaign managers, marketing managers, administrators and owners._
 4. **Start from** **A blank email**, a Mailora template, one of your templates, or one of your
    emails. The campaign gets its own copy of the email: changing it never changes the original.
 5. Choose **Create campaign**.
+
+![The kinds of campaign](../screenshots/guides/campaign-kinds.png)
+
+| Kind                    | Choose it when                                                          | Who receives it                       |
+| ----------------------- | ----------------------------------------------------------------------- | ------------------------------------- |
+| **Campaign**            | You have news, an offer or an invitation                                | An audience, once                     |
+| **Transactional email** | Your app or shop must send a receipt, a reset link or a delivery notice | One person each time                  |
+| **RSS campaign**        | You publish posts, and subscribers should hear about them               | An audience, when there are new posts |
 
 ## Fill in the details
 
@@ -44,6 +59,8 @@ Choose **Save changes**.
 
 Under **A/B test**, choose **Test other subject lines on a sample first**.
 
+![Setting up an A/B test](../screenshots/guides/ab-test.png)
+
 - **Version A** is the subject and sender name above. Enter **Version B subject** and, if you want a
   different sender name for it, **Version B sender name (optional)**. **Add version C** for a third.
 - **Test on**: the share of recipients in the test (10–50 %), chosen at random and split evenly
@@ -57,6 +74,10 @@ test emails have gone (so a pause does not cut it short). When the time is up, t
 version with the best rate goes to everyone else (A wins a tie). While the test runs, the
 **A/B test** card shows each version's open and click rates in the sample; **Choose B** (or any
 version) sends that one to everyone else straight away. Test emails use version A.
+
+To learn something from a test, change one thing at a time: a question against a statement, or with and
+without a name. With a small audience the difference is often chance; the 25 people each version needs is
+the least that will run, not a promise of a clear answer.
 
 ![A draft campaign](../screenshots/campaigns/campaign-editor.png)
 
@@ -88,6 +109,10 @@ The campaign page then shows:
 
 ![A sent campaign](../screenshots/campaigns/campaign-sent.png)
 
+Choosing **Unsubscribe** in an email opens this page. People do not have to sign in or give a reason:
+
+![The unsubscribe page](../screenshots/guides/unsubscribe-page.png)
+
 How to read the figures: [Reading the report](../campaign-guide/scheduling-and-monitoring.md#_4-read-the-report).
 Once scheduled, a campaign's details and email can no longer be changed.
 
@@ -117,6 +142,8 @@ email like a campaign, but **no audience and no A/B test**: it goes to whoever y
      -H "Content-Type: application/json" \
      -d '{"to":"person@example.com","data":{"order_id":"A-100"},"idempotencyKey":"order-A-100"}'
    ```
+
+![A transactional email and the request that sends it](../screenshots/guides/transactional.png)
 
 What happens to each request:
 
@@ -152,6 +179,8 @@ called an **issue**. No new posts, no email.
 2. Under **Feed**, enter the feed's address (an RSS or Atom feed starting with `https://`, such as
    `https://example.com/feed.xml`), how often (**Daily**, or **Weekly** on a day), the hour and
    time zone (yours to start with), and the most posts in one email (1–10).
+   ![The feed's settings](../screenshots/guides/rss-campaign.png)
+
 3. Fill in the sender, subject and audience as for a campaign, and design the email. Select the
    **RSS posts** block to choose whether each post shows its first lines, and the button's label
    and colours (an empty label means no button: the title links to the post). The preview and test

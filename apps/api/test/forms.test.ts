@@ -716,6 +716,52 @@ describe('hosted pages', () => {
     expect(await membership('page@example.org')).toBe('pending');
   });
 
+  it('asks with choices on the hosted page and stores what was chosen', async () => {
+    const t = await tenant(ctx);
+    const make = (label: string, type: string) =>
+      created(t, '/api/custom-fields', { label, key: label.toLowerCase(), type });
+    const [topics, size, terms] = [
+      await make('Topics', 'text'),
+      await make('Size', 'text'),
+      await make('Terms', 'boolean'),
+    ];
+    const { publicId } = await setup(t, {
+      extra: {
+        fields: [
+          { key: 'email', label: 'Email', required: true },
+          { key: topics, label: 'Topics', input: 'checkboxes', options: ['News', '<b>Offers</b>'] },
+          { key: size, label: 'Size', input: 'select', options: ['Small', 'Large'] },
+          { key: terms, label: 'I agree', input: 'agreement' },
+        ],
+      },
+    });
+    const tok = encodeURIComponent(token(publicId));
+    const start = `mlr_token=${tok}&email=choice%40example.org`;
+    const chosen = `&f_${topics}=News&f_${topics}=${encodeURIComponent('<b>Offers</b>')}&f_${size}=Large`;
+    // Not agreed: the page comes back with every answer kept.
+    const bad = await page('POST', `/f/${publicId}`, start + chosen);
+    expect(bad.statusCode).toBe(400);
+    expect(bad.body).toContain('Tick this box to continue');
+    expect(bad.body).toContain('value="News" checked');
+    expect(bad.body).toContain('value="&lt;b&gt;Offers&lt;/b&gt;" checked');
+    expect(bad.body).toContain('<option value="Large" selected>');
+    expect(bad.body).not.toContain('<b>Offers');
+
+    const forged = await page('POST', `/f/${publicId}`, `${start}&f_${size}=Huge&f_${terms}=on`);
+    expect(forged.statusCode).toBe(400);
+
+    const ok = await page('POST', `/f/${publicId}`, `${start + chosen}&f_${terms}=on`);
+    expect(ok.statusCode, ok.body).toBe(200);
+    const { rows } = await ctx.owner.query(
+      `select attributes from contacts where email = 'choice@example.org'`,
+    );
+    expect(rows[0]!.attributes).toEqual({
+      [topics]: 'News, <b>Offers</b>',
+      [size]: 'Large',
+      [terms]: true,
+    });
+  });
+
   it('sends people to the thank-you page or the organisation’s own address', async () => {
     const t = await tenant(ctx);
     const thanks = await setup(t, {

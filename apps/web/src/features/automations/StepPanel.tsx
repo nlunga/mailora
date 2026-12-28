@@ -16,6 +16,7 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { ConfirmButton } from '../../components/ui/ConfirmButton';
 import { SelectField } from '../../components/ui/SelectField';
 import { TextField } from '../../components/ui/TextField';
+import { buttonClass } from '../../components/ui/button-styles';
 import { useSession } from '../auth/session';
 import { SegmentBuilder } from '../segments/SegmentBuilder';
 import {
@@ -304,7 +305,7 @@ function EmailFields({
         )}
         <Link
           to={`/app/designs/${email.designId}/edit`}
-          className="inline-flex h-8 items-center rounded-md border border-ink-200 bg-white px-3 text-sm font-medium text-ink-800 shadow-xs hover:bg-ink-50"
+          className={buttonClass({ variant: 'secondary', size: 'sm' })}
         >
           {readOnly || live ? 'View the email' : 'Design the email'}
         </Link>

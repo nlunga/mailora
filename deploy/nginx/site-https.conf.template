@@ -17,6 +17,11 @@ server {
     proxy_pass http://mailora_api/api/health/ready;
     include /etc/nginx/mailora-proxy.conf;
   }
+  # Certificate requests for customers' tracking domains (ADR-0037).
+  location ^~ /.well-known/acme-challenge/ {
+    root /var/www/certbot;
+    default_type text/plain;
+  }
   location / {
     return 444;
   }

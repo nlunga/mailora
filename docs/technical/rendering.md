@@ -78,5 +78,6 @@ worker rendered and sent 181 personalised messages a second on one core
 
 - Outlook for Windows ignores media queries; "mobile only" rows are hidden there with
   conditional comments.
-- Social icons come from MJML's CDN unless `EMAIL_SOCIAL_ICON_BASE_URL` points at self-hosted copies
-  (AUD-092).
+- Social icons are Mailora's own, `/email-icons/v1/<network>.png` on `APP_ORIGIN`, unless
+  `EMAIL_SOCIAL_ICON_BASE_URL` points at other copies (AUD-092). Emails already sent point at these
+  files: never change or remove one; add a `v2/` folder.

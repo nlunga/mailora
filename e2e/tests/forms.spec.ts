@@ -33,6 +33,12 @@ async function publishedForm(page: Page, label: string) {
   // Edit the heading: the preview follows; publishing waits for the save.
   await page.getByRole('textbox', { name: 'Heading' }).fill('Get our news');
   await expect(page.getByLabel('Form preview')).toContainText('Get our news');
+  // A question of our own: a contact field keeps its answers.
+  await page.getByRole('button', { name: 'Multiple choice' }).click();
+  await page.getByRole('textbox', { name: 'Question' }).fill('Topics');
+  await page.getByRole('textbox', { name: 'Choices' }).fill('News\nOffers\nEvents');
+  await page.getByRole('button', { name: 'Add question' }).click();
+  await expect(page.getByLabel('Form preview')).toContainText('Topics');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
   await page.getByRole('button', { name: 'Publish' }).click();
@@ -75,12 +81,16 @@ test('a hosted form page signs someone up with double opt-in', async ({ page }) 
   await page.waitForTimeout(2_200);
   await page.getByRole('textbox', { name: 'Email address' }).fill(address);
   await page.getByRole('textbox', { name: /First name/ }).fill('Vic');
+  await page.getByRole('checkbox', { name: 'News' }).check();
+  await page.getByRole('checkbox', { name: 'Events' }).check();
   await page.getByRole('button', { name: 'Subscribe' }).click();
   await expect(page.getByRole('status')).toContainText('check your inbox');
 
   expect(await subscriptionOf(page, origin, address)).toBe('pending');
   await confirmFromEmail(page, address);
   expect(await subscriptionOf(page, origin, address)).toBe('subscribed');
+  await page.getByRole('link', { name: /Vic/ }).click();
+  await expect(page.getByRole('textbox', { name: 'Topics' })).toHaveValue('News, Events');
 });
 
 test('the embed script works on another website', async ({ page }) => {
@@ -110,6 +120,7 @@ test('the embed script works on another website', async ({ page }) => {
     // The shop's CSS does not reach inside the form.
     await expect(input).not.toHaveCSS('border-top-width', '5px');
     await input.fill(address);
+    await form.getByRole('checkbox', { name: 'Offers' }).check();
     await form.getByRole('button', { name: 'Subscribe' }).click();
     await expect(form.getByRole('status')).toContainText('check your inbox');
 
@@ -140,7 +151,7 @@ test('the pop-up keeps keyboard focus inside until closed (AUD-229)', async ({ p
     const email = dialog.getByRole('textbox', { name: 'Email address' });
     await expect(email).toBeFocused();
     // Tab past the last control comes back to the first, never to the page behind.
-    for (let i = 0; i < 8; i += 1) {
+    for (let i = 0; i < 12; i += 1) {
       await page.keyboard.press('Tab');
       await expect(page.getByRole('link', { name: 'A link on the page' })).not.toBeFocused();
     }

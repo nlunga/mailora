@@ -386,6 +386,13 @@
       "when": 1798412758517,
       "tag": "0054_dkim_rotation_reseal",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1798452025712,
+      "tag": "0055_tracking_domains",
+      "breakpoints": true
     }
   ]
 }

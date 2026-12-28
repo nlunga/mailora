@@ -43,3 +43,6 @@ docs/.vitepress/cache/
 # DB-IP country database (ADR-0033): downloaded by the operator.
 deploy/geoip/*
 !deploy/geoip/.gitkeep
+
+# Screenshots for the UI/UX redesign (e2e/tests/redesign-screenshots.spec.ts).
+ui-screenshots/

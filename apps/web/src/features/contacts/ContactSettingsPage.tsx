@@ -25,6 +25,7 @@ import {
   useRenameTag,
   useTags,
 } from './api';
+import { suggestKey } from './suggest-key';
 
 const TYPE_LABELS: Record<CustomFieldType, string> = {
   text: 'Text',
@@ -32,18 +33,6 @@ const TYPE_LABELS: Record<CustomFieldType, string> = {
   date: 'Date',
   boolean: 'Yes / no',
 };
-
-/** A merge-tag key suggested from the label: "Company name" → company_name. */
-export function suggestKey(label: string): string {
-  const key = label
-    .toLowerCase()
-    .normalize('NFKD')
-    .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^[^a-z]+|_+$/g, '')
-    .slice(0, 40)
-    .replace(/_+$/, '');
-  return key;
-}
 
 export default function ContactSettingsPage() {
   const canWrite = useCan('contacts:write');

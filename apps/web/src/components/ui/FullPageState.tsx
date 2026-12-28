@@ -12,7 +12,7 @@ export function FullPageLoading({ label = 'Loading' }: { label?: string }) {
 export function FullPageMessage({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="mx-auto flex min-h-[50vh] max-w-md flex-col items-center justify-center gap-3 px-6 text-center">
-      <h1 className="text-lg font-semibold text-ink-900">{title}</h1>
+      <h1 className="text-xl font-semibold tracking-tight text-ink-900">{title}</h1>
       {children && <div className="text-sm text-ink-600">{children}</div>}
     </div>
   );

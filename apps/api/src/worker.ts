@@ -1,3 +1,5 @@
+import { socialIconBaseUrl } from './config.js';
+import { probeTrackingHost } from './delivery/tracking-host.js';
 import { imapBounceMailbox } from './jobs/bounce-mailbox.js';
 import { createImageStore } from './lib/storage/index.js';
 import { pino } from 'pino';
@@ -114,6 +116,11 @@ const worker = await startWorker({
     resolver,
     providerDomains,
     spfInclude: config.SENDING_SPF_INCLUDE,
+    tracking: {
+      target: new URL(config.APP_ORIGIN).hostname,
+      resolver,
+      probe: probeTrackingHost,
+    },
   },
   automations: {
     concurrency: config.AUTOMATION_CONCURRENCY,
@@ -131,7 +138,7 @@ const worker = await startWorker({
     ratePerSecond: config.DELIVERY_RATE_PER_SECOND,
     unsubscribeSecret: config.UNSUBSCRIBE_SECRET,
     settings: { batchSize: config.DELIVERY_BATCH_SIZE, concurrency: config.DELIVERY_CONCURRENCY },
-    socialIconBaseUrl: config.EMAIL_SOCIAL_ICON_BASE_URL || undefined,
+    socialIconBaseUrl: socialIconBaseUrl(config),
     ...(config.DELIVERY_BOUNCE_ADDRESS && config.DELIVERY_BOUNCE_IMAP_URL
       ? {
           bounceMailbox: {

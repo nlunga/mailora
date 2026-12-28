@@ -60,5 +60,7 @@ test('renames the organisation, changes name, password and email, and signs in w
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Welcome, Alma' })).toBeVisible();
   await openNav(page);
-  await expect(page.getByText(next).filter({ visible: true })).toBeVisible();
+  await expect(
+    page.getByRole('link', { name: 'Your account' }).filter({ visible: true }),
+  ).toHaveAttribute('title', next);
 });

@@ -101,6 +101,9 @@ sequenceDiagram
 - **Key rotation (ADR-0035):** a second key under a new selector, published beside the current one;
   each check looks it up, and once found the domain switches (SES is given the new key first). The
   old record stays a week, for mail signed before the switch.
+- **A tracking domain** ([ADR-0037](../adr/0037-custom-tracking-domains.md)) is optional: a CNAME such
+  as `click.<domain>` to Mailora. Tracked links use it once the worker finds the record and Mailora
+  answers on it over HTTPS; until then, and whenever it breaks, they use `APP_ORIGIN`.
 - **SPF and DMARC** are checked and explained, but only DKIM is required: DKIM alignment alone
   satisfies DMARC. Suggested start: `v=DMARC1; p=none; adkim=r; aspf=r`.
 - **Checks** run on creation, on "Check now", hourly for new domains and twice a day for the rest. A

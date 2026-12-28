@@ -114,7 +114,7 @@ Verification, password reset, invitations and admin alerts.
 | `DELIVERY_CONCURRENCY`, `DELIVERY_BATCH_SIZE`                  | 4, 50     | Parallel sends and recipients claimed per batch                                                                                    |
 | `SENDING_DOMAIN_POLICY`                                        | `require` | Only `require` is allowed in production (verified, DKIM-signed domains)                                                            |
 | `SENDING_SPF_INCLUDE`                                          | —         | The provider's SPF include, checked on domain pages                                                                                |
-| `EMAIL_SOCIAL_ICON_BASE_URL`                                   | —         | `https://…/` where social icons are served (AUD-092)                                                                               |
+| `EMAIL_SOCIAL_ICON_BASE_URL`                                   | —         | Another place for the social icons, `https://…/`; Mailora serves its own by default (AUD-092)                                      |
 
 ### Worker tuning
 

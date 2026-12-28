@@ -39,6 +39,7 @@ import type {
   MailFromStatus,
   ProviderDomainStatus,
   SpfStatus,
+  TrackingHostStatus,
   MergeFields,
   RecipientFailure,
   RecipientStatus,
@@ -1368,6 +1369,10 @@ export const sendingDomains = pgTable(
     mailFromStatus: text('mail_from_status').$type<MailFromStatus>(),
     /** Mailora's own lookup of the MAIL FROM SPF record; null until looked up. */
     mailFromSpfFound: boolean('mail_from_spf_found'),
+    /** A custom tracking domain, `<label>.<domain>` (ADR-0037). All three set, or none. */
+    trackingHost: text('tracking_host'),
+    trackingStatus: text('tracking_status').$type<TrackingHostStatus>(),
+    trackingRequestedAt: timestamp('tracking_requested_at', { withTimezone: true }),
     /** First time it became ready to send from. */
     verifiedAt: timestamp('verified_at', { withTimezone: true }),
     lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
@@ -1393,6 +1398,14 @@ export const sendingDomains = pgTable(
           and ${t.dkimNextSelector} <> ${t.dkimSelector}))
         and (${t.dkimNextStatus} is null
           or ${t.dkimNextStatus} in ('unchecked', 'not_found', 'mismatch', 'verified', 'error'))`,
+    ),
+    check(
+      'sending_domains_tracking',
+      sql`(${t.trackingHost} is null) = (${t.trackingStatus} is null)
+        and (${t.trackingHost} is null) = (${t.trackingRequestedAt} is null)
+        and (${t.trackingHost} is null or ${t.trackingHost} ~ '^[a-z0-9.-]{3,253}$')
+        and (${t.trackingStatus} is null or ${t.trackingStatus} in
+          ('unchecked', 'not_found', 'mismatch', 'awaiting_certificate', 'live', 'error'))`,
     ),
     check(
       'sending_domains_dkim_previous',

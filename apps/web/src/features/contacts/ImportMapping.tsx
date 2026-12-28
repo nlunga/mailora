@@ -153,7 +153,7 @@ export function ImportMapping({
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead className="text-xs uppercase tracking-wide text-ink-500">
+            <thead className="text-xs text-ink-500">
               <tr>
                 <th scope="col" className="px-2 py-2 font-medium">
                   Check

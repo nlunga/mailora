@@ -65,7 +65,7 @@ test('capture documentation screenshots', async ({ page, browser }) => {
   await guestPage.getByLabel('Your name').fill('Charles Babbage');
   await guestPage.getByLabel('Password').fill(PASSWORD);
   await guestPage.getByRole('button', { name: 'Create account and join' }).click();
-  await guestPage.getByText("You're working in Analytical Engines.").waitFor();
+  await guestPage.getByText('How Analytical Engines is doing.').waitFor();
   await guest.close();
 
   await page.getByLabel('Email address').fill(uniqueEmail('mary'));

@@ -21,6 +21,8 @@ export type SendingDomainRow = typeof sendingDomains.$inferSelect;
 export interface DomainViewOptions {
   /** The SPF include the platform asks for, if any. */
   spfInclude?: string;
+  /** The host a tracking domain's CNAME names (ADR-0037). */
+  trackingTarget: string;
 }
 
 export const DMARC_STARTER = 'v=DMARC1; p=none; adkim=r; aspf=r';
@@ -106,6 +108,16 @@ export function domainRecords(
       },
     );
   }
+  if (row.trackingHost) {
+    records.push({
+      purpose: 'tracking',
+      type: 'CNAME',
+      name: row.trackingHost,
+      value: options.trackingTarget,
+      required: false,
+      done: row.trackingStatus === 'live' || row.trackingStatus === 'awaiting_certificate',
+    });
+  }
   records.push({
     purpose: 'dmarc',
     type: 'TXT',
@@ -181,6 +193,32 @@ export function domainIssues(row: SendingDomainRow, options: DomainViewOptions):
         ? `Mailora signs with the new DKIM key. You can now remove the old record at ${previous.recordName}.`
         : `Mailora signs with the new DKIM key. Keep the old record at ${previous.recordName} until ${previous.removableAfter.slice(0, 16).replace('T', ' ')} UTC: emails sent before the switch may still be checked against it. If the old key was exposed, remove it now instead.`,
     );
+  }
+
+  switch (row.trackingHost ? row.trackingStatus : null) {
+    case 'not_found':
+      add(
+        'info',
+        'TRACKING_NOT_FOUND',
+        `No CNAME record at ${row.trackingHost} yet. If your DNS host offers to proxy the record, turn that off. Until it is found, tracked links use Mailora's own address.`,
+      );
+      break;
+    case 'mismatch':
+      add(
+        'warning',
+        'TRACKING_MISMATCH',
+        `The CNAME record at ${row.trackingHost} points somewhere else. Set its value to ${options.trackingTarget}.`,
+      );
+      break;
+    case 'awaiting_certificate':
+      add(
+        'info',
+        'TRACKING_AWAITING_CERTIFICATE',
+        `The record for ${row.trackingHost} is right. Mailora is setting up its secure certificate; until then tracked links use Mailora's own address.`,
+      );
+      break;
+    default:
+      break;
   }
 
   if (row.dkimStatus === 'verified') {
@@ -312,6 +350,10 @@ export function domainView(row: SendingDomainRow, options: DomainViewOptions): S
             status: row.mailFromStatus,
             spfPublished: row.mailFromSpfFound === true,
           }
+        : null,
+    tracking:
+      row.trackingHost && row.trackingStatus
+        ? { host: row.trackingHost, status: row.trackingStatus }
         : null,
     // A check that has not run within 10 minutes failed: stop showing (and
     // polling for) it, so "Check now" can be pressed again.

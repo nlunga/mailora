@@ -6,6 +6,7 @@ import { Card } from '../../components/ui/Card';
 import { ConfirmButton } from '../../components/ui/ConfirmButton';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
+import { buttonClass } from '../../components/ui/button-styles';
 import { downloadUrl, useExports, useRemoveExport } from './api';
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
@@ -68,7 +69,7 @@ function Row({ item, refreshSoon }: { item: ExportSummary; refreshSoon: () => vo
             // A download the server refuses (expired, or no longer allowed) shows in the
             // browser's downloads; the list is read again so its state shows here too.
             onClick={refreshSoon}
-            className="inline-flex h-10 items-center rounded-md bg-brand-600 px-4 text-sm font-medium text-white shadow-xs hover:bg-brand-700"
+            className={buttonClass()}
           >
             Download
             <span className="sr-only">

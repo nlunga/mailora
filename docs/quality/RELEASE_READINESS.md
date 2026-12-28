@@ -1,7 +1,9 @@
 # Release-readiness review (slice 21d)
 
 _Reviewed 2026-12-26 against the brief's definition of done (§26), on commit `81d88ae` plus the slice
-21d changes._
+21d changes. The feature list, residual risks and steps were brought up to date on 2026-12-28, on
+`637bb96` plus the uncommitted redesign and tracking-domain work; the evidence table was corrected
+only where it named something since fixed, not reviewed again._
 
 ## Verdict
 
@@ -30,7 +32,7 @@ Nothing below is claimed from a passing build alone: each item names its evidenc
 | Resource utilisation has been measured              | Met         | [Load tests](../performance/LOAD_TESTS.md) on a stack pinned to two cores: 100,000-contact import, 120,000-recipient campaign, 300 concurrent users. Still to measure on the target server (rendering and the builder).                                                                                                                                                    |
 | Backup and restore are verified                     | Partly met  | Backup, restore, update and rollback verified on a workstation (slice 21a). Not yet on the server, nor with off-site copies. Recovery point is the last daily backup (AUD-307).                                                                                                                                                                                            |
 | Monitoring works                                    | Partly met  | Health checks, the super-admin monitoring page and emailed alerts work locally. An external uptime monitor on `/api/health/worker` is still to be set up (AUD-303).                                                                                                                                                                                                        |
-| Deployment is reproducible                          | Partly met  | One Dockerfile and Compose stack, built and checked in CI, verified on a workstation. Not yet deployed to a server; image tags float until pinned by digest (AUD-311). CI passing on GitHub is not yet confirmed.                                                                                                                                                          |
+| Deployment is reproducible                          | Partly met  | One Dockerfile and Compose stack, built and checked in CI, verified on a workstation. Images are pinned by digest (AUD-311, fixed). Not yet deployed to a server. CI passing on GitHub is not yet confirmed.                                                                                                                                                               |
 | Documentation is complete                           | Met         | Documentation site: technical docs, generated API reference, user manual, campaign guide, deployment guides. Feature gaps are documented as gaps.                                                                                                                                                                                                                          |
 | No critical unresolved defects remain               | Met         | No open P0, P1 or P2 finding (AUD-272 fixed in this slice).                                                                                                                                                                                                                                                                                                                |
 | Initial audit completed and register current        | Met         | [Codebase audit](../audits/CODEBASE_AUDIT.md), updated in every slice.                                                                                                                                                                                                                                                                                                     |
@@ -40,7 +42,7 @@ Nothing below is claimed from a passing build alone: each item names its evidenc
 
 ## Residual risks for the owner to accept or schedule
 
-Open P3 findings (AUD-126 and AUD-362 were done in slices 11b and 22a/22b; AUD-399 and AUD-400 remain for two-factor):
+Open P3 findings:
 
 | Id      | Risk                                                                                              | Suggested decision                        |
 | ------- | ------------------------------------------------------------------------------------------------- | ----------------------------------------- |
@@ -53,19 +55,20 @@ the restore guide says how to re-apply them, or back up more often).
 The 52 open, accepted or partly fixed P4 findings are listed in the [audit](../audits/CODEBASE_AUDIT.md);
 none affects another organisation's data or a member's permissions.
 
-Features from the brief not built yet (see the [project status](../PROJECT_STATUS.md)): platform
-email through provider APIs, background exports,
-conditional content, A/B, transactional and RSS campaigns, image uploads, key rotation.
+The features listed here as missing at the 2026-12-26 review are all built (ADR-0022 to ADR-0036):
+platform email through the SES API, background exports, conditional content, A/B, transactional and
+RSS campaigns, image uploads and key rotation. Custom tracking domains (ADR-0037) followed on
+2026-12-28. They were tested locally; those that depend on a provider still need trying against the
+real one (see the [project status](../PROJECT_STATUS.md)).
 
 ## Before go-live, in order
 
 1. Confirm CI passes on GitHub.
-2. Deploy to the server with the [deployment guide](../deployment/README.md); pin image digests
-   (AUD-311); obtain TLS certificates.
+2. Deploy to the server with the [deployment guide](../deployment/README.md); obtain TLS certificates.
 3. Restore a backup on the server and check it; set up off-site copies.
 4. Point an uptime monitor at `/api/health/worker`; grant the first administrator with the CLI.
-5. Verify a real sending domain end to end and send through SES's sandbox to test addresses;
-   self-host the social icons (AUD-092).
+5. Verify a real sending domain end to end and send through SES's sandbox to test addresses. If you offer
+   custom tracking domains, add the hourly certificate job and try one real name (ADR-0037).
 6. Confirm Paystack with test keys (AUD-250) and run `billing:sync-plans`.
 7. Measure email rendering and the builder on the server, and re-run the load tests there (slice 21b
    ran on a workstation; the AUD-337 and AUD-338 fixes were measured on a local copy only).

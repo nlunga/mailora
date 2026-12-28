@@ -61,7 +61,7 @@ FROM ${NGINX_IMAGE} AS web
 COPY --from=build /src/apps/web/dist /usr/share/nginx/mailora
 COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
 COPY deploy/nginx/mailora-common.conf deploy/nginx/mailora-proxy.conf deploy/nginx/mailora-headers.conf /etc/nginx/
-COPY deploy/nginx/site-http.conf.template deploy/nginx/site-https.conf.template /etc/nginx/mailora-templates/
+COPY deploy/nginx/site-http.conf.template deploy/nginx/site-https.conf.template deploy/nginx/tracking-host.conf.template /etc/nginx/mailora-templates/
 COPY deploy/nginx/40-mailora-site.sh /docker-entrypoint.d/40-mailora-site.sh
 # Source maps stay out of the public site.
 RUN find /usr/share/nginx/mailora -name '*.map' -type f -delete \

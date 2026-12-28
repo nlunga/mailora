@@ -18,6 +18,7 @@ import { handleAutomationSweep, handleAutomationTick, type AutomationDeps } from
 import { handleWebhookTick, type WebhookDeliveryDeps } from './webhooks.js';
 import type { WebhookRequest, WebhookResult } from '../modules/automations/webhook.js';
 import type { TxtResolver } from '../delivery/dns-check.js';
+import type { TrackingHostDeps } from '../delivery/tracking-host.js';
 import type { ProviderDomains } from '../delivery/provider-domains.js';
 import type { SecretBox } from '../lib/secret-box.js';
 import type { DomainPolicy } from '../modules/campaigns/check.js';
@@ -108,6 +109,7 @@ export interface WorkerOptions {
     resolver: TxtResolver;
     providerDomains: ProviderDomains;
     spfInclude?: string;
+    tracking?: TrackingHostDeps;
   };
   /** Automations (ADR-0013). Tests that drive them directly leave it out. */
   automations?: {

@@ -41,6 +41,14 @@ Form templates are built-in presets (newsletter, pop-up offer, event registratio
 
 The email field is always present and required. The others: first name, last name, and the organisation's custom fields (text, number, date, yes/no), each with a label, placeholder and a required flag. At most 20 fields. The server validates every value with the same rules as contacts (ADR-0005 types; the shared date rule refuses year 0000).
 
+**Field types (added 2026-12-28).** A form field may say how a custom field is asked for (`input`) and
+list its choices (`options`): text as long text, phone, web address, drop-down, single or multiple
+choice; number as a rating; yes/no as two options or a box that must be ticked. The answer is stored as
+the custom field's own type, so segments, imports and merge tags need no change and there is no
+migration (`forms.fields` is JSON). Several choices are stored as one text value, `News, Events`. The
+server accepts only choices the form lists. A form saved before this has no `input` and shows the plain
+one. File uploads are left out: a public upload needs scanning and storage of its own.
+
 ### Public endpoints
 
 All under `/api/f/` (JSON, for the script) and `/f/` (HTML pages). They read no session cookie, so they join the origin check's cookieless paths, and they send CORS headers allowing any origin **without credentials**. A form may list allowed website domains; when it does, submissions whose `Origin` host is not one of them, or the hosted page's own origin, are refused. The check compares hosts only (an `http://` page on a listed domain is accepted), while `frame-ancestors` lists the domains with `https://`. `Origin` is a browser control: a script outside a browser can send any value.

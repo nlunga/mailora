@@ -8,6 +8,7 @@ import {
 } from 'react';
 import { isSafeHref, type Inline, type TextNode } from '@mailora/shared';
 import { cn } from '../../../lib/cn';
+import { FormatBar } from './FloatingBar';
 import { ContentView, InlinesView, domToContent, domToInlines, domToPlain } from './rich-text';
 
 type Props = {
@@ -113,7 +114,10 @@ export function EditableText(props: Props) {
       className="relative"
       onBlur={(e) => {
         // Focus moving between the editor and its toolbar keeps editing open.
-        if (wrapper.current?.contains(e.relatedTarget as Node | null)) return;
+        // The toolbar can sit elsewhere on the page, in the block's bar.
+        const to = e.relatedTarget as Element | null;
+        if (wrapper.current?.contains(to)) return;
+        if (to?.closest('[data-block-bar] [role="toolbar"]')) return;
         read();
         setFocused(false);
         setGeneration((g) => g + 1);
@@ -137,6 +141,9 @@ export function EditableText(props: Props) {
         className={cn('cursor-text outline-none', props.className)}
         style={props.style}
         onFocus={() => {
+          // Back from the toolbar: the browser still owns the text. Rendering
+          // the new value over what it changed would crash.
+          if (focused) return;
           setFrozen(props.value);
           setFocused(true);
         }}
@@ -220,11 +227,7 @@ function FormatToolbar({
   };
 
   return (
-    <div
-      className="absolute bottom-full left-0 z-20 mb-1 flex flex-wrap items-center gap-0.5 rounded-md border border-ink-200 bg-white p-1 font-sans shadow-md"
-      role="toolbar"
-      aria-label="Text formatting"
-    >
+    <FormatBar>
       <ToolButton label="Bold" onPress={() => run('bold')}>
         <strong>B</strong>
       </ToolButton>
@@ -264,7 +267,7 @@ function FormatToolbar({
       {mergeTags.length > 0 && (
         <select
           aria-label="Insert merge tag"
-          className="h-7 rounded border border-ink-200 bg-white px-1 text-xs text-ink-700"
+          className="h-7 w-28 grow rounded border border-ink-200 bg-white px-1 text-xs text-ink-700"
           value=""
           onMouseDown={() => {
             const sel = window.getSelection();
@@ -287,7 +290,15 @@ function FormatToolbar({
       )}
       {linking && (
         <form
-          className="flex w-full items-center gap-1 pt-1"
+          // As wide as the buttons above it, never wider.
+          className="flex w-0 min-w-full flex-wrap items-center gap-1 pt-1"
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') return;
+            e.preventDefault();
+            e.stopPropagation();
+            setLinking(false);
+            restore();
+          }}
           onSubmit={(e) => {
             e.preventDefault();
             const value = href.trim();
@@ -320,6 +331,6 @@ function FormatToolbar({
           {error && <span className="w-full text-xs text-danger-700">{error}</span>}
         </form>
       )}
-    </div>
+    </FormatBar>
   );
 }

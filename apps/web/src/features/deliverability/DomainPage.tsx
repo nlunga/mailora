@@ -18,6 +18,7 @@ import {
   useSendingDomain,
   useStartDkimRotation,
 } from './api';
+import { TrackingDomainCard } from './TrackingDomainCard';
 import { domainState, dmarcLabel, spfLabel } from './status';
 
 const PURPOSE: Record<DnsRecordInstruction['purpose'], { title: string; why: string }> = {
@@ -40,6 +41,10 @@ const PURPOSE: Record<DnsRecordInstruction['purpose'], { title: string; why: str
   mail_from_spf: {
     title: 'MAIL FROM (SPF)',
     why: 'Allows the email provider to send with that return address. Publish it with the MX record above; Mailora checks it for you.',
+  },
+  tracking: {
+    title: 'Tracking domain',
+    why: 'Points your tracking domain at Mailora, so tracked links show your name. If your DNS host offers to proxy the record, turn that off.',
   },
   dmarc: {
     title: 'DMARC',
@@ -232,6 +237,10 @@ export default function DomainPage() {
           ))}
         </ul>
       </Card>
+
+      {canManage && (d.dkim.status === 'verified' || d.tracking) && (
+        <TrackingDomainCard domain={d} />
+      )}
 
       {canManage && (d.dkim.status === 'verified' || d.dkimRotation) && (
         <Card className="p-5">

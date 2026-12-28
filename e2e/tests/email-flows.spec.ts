@@ -79,7 +79,7 @@ test('invites a teammate who joins with the assigned role', async ({ page, brows
   await invitee.getByLabel('Your name').fill('Dana Designer');
   await invitee.getByLabel('Password').fill(PASSWORD);
   await invitee.getByRole('button', { name: 'Create account and join' }).click();
-  await expect(invitee.getByText("You're working in Invite Co.")).toBeVisible();
+  await expect(invitee.getByText('How Invite Co is doing.')).toBeVisible();
   await inviteeContext.close();
 
   // The owner sees the new member with the assigned role.

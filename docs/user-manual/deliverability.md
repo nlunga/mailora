@@ -32,6 +32,23 @@ as `news.example.com`, add and verify that subdomain too.
 
 ![A domain and its DNS records](../screenshots/deliverability/domain-records.png)
 
+### Using your own domain in links
+
+Tracked links normally show Mailora's address. To show your own:
+
+1. Open a verified domain and, under **Tracking domain**, keep `click` or type another name, then
+   choose **Set up**.
+2. Publish the **CNAME** record that appears with the others. If your DNS host offers to proxy the
+   record, turn that off.
+3. Wait for **In use**. Mailora looks for the record every hour and then sets up a secure
+   certificate. Until then your emails go out as usual, with Mailora's address in the links.
+
+Unsubscribe links always use Mailora's address. Keep the CNAME record for as long as people may open
+emails you have already sent, even after you choose **Stop using this domain**: links in those emails
+need it.
+
+![A domain with a tracking domain waiting for its DNS record](../screenshots/guides/tracking-domain.png)
+
 ### Rotating a DKIM key
 
 You can replace the key that signs a verified domain's emails, for example once a year or if you

@@ -36,7 +36,7 @@ export function TextAreaField({
           'focus:outline-none focus:ring-4',
           error
             ? 'border-danger-600 focus:ring-danger-50'
-            : 'border-ink-200 hover:border-ink-300 focus:border-brand-500 focus:ring-brand-100',
+            : 'border-ink-300 hover:border-ink-400 focus:border-brand-500 focus:ring-brand-100',
         )}
         {...rest}
       />

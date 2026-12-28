@@ -323,7 +323,10 @@ test('capture form screenshots', async ({ page }) => {
   await page.getByRole('button', { name: 'Saved' }).waitFor();
   await page.getByRole('button', { name: 'Publish' }).click();
   await page.getByText('Published', { exact: true }).waitFor();
-  await capturePage(page, `${OUT}/forms/form-editor.png`);
+  // The top of a long page: fields and preview, large enough to read.
+  await page.setViewportSize({ width: 1440, height: 1200 });
+  await page.screenshot({ path: `${OUT}/forms/form-editor.png` });
+  await page.setViewportSize({ width: 1440, height: 900 });
   const hosted = (await page
     .getByRole('link', { name: /\/f\/[A-Za-z0-9]{16}$/ })
     .textContent())!.trim();

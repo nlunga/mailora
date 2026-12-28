@@ -71,6 +71,15 @@ function pages(text: string, files: string[], collapsed = true): DefaultTheme.Si
   };
 }
 
+const tutorialOrder = [
+  'first-campaign',
+  'import-and-segment',
+  'design-an-email',
+  'sign-up-form',
+  'welcome-automation',
+  'faq',
+  'glossary',
+];
 const userManualOrder = [
   'getting-started',
   'organisations-and-team',
@@ -208,7 +217,7 @@ export default defineConfig({
   // A folder's README.md is its landing page, as on GitHub.
   rewrites: { 'deployment/README.md': 'deployment/index.md' },
   lastUpdated: false,
-  head: [['meta', { name: 'theme-color', content: '#4f46e5' }]],
+  head: [['meta', { name: 'theme-color', content: '#c93f0c' }]],
   markdown: {
     config: (md) => {
       repoLinks(md);
@@ -218,6 +227,7 @@ export default defineConfig({
   },
   themeConfig: {
     nav: [
+      { text: 'Tutorials', link: '/tutorials/' },
       { text: 'User manual', link: '/user-manual/' },
       { text: 'Campaign guide', link: '/campaign-guide/' },
       { text: 'Deployment', link: '/deployment/' },
@@ -235,7 +245,14 @@ export default defineConfig({
       },
     ],
     sidebar: {
-      '/user-manual/': [section('user-manual', 'User manual', userManualOrder)],
+      '/tutorials/': [
+        section('tutorials', 'Tutorials', tutorialOrder),
+        section('user-manual', 'User manual', userManualOrder, { collapsed: true }),
+      ],
+      '/user-manual/': [
+        section('user-manual', 'User manual', userManualOrder),
+        section('tutorials', 'Tutorials', tutorialOrder, { collapsed: true }),
+      ],
       '/campaign-guide/': [section('campaign-guide', 'Campaign setup guide', campaignGuideOrder)],
       '/deployment/': [section('deployment', 'Deployment', deploymentOrder)],
       '/performance/': [section('performance', 'Performance')],

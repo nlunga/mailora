@@ -13,6 +13,7 @@ import { ConfirmButton } from '../../components/ui/ConfirmButton';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
 import { TextField } from '../../components/ui/TextField';
+import { EmptyState } from '../../components/ui/EmptyState';
 import { apiErrorState, zodFieldErrors, type FieldErrors } from '../../lib/forms';
 import { useCan } from '../auth/session';
 import { useAudiences, useCreateAudience, useDeleteAudience, useUpdateAudience } from './api';
@@ -41,13 +42,10 @@ export default function AudiencesPage() {
       )}
       {audiences.isError && <Alert tone="danger">{audiences.error.message}</Alert>}
       {audiences.data?.length === 0 && (
-        <Card className="px-6 py-12 text-center">
-          <h2 className="text-base font-semibold text-ink-900">No audiences yet</h2>
-          <p className="mt-1 text-sm text-ink-500">
-            Create an audience for each kind of email you send, such as a newsletter or product
-            updates.
-          </p>
-        </Card>
+        <EmptyState icon="list" title="No audiences yet">
+          Create an audience for each kind of email you send, such as a newsletter or product
+          updates.
+        </EmptyState>
       )}
       <div className="grid gap-4 md:grid-cols-2">
         {audiences.data?.map((a) => (

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import {
   SENDING_DOMAIN_LIMITS,
   sendingDomainCreateSchema,
+  trackingHostSchema,
   type SendingDomain,
 } from '@mailora/shared';
 import type { Transaction } from '../../db/client.js';
@@ -61,8 +62,9 @@ export async function sendingDomainRoutes(app: FastifyInstance): Promise<void> {
   /** The permission alone (a refusal is the usual 403), before costly work. */
   const requireManage = (auth: Awaited<ReturnType<typeof requireAuth>>) =>
     inActiveOrganisation(app.db, auth, 'deliverability:manage', async () => undefined);
+  const trackingTarget = new URL(app.config.APP_ORIGIN).hostname;
   const view = (row: SendingDomainRow): SendingDomain =>
-    domainView(row, { spfInclude: app.config.SENDING_SPF_INCLUDE });
+    domainView(row, { spfInclude: app.config.SENDING_SPF_INCLUDE, trackingTarget });
 
   app.get('/api/sending-domains', async (request) => {
     const auth = await requireAuth(request);
@@ -258,6 +260,104 @@ export async function sendingDomainRoutes(app: FastifyInstance): Promise<void> {
       },
     );
     reply.code(204);
+  });
+
+  /** Set or change the custom tracking domain (ADR-0037): `<label>.<domain>`. */
+  app.put('/api/sending-domains/:id/tracking-host', manageLimit, async (request) => {
+    const auth = await requireAuth(request);
+    const { id } = parseInput(idParams, request.params);
+    const { label } = parseInput(trackingHostSchema, request.body);
+    return inActiveOrganisation(
+      app.db,
+      auth,
+      'deliverability:manage',
+      async ({ tx, organisationId }) => {
+        const scope = and(
+          eq(sendingDomains.organisationId, organisationId),
+          eq(sendingDomains.id, id),
+        );
+        const current = await lockForRotation(tx, scope);
+        if (!current) throw notFound('Sending domain not found.');
+        // Mailora asks for a certificate for this name: only once DKIM proves control.
+        if (current.dkimStatus !== 'verified') {
+          throw new AppError(409, 'DKIM_NOT_VERIFIED', 'Publish the DKIM record first.');
+        }
+        const host = `${label}.${current.domain}`;
+        if (host.length > 253 || host === trackingTarget) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'Check the highlighted fields.', {
+            label: ['Choose another name'],
+          });
+        }
+        if (current.trackingHost === host) return view(current);
+        const now = new Date();
+        const [row] = await tx
+          .update(sendingDomains)
+          .set({
+            trackingHost: host,
+            trackingStatus: 'unchecked',
+            trackingRequestedAt: now,
+            checkRequestedAt: now,
+            updatedAt: now,
+          })
+          .where(scope)
+          .returning();
+        const job: DomainCheckJob = { organisationId, domainId: id };
+        await app.jobs.send(QUEUES.domainCheck.name, job, {
+          singletonKey: id,
+          db: transactionExecutor(tx),
+        });
+        await recordAudit(tx, {
+          organisationId,
+          actorUserId: auth.user.id,
+          action: 'sending_domain.tracking_set',
+          targetType: 'sending_domain',
+          targetId: id,
+          metadata: { domain: current.domain, host, previousHost: current.trackingHost },
+          ipAddress: clientMeta(request).ipAddress,
+        });
+        return view(row!);
+      },
+    );
+  });
+
+  /** Back to Mailora's own address for new emails; links already sent keep working. */
+  app.delete('/api/sending-domains/:id/tracking-host', manageLimit, async (request) => {
+    const auth = await requireAuth(request);
+    const { id } = parseInput(idParams, request.params);
+    return inActiveOrganisation(
+      app.db,
+      auth,
+      'deliverability:manage',
+      async ({ tx, organisationId }) => {
+        const scope = and(
+          eq(sendingDomains.organisationId, organisationId),
+          eq(sendingDomains.id, id),
+        );
+        const current = await lockForRotation(tx, scope);
+        if (!current) throw notFound('Sending domain not found.');
+        if (!current.trackingHost) return view(current);
+        const [row] = await tx
+          .update(sendingDomains)
+          .set({
+            trackingHost: null,
+            trackingStatus: null,
+            trackingRequestedAt: null,
+            updatedAt: new Date(),
+          })
+          .where(scope)
+          .returning();
+        await recordAudit(tx, {
+          organisationId,
+          actorUserId: auth.user.id,
+          action: 'sending_domain.tracking_removed',
+          targetType: 'sending_domain',
+          targetId: id,
+          metadata: { domain: current.domain, host: current.trackingHost },
+          ipAddress: clientMeta(request).ipAddress,
+        });
+        return view(row!);
+      },
+    );
   });
 
   /**

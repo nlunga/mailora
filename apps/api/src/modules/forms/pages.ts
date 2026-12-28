@@ -66,11 +66,14 @@ h1{margin:0 0 12px;font-size:24px;line-height:1.25}
 .intro{margin:0 0 16px}
 img.hero{display:block;width:100%;height:auto;border-radius:${s.radius}px;margin:0 0 20px}
 .field{margin:0 0 14px}
-label{display:block;font-weight:600;font-size:14px;margin:0 0 4px}
-input[type=email],input[type=text],input[type=number],input[type=date]{width:100%;padding:10px 12px;font:inherit;color:#111827;background:#fff;border:1px solid #c4c9d4;border-radius:${Math.min(s.radius, 12)}px}
-input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid ${s.accent};outline-offset:2px}
+label,legend{display:block;padding:0;font-weight:600;font-size:14px;margin:0 0 4px}
+fieldset{border:0;padding:0;min-width:0}
+.opt{font-weight:400}
+.choices.inline{display:flex;flex-wrap:wrap;gap:4px 20px}
+input:not([type=checkbox]):not([type=radio]),select,textarea{display:block;width:100%;padding:10px 12px;font:inherit;color:#111827;background:#fff;border:1px solid #c4c9d4;border-radius:${Math.min(s.radius, 12)}px}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid ${s.accent};outline-offset:2px}
 .check{display:flex;gap:8px;align-items:flex-start;font-weight:400}
-.check input{margin-top:4px;width:18px;height:18px}
+.check input{flex:none;margin:3px 0 0;width:18px;height:18px;accent-color:${s.accent}}
 .error{color:#b42318;font-size:14px;margin:4px 0 0}
 [aria-invalid=true]{border-color:#b42318}
 .consent{font-size:13px;opacity:.85;margin:4px 0 16px}
@@ -86,7 +89,7 @@ a{color:inherit}
 
 function field(
   f: PublicFormField,
-  value: string,
+  submitted: string | string[],
   error: string | undefined,
   index: number,
 ): string {
@@ -94,25 +97,56 @@ function field(
   const errorId = `${id}-error`;
   const described = error ? ` aria-describedby="${errorId}" aria-invalid="true"` : '';
   const errorHtml = error ? `<p class="error" id="${errorId}">${esc(error)}</p>` : '';
+  const chosen = Array.isArray(submitted) ? submitted : [submitted];
+  const value = chosen.at(-1) ?? '';
+  const name = `name="${esc(f.name)}"`;
+  const optional = f.required ? '' : ' <span class="opt">(optional)</span>';
+  const required = f.required ? ' required' : '';
+  const options = f.options ?? [];
   if (f.type === 'checkbox') {
-    return `<div class="field"><label class="check"><input type="checkbox" name="${esc(f.name)}" id="${id}"${value ? ' checked' : ''}${described}> ${esc(f.label)}</label>${errorHtml}</div>`;
+    return `<div class="field"><label class="check"><input type="checkbox" ${name} id="${id}"${value ? ' checked' : ''}${required}${described}> ${esc(f.label)}</label>${errorHtml}</div>`;
   }
-  const extra =
-    f.type === 'email'
-      ? ' autocomplete="email"'
+  if (f.type === 'radio' || f.type === 'checkboxes') {
+    const type = f.type === 'radio' ? 'radio' : 'checkbox';
+    const role = f.type === 'radio' ? ' role="radiogroup"' : '';
+    // Short answers (yes or no, a rating) sit on one line.
+    const inline = options.every((o) => o.length <= 3) ? ' inline' : '';
+    const items = options
+      .map(
+        (o) =>
+          `<label class="check"><input type="${type}" ${name} value="${esc(o)}"${chosen.includes(o) ? ' checked' : ''}> ${esc(o)}</label>`,
+      )
+      .join('');
+    return `<fieldset class="field"${role}${described}><legend>${esc(f.label)}${optional}</legend><div class="choices${inline}">${items}</div>${errorHtml}</fieldset>`;
+  }
+  const label = `<label for="${id}">${esc(f.label)}${optional}</label>`;
+  if (f.type === 'select') {
+    const items = options
+      .map((o) => `<option value="${esc(o)}"${o === value ? ' selected' : ''}>${esc(o)}</option>`)
+      .join('');
+    return `<div class="field">${label}<select ${name} id="${id}"${required}${described}><option value="">${esc(f.placeholder || 'Choose')}</option>${items}</select>${errorHtml}</div>`;
+  }
+  const placeholder = f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : '';
+  if (f.type === 'textarea') {
+    return `<div class="field">${label}<textarea ${name} id="${id}" rows="4" maxlength="500"${placeholder}${required}${described}>\n${esc(value)}</textarea>${errorHtml}</div>`;
+  }
+  const complete =
+    f.type === 'email' || f.type === 'tel' || f.type === 'url'
+      ? f.type
       : f.name === 'first_name'
-        ? ' autocomplete="given-name"'
+        ? 'given-name'
         : f.name === 'last_name'
-          ? ' autocomplete="family-name"'
-          : '';
-  return `<div class="field"><label for="${id}">${esc(f.label)}${f.required ? '' : ' <span style="font-weight:400">(optional)</span>'}</label><input type="${f.type}" name="${esc(f.name)}" id="${id}" value="${esc(value)}"${f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : ''}${f.required ? ' required' : ''}${extra}${described}>${errorHtml}</div>`;
+          ? 'family-name'
+          : null;
+  const extra = complete ? ` autocomplete="${complete}"` : '';
+  return `<div class="field">${label}<input type="${f.type}" ${name} id="${id}" value="${esc(value)}"${placeholder}${required}${extra}${described}>${errorHtml}</div>`;
 }
 
 export function renderFormPage(
   form: PageForm,
   state: {
     token: string;
-    values?: Record<string, string>;
+    values?: Record<string, string | string[]>;
     errors?: Record<string, string[]>;
     /** Shown instead of the form after a successful submission. */
     message?: string;

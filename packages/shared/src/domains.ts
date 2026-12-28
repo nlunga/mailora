@@ -81,6 +81,35 @@ export const mailFromDomainFor = (domain: string): string | null => {
   return name.length <= 253 ? name : null;
 };
 
+/**
+ * A custom tracking domain (ADR-0037): `<label>.<domain>` points at Mailora,
+ * and tracked links use it once it is `live`.
+ * - `not_found`: no CNAME record; `mismatch`: it points somewhere else.
+ * - `awaiting_certificate`: the record is right; HTTPS does not answer yet.
+ * - `error`: DNS could not be queried: try again.
+ */
+export const TRACKING_HOST_STATUSES = [
+  'unchecked',
+  'not_found',
+  'mismatch',
+  'awaiting_certificate',
+  'live',
+  'error',
+] as const;
+export type TrackingHostStatus = (typeof TRACKING_HOST_STATUSES)[number];
+export const TRACKING_LABEL_DEFAULT = 'click';
+
+export const trackingHostSchema = z.object({
+  /** The part before the domain: one DNS label. */
+  label: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/, 'Use letters, numbers and hyphens only')
+    .refine((v) => v !== MAIL_FROM_LABEL && v !== 'www', 'Choose another name'),
+});
+export type TrackingHostInput = z.infer<typeof trackingHostSchema>;
+
 /** Codes the checks record next to a status. Never DNS text from the record itself. */
 export const DOMAIN_CHECK_DETAILS = [
   'multiple_records',

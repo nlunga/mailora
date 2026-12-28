@@ -20,6 +20,10 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { SelectField } from '../../components/ui/SelectField';
 import { Spinner } from '../../components/ui/Spinner';
 import { TextField } from '../../components/ui/TextField';
+import { Segmented } from '../../components/ui/Segmented';
+import { Icon } from '../../components/ui/Icon';
+import { IconTile } from '../../components/ui/IconTile';
+import { EmptyState } from '../../components/ui/EmptyState';
 import { timeAgo } from '../../lib/time';
 import { useCan } from '../auth/session';
 import { useDesigns, useTemplateLibrary } from '../designs/api';
@@ -92,24 +96,15 @@ export default function CampaignsPage() {
         description="Compose, check and schedule emails to your audiences."
         actions={canWrite && <Button onClick={() => setCreating(true)}>New campaign</Button>}
       />
-      <div className="flex gap-2" role="group" aria-label="Show">
-        <Button
-          size="sm"
-          variant={archived ? 'secondary' : 'primary'}
-          aria-pressed={!archived}
-          onClick={() => setArchived(false)}
-        >
-          Current
-        </Button>
-        <Button
-          size="sm"
-          variant={archived ? 'primary' : 'secondary'}
-          aria-pressed={archived}
-          onClick={() => setArchived(true)}
-        >
-          Archived
-        </Button>
-      </div>
+      <Segmented
+        label="Show"
+        value={archived ? 'archived' : 'current'}
+        onChange={(v) => setArchived(v === 'archived')}
+        options={[
+          { value: 'current', label: 'Current' },
+          { value: 'archived', label: 'Archived' },
+        ]}
+      />
       {error && <Alert tone="danger">{error}</Alert>}
       {campaigns.isPending && (
         <div className="flex justify-center py-12 text-ink-500">
@@ -118,35 +113,49 @@ export default function CampaignsPage() {
       )}
       {campaigns.isError && <Alert tone="danger">{campaigns.error.message}</Alert>}
       {campaigns.data && campaigns.data.length === 0 && (
-        <Card className="p-8 text-center text-sm text-ink-600">
+        <EmptyState icon="send" title={archived ? 'No archived campaigns.' : 'No campaigns yet.'}>
           {archived
-            ? 'No archived campaigns.'
-            : canWrite
-              ? 'No campaigns yet. Create one to start writing to your audience.'
-              : 'No campaigns yet.'}
-        </Card>
+            ? 'Campaigns you archive are kept here with their reports.'
+            : canWrite && 'Create one to start writing to your audience.'}
+        </EmptyState>
       )}
       {campaigns.data && campaigns.data.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {campaigns.data.map((c) => (
-            <li key={c.id}>
-              <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Link
-                      to={`/app/campaigns/${c.id}`}
-                      className="truncate font-medium text-ink-900 hover:underline"
-                    >
-                      {c.name}
-                    </Link>
-                    <Badge tone={STATUS_TONES[c.status]}>{CAMPAIGN_STATUS_LABELS[c.status]}</Badge>
-                    {c.kind === 'transactional' && <Badge>Transactional</Badge>}
-                    {c.kind === 'rss' && <Badge>RSS</Badge>}
+        <Card className="overflow-hidden">
+          <ul className="divide-y divide-ink-100">
+            {campaigns.data.map((c) => (
+              <li
+                key={c.id}
+                className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4 transition-colors hover:bg-ink-50"
+              >
+                <div className="flex min-w-0 flex-1 basis-72 items-center gap-3.5">
+                  <IconTile
+                    tone={
+                      c.kind === 'transactional' ? 'violet' : c.kind === 'rss' ? 'yellow' : 'blue'
+                    }
+                  >
+                    <Icon
+                      name={c.kind === 'transactional' ? 'bolt' : c.kind === 'rss' ? 'rss' : 'send'}
+                    />
+                  </IconTile>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Link
+                        to={`/app/campaigns/${c.id}`}
+                        className="truncate font-medium text-ink-900 hover:underline"
+                      >
+                        {c.name}
+                      </Link>
+                      <Badge tone={STATUS_TONES[c.status]}>
+                        {CAMPAIGN_STATUS_LABELS[c.status]}
+                      </Badge>
+                      {c.kind === 'transactional' && <Badge>Transactional</Badge>}
+                      {c.kind === 'rss' && <Badge>RSS</Badge>}
+                    </div>
+                    <p className="mt-1 truncate text-sm text-ink-500">
+                      {c.subject || 'No subject yet'}
+                      {c.audience && ` · ${c.audience.name}`} · {statusLine(c)}
+                    </p>
                   </div>
-                  <p className="mt-1 truncate text-sm text-ink-500">
-                    {c.subject || 'No subject yet'}
-                    {c.audience && ` · ${c.audience.name}`} · {statusLine(c)}
-                  </p>
                 </div>
                 {canWrite && (
                   <div className="flex flex-wrap gap-1.5">
@@ -191,10 +200,10 @@ export default function CampaignsPage() {
                     )}
                   </div>
                 )}
-              </Card>
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
       {creating && <NewCampaignDialog onClose={() => setCreating(false)} />}
     </div>

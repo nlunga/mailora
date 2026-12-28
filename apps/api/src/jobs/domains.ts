@@ -11,7 +11,13 @@
  * switches to it, before the usual checks run on the new key.
  */
 import { and, eq, sql } from 'drizzle-orm';
-import { isDomainReady, type DkimStatus, type DmarcStatus, type SpfStatus } from '@mailora/shared';
+import {
+  isDomainReady,
+  type DkimStatus,
+  type DmarcStatus,
+  type SpfStatus,
+  type TrackingHostStatus,
+} from '@mailora/shared';
 import type { Database } from '../db/client.js';
 import { sendingDomains } from '../db/schema/index.js';
 import { withTenant } from '../db/tenant.js';
@@ -23,6 +29,7 @@ import {
   type TxtResolver,
 } from '../delivery/dns-check.js';
 import type { ProviderDomainResult, ProviderDomains } from '../delivery/provider-domains.js';
+import { checkTrackingHost, type TrackingHostDeps } from '../delivery/tracking-host.js';
 import { recordAudit } from '../lib/audit.js';
 import type { SecretBox } from '../lib/secret-box.js';
 import type { DomainCheckJob, DomainRemoveJob } from './queue.js';
@@ -33,6 +40,8 @@ export interface DomainCheckDeps {
   providerDomains: ProviderDomains;
   secretBox: SecretBox;
   spfInclude?: string;
+  /** Custom tracking domains (ADR-0037); left out by tests that do not use them. */
+  tracking?: TrackingHostDeps;
 }
 
 export type DomainCheckOutcome =
@@ -47,6 +56,8 @@ export type DomainCheckOutcome =
       mailFromError?: string;
       /** The domain switched to its next DKIM key (ADR-0035). */
       rotated?: boolean;
+      /** The custom tracking domain's status (ADR-0037), when one is set. */
+      tracking?: TrackingHostStatus;
       /** Why a found next key was not switched to: a provider error's name, or `not_owned`. */
       rotationError?: string;
     };
@@ -148,6 +159,16 @@ export async function handleDomainCheck(
       found ?? (mailFromDomain === row.mailFromDomain ? row.mailFromSpfFound : null);
   }
 
+  // The tracking domain (ADR-0037), once DKIM proves control of the domain.
+  const trackingHost = row.trackingHost;
+  let trackingStatus: TrackingHostStatus | undefined;
+  if (trackingHost && deps.tracking && dkim === 'verified') {
+    trackingStatus = keep(
+      await checkTrackingHost(deps.tracking, trackingHost),
+      row.trackingStatus ?? 'unchecked',
+    );
+  }
+
   const spfError = dns.spf.status === 'error' && row.spfStatus !== 'unchecked';
   const dmarcError = dns.dmarc.status === 'error' && row.dmarcStatus !== 'unchecked';
   const next = {
@@ -174,6 +195,13 @@ export async function handleDomainCheck(
       ? {
           dkimNextStatus: sql<DkimStatus>`case when ${sendingDomains.dkimNextSelector} = ${nextSelector}
             then ${nextStatus} else ${sendingDomains.dkimNextStatus} end`,
+        }
+      : {}),
+    // Likewise only if the host is still the one checked.
+    ...(trackingStatus
+      ? {
+          trackingStatus: sql<TrackingHostStatus>`case when ${sendingDomains.trackingHost} = ${trackingHost}
+            then ${trackingStatus} else ${sendingDomains.trackingStatus} end`,
         }
       : {}),
   };
@@ -210,6 +238,7 @@ export async function handleDomainCheck(
     dmarc: next.dmarcStatus,
     ...(mailFromError ? { mailFromError } : {}),
     ...(rotated ? { rotated } : {}),
+    ...(trackingStatus ? { tracking: trackingStatus } : {}),
     ...(rotationError ? { rotationError } : {}),
   };
 }

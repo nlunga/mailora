@@ -8,12 +8,12 @@ import { Alert } from '../../components/ui/Alert';
 import { Card } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
+import { buttonClass } from '../../components/ui/button-styles';
 import { exportUrls, useAudienceReport, useCampaignPerformance } from './api';
 import { ESTIMATE_NOTE, numberFormat, percent, PerformanceTable, RangePicker } from './parts';
 import { presetRange, rangeLabel } from './range';
 
-const exportLink =
-  'inline-flex h-10 items-center rounded-md border border-ink-200 bg-white px-4 text-sm font-medium text-ink-800 shadow-xs hover:bg-ink-50';
+const exportLink = buttonClass({ variant: 'secondary' });
 
 export default function AnalyticsPage() {
   const [range, setRange] = useState({ ...presetRange(30), preset: '30' });

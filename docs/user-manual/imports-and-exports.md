@@ -1,5 +1,7 @@
 # Imports and exports
 
+For an example with a real file, see [Import contacts and find the right ones](../tutorials/import-and-segment.md).
+
 ## Import contacts from a CSV file
 
 _Marketing managers, administrators and owners._
@@ -51,6 +53,8 @@ _Analysts, marketing managers, administrators and owners._
 3. When it is ready, Mailora emails you. Download it from **Exports** in the menu.
 
 ## Your exports
+
+![A finished export](../screenshots/guides/exports.png)
 
 **Exports** lists the exports you asked for in the last 30 days: contacts, a campaign's recipient
 activity, or the audit log. Each shows whether it is **Waiting**, **Being built**, **Ready**,

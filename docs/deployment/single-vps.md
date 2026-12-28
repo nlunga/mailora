@@ -175,8 +175,27 @@ Renewal: certificates last 90 days. Add a daily cron job for the `mailora` user
 (`crontab -e`):
 
 ```cron
-# Renew certificates when due, then reload Nginx.
-30 3 * * * cd /opt/mailora/deploy && docker compose run --rm certbot renew --webroot -w /var/www/certbot --quiet && docker compose exec -T nginx nginx -s reload
+# Renew certificates when due, then reload Nginx (even if one renewal failed).
+30 3 * * * cd /opt/mailora/deploy && docker compose run --rm certbot renew --webroot -w /var/www/certbot --quiet; docker compose exec -T nginx nginx -s reload
+```
+
+### Customers' tracking domains
+
+Customers can show their own domain in tracked links ([ADR-0037](../adr/0037-custom-tracking-domains.md)).
+Each needs a certificate. Once your own HTTPS works, add this hourly job:
+
+```cron
+# Certificates for customers' tracking domains, once their DNS record is found.
+15 * * * * cd /opt/mailora/deploy && ./scripts/tracking-certs.sh >> backups/tracking-certs.log 2>&1
+```
+
+The daily renewal above covers these certificates too. A name that fails is tried again an hour later;
+until it works, that customer's links use your own address. To stop serving a name for good (links in
+emails already sent will break):
+
+```bash
+docker compose run --rm certbot delete --cert-name track-click.customer.example
+docker compose restart nginx
 ```
 
 ## 9. First administrator and billing plans

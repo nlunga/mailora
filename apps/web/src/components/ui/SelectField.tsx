@@ -31,11 +31,11 @@ export const SelectField = forwardRef<HTMLSelectElement, SelectFieldProps>(funct
         aria-invalid={error ? true : undefined}
         aria-describedby={errorId}
         className={cn(
-          'h-10 rounded-md border bg-white px-2.5 text-sm text-ink-900 shadow-xs transition-colors',
+          'h-10 rounded-md border bg-white pl-2.5 pr-9 text-sm text-ink-900 shadow-xs transition-colors',
           'focus:outline-none focus:ring-4 disabled:cursor-not-allowed disabled:bg-ink-50 disabled:text-ink-500',
           error
             ? 'border-danger-600 focus:ring-danger-50'
-            : 'border-ink-200 hover:border-ink-300 focus:border-brand-500 focus:ring-brand-100',
+            : 'border-ink-300 hover:border-ink-400 focus:border-brand-500 focus:ring-brand-100',
         )}
         {...rest}
       >

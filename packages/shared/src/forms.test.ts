@@ -230,3 +230,94 @@ describe('validateSubmission', () => {
     if (!r.ok) expect(Object.keys(r.fieldErrors)).toContain('email');
   });
 });
+
+describe('field types', () => {
+  const TEXT_FIELD = '55555555-5555-4555-8555-555555555555';
+  const defs = [...custom, { id: TEXT_FIELD, label: 'Text', type: 'text' as const }];
+  const email: FormField = { key: 'email', label: 'Email', placeholder: '', required: true };
+  const ask = (key: string, extra: Partial<FormField>): FormField[] => [
+    email,
+    { key, label: 'Question', placeholder: '', required: false, ...extra },
+  ];
+  const answer = (key: string, extra: Partial<FormField>, value: unknown) => {
+    const r = validateSubmission(ask(key, extra), defs, {
+      email: 'a@example.com',
+      [`f_${key}`]: value,
+    });
+    return r.ok ? { value: r.attributes[key] } : { error: r.fieldErrors[`f_${key}`]?.[0] };
+  };
+  const options = ['Red', 'Green', 'Blue'];
+
+  it('needs usable choices', () => {
+    const ok = (input: string, list?: string[]) =>
+      formInputSchema.safeParse({
+        ...base,
+        fields: [...base.fields, { key: TEXT_FIELD, label: 'Colour', input, options: list }],
+      }).success;
+    expect(ok('select', options)).toBe(true);
+    expect(ok('checkboxes', ['Only one'])).toBe(true);
+    expect(ok('text')).toBe(true);
+    expect(ok('select')).toBe(false);
+    expect(ok('radio', ['Only one'])).toBe(false);
+    expect(ok('radio', ['Same', 'Same'])).toBe(false);
+    expect(ok('radio', ['A', ' '])).toBe(false);
+    expect(
+      ok(
+        'checkboxes',
+        Array.from({ length: 10 }, (_, i) => `${i}`.repeat(60)),
+      ),
+    ).toBe(false);
+    expect(ok('file')).toBe(false);
+  });
+
+  it('gives visitors the input and its choices', () => {
+    const shown = (key: string, extra: Partial<FormField>) =>
+      publicFields(ask(key, extra), defs)[1];
+    expect(shown(TEXT_FIELD, { input: 'phone' })).toMatchObject({ type: 'tel' });
+    expect(shown(TEXT_FIELD, { input: 'select', options })).toMatchObject({
+      type: 'select',
+      options,
+    });
+    expect(shown(NUM_FIELD, { input: 'rating' })?.options).toHaveLength(5);
+    expect(shown(BOOL_FIELD, { input: 'yes_no', required: true })).toMatchObject({
+      type: 'radio',
+      options: ['Yes', 'No'],
+      required: true,
+    });
+    expect(shown(BOOL_FIELD, { input: 'agreement' })).toMatchObject({
+      type: 'checkbox',
+      required: true,
+    });
+    // An input that cannot hold the field's type falls back to the plain one.
+    expect(shown(DATE_FIELD, { input: 'rating' })).toMatchObject({ type: 'date' });
+  });
+
+  it('stores only choices the form offers, in the form’s order', () => {
+    expect(answer(TEXT_FIELD, { input: 'select', options }, 'Red')).toEqual({ value: 'Red' });
+    expect(answer(TEXT_FIELD, { input: 'radio', options }, 'Pink').error).toBeTruthy();
+    const many = { input: 'checkboxes' as const, options };
+    expect(answer(TEXT_FIELD, many, ['Blue', 'Red', 'Blue'])).toEqual({ value: 'Red, Blue' });
+    expect(answer(TEXT_FIELD, many, 'Green')).toEqual({ value: 'Green' });
+    expect(answer(TEXT_FIELD, many, ['Red', 'Pink']).error).toBeTruthy();
+    expect(answer(TEXT_FIELD, many, [])).toEqual({ value: undefined });
+    expect(answer(TEXT_FIELD, { ...many, required: true }, []).error).toBe('Choose an answer');
+  });
+
+  it('checks phone numbers, addresses, ratings and agreements', () => {
+    expect(answer(TEXT_FIELD, { input: 'phone' }, '+27 (82) 123-4567').value).toBeTruthy();
+    expect(answer(TEXT_FIELD, { input: 'phone' }, 'call me').error).toBeTruthy();
+    expect(answer(TEXT_FIELD, { input: 'phone' }, '(----)').error).toBeTruthy();
+    expect(answer(TEXT_FIELD, { input: 'url' }, 'example.com/a').value).toBe(
+      'https://example.com/a',
+    );
+    expect(answer(TEXT_FIELD, { input: 'url' }, 'javascript:alert(1)').error).toBeTruthy();
+    expect(answer(TEXT_FIELD, { input: 'textarea' }, 'One\r\n\r\nTwo').value).toBe('One Two');
+    expect(answer(NUM_FIELD, { input: 'rating' }, '4').value).toBe(4);
+    expect(answer(NUM_FIELD, { input: 'rating' }, '6').error).toBeTruthy();
+    expect(answer(BOOL_FIELD, { input: 'yes_no' }, 'No').value).toBe(false);
+    // Unanswered is not "no".
+    expect(answer(BOOL_FIELD, { input: 'yes_no' }, '')).toEqual({ value: undefined });
+    expect(answer(BOOL_FIELD, { input: 'agreement' }, false).error).toBeTruthy();
+    expect(answer(BOOL_FIELD, { input: 'agreement' }, true).value).toBe(true);
+  });
+});

@@ -4,6 +4,8 @@ The builder is where emails are designed: drag blocks onto the email, edit text 
 check how it looks on a desktop, a tablet and a phone. Mailora turns the design into email that
 displays well in the common inboxes.
 
+For a guided example, see [Design an email](../tutorials/design-an-email.md).
+
 ## Start an email
 
 - **Email designs → New email design** starts from a blank email.
@@ -26,6 +28,20 @@ displays well in the common inboxes.
 - **Right: properties.** Settings for the selected item, such as a button's label, link, colours and
   spacing. With nothing selected it shows **Email settings**: width, backgrounds, fonts and colours
   for the whole email.
+
+### Blocks and what they are for
+
+| Block                   | Use it for                                                                                                 |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Heading**             | Titles. One large heading per email; smaller ones for parts                                                |
+| **Text**                | Paragraphs and lists, with bold, links and merge tags                                                      |
+| **Image**               | A picture from your [library](./images.md). Give it alternative text, and a link if it should be clickable |
+| **Button**              | The one thing you want people to do                                                                        |
+| **Divider**, **Spacer** | A line, or empty room, between parts                                                                       |
+| **Social links**        | Icons that link to your social media pages                                                                 |
+| **Navigation**          | A row of text links, such as Shop, Blog and Contact                                                        |
+| **Video**               | A picture that links to a video. Inboxes do not play videos inside an email                                |
+| **HTML**                | Your own code, for something the other blocks cannot do. Mailora removes what is unsafe in email           |
 
 Changes are saved automatically ("Saved" appears beside the name). **Undo** and **Redo** are at the
 top (Ctrl+Z, Ctrl+Shift+Z; ⌘ on a Mac).
@@ -53,6 +69,8 @@ whose **Plan** is "Pro". Everyone else gets the email without it.
 The sentence under the rules says who will see the section. On the email such sections are marked
 **Shown to some contacts**. Choose **Everyone** to show it to all again.
 
+![A section shown only to contacts on the Pro plan](../screenshots/guides/builder-5-show-to.png)
+
 For a yes/no field, choose **Yes** or **No**. Type numbers as digits (`42`) and dates as
 year-month-day (`2026-12-31`). Keep the unsubscribe link in a section everyone sees: if it is only
 in sections shown to some contacts, the campaign cannot be sent. A **Show to** rule is not part of
@@ -78,9 +96,15 @@ select the item it is about.
 **Desktop**, **Tablet** or **Mobile**, and as **Plain text** (the version for inboxes that do not
 show HTML).
 
+![The preview on a computer](../screenshots/guides/builder-6-preview.png)
+
 | Preview on a phone                                                       | The sent email on a phone                                                  |
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
 | ![Preview on a phone](../screenshots/builder/builder-preview-mobile.png) | ![A received email on a phone](../screenshots/email/newsletter-mobile.png) |
+
+The same email in an inbox on a computer:
+
+![The received email on a computer](../screenshots/email/newsletter-desktop.png)
 
 ## History
 
@@ -96,6 +120,8 @@ the current design** restores one; the design as it was is kept first, so a rest
 and **Create an email from this template**. Rename an email by editing its name at the top.
 **Export** downloads an **HTML file**
 (merge tags kept), a **Plain-text file** or the **Design file (JSON)**.
+
+![The export menu](../screenshots/guides/builder-7-export.png)
 
 An email that belongs to a campaign that is scheduled or sent, or to a published automation step,
 opens read-only.

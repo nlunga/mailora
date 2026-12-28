@@ -15,6 +15,9 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { SelectField } from '../../components/ui/SelectField';
 import { Spinner } from '../../components/ui/Spinner';
 import { TextField } from '../../components/ui/TextField';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { Icon } from '../../components/ui/Icon';
+import { IconTile } from '../../components/ui/IconTile';
 import { timeAgo } from '../../lib/time';
 import { useCan } from '../auth/session';
 import { useCampaigns } from '../campaigns/api';
@@ -72,37 +75,42 @@ export default function AutomationsPage() {
       )}
       {automations.isError && <Alert tone="danger">{automations.error.message}</Alert>}
       {automations.data && automations.data.length === 0 && (
-        <Card className="px-6 py-12 text-center">
-          <h2 className="text-base font-semibold text-ink-900">No automations yet</h2>
-          <p className="mt-1 text-sm text-ink-500">
-            {canWrite
-              ? 'Welcome new subscribers, follow up on clicks or mark birthdays: create an automation and choose what starts it.'
-              : 'Automations created by your team will appear here.'}
-          </p>
-        </Card>
+        <EmptyState icon="flow" title="No automations yet">
+          {canWrite
+            ? 'Welcome new subscribers, follow up on clicks or mark birthdays: create an automation and choose what starts it.'
+            : 'Automations created by your team will appear here.'}
+        </EmptyState>
       )}
       {automations.data && automations.data.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {automations.data.map((a) => (
-            <li key={a.id}>
-              <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Link
-                      to={`/app/automations/${a.id}`}
-                      className="truncate font-medium text-ink-900 hover:underline"
-                    >
-                      {a.name}
-                    </Link>
-                    <Badge tone={AUTOMATION_TONES[a.status]}>
-                      {AUTOMATION_STATUS_LABELS[a.status]}
-                    </Badge>
+        <Card className="overflow-hidden">
+          <ul className="divide-y divide-ink-100">
+            {automations.data.map((a) => (
+              <li
+                key={a.id}
+                className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4 transition-colors hover:bg-ink-50"
+              >
+                <div className="flex min-w-0 flex-1 basis-72 items-center gap-3.5">
+                  <IconTile tone="violet">
+                    <Icon name="flow" />
+                  </IconTile>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Link
+                        to={`/app/automations/${a.id}`}
+                        className="truncate font-medium text-ink-900 hover:underline"
+                      >
+                        {a.name}
+                      </Link>
+                      <Badge tone={AUTOMATION_TONES[a.status]}>
+                        {AUTOMATION_STATUS_LABELS[a.status]}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 truncate text-sm text-ink-500">
+                      {describeTrigger(a.trigger, lookups)}
+                      {a.audience ? ` · ${a.audience.name}` : ' · No audience'} · Edited{' '}
+                      {timeAgo(a.updatedAt)}
+                    </p>
                   </div>
-                  <p className="mt-1 truncate text-sm text-ink-500">
-                    {describeTrigger(a.trigger, lookups)}
-                    {a.audience ? ` · ${a.audience.name}` : ' · No audience'} · Edited{' '}
-                    {timeAgo(a.updatedAt)}
-                  </p>
                 </div>
                 <dl className="flex gap-5 text-sm">
                   <div>
@@ -130,10 +138,10 @@ export default function AutomationsPage() {
                     </dd>
                   </div>
                 </dl>
-              </Card>
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
       {creating && <NewAutomationDialog lookups={lookups} onClose={() => setCreating(false)} />}
     </div>

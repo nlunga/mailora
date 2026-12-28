@@ -1,0 +1,40 @@
+# A customer's tracking domain (ADR-0037), written once its certificate exists.
+# It serves tracked links and nothing else of Mailora.
+server {
+  listen 80;
+  server_name ${TRACKING_HOST};
+  location ^~ /.well-known/acme-challenge/ {
+    root /var/www/certbot;
+    default_type text/plain;
+  }
+  location / {
+    return 301 https://${TRACKING_HOST}$request_uri;
+  }
+}
+
+server {
+  listen 443 ssl;
+  http2 on;
+  server_name ${TRACKING_HOST};
+
+  ssl_certificate /etc/letsencrypt/live/track-${TRACKING_HOST}/fullchain.pem;
+  ssl_certificate_key /etc/letsencrypt/live/track-${TRACKING_HOST}/privkey.pem;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+  ssl_prefer_server_ciphers off;
+  ssl_session_cache shared:mailora_tls:5m;
+  ssl_session_timeout 1d;
+  ssl_session_tickets off;
+
+  client_max_body_size 1k;
+
+  location ^~ /api/t/ {
+    limit_req zone=mailora_address burst=300 nodelay;
+    limit_req_status 429;
+    proxy_pass http://mailora_api;
+    include /etc/nginx/mailora-proxy.conf;
+  }
+  location / {
+    return 404;
+  }
+}

@@ -26,25 +26,25 @@ function layout(input: {
   footnote: string;
 }): string {
   const p = (html: string) =>
-    `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#363e4e">${html}</p>`;
+    `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#45423c">${html}</p>`;
   const button = input.action
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 24px"><tr><td style="border-radius:8px;background:#3b3fd8">
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 24px"><tr><td style="border-radius:8px;background:#1a1917">
 <a href="${escapeHtml(input.action.url)}" style="display:inline-block;padding:12px 22px;font-size:15px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px">${escapeHtml(input.action.label)}</a>
 </td></tr></table>
-${p(`Or paste this link into your browser:<br><a href="${escapeHtml(input.action.url)}" style="color:#3033b4;word-break:break-all">${escapeHtml(input.action.url)}</a>`)}`
+${p(`Or paste this link into your browser:<br><a href="${escapeHtml(input.action.url)}" style="color:#a8330a;word-break:break-all">${escapeHtml(input.action.url)}</a>`)}`
     : '';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(input.heading)}</title></head>
-<body style="margin:0;padding:0;background:#f7f8fa;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
+<body style="margin:0;padding:0;background:#f4f2ee;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">
 <div style="display:none;max-height:0;overflow:hidden">${escapeHtml(input.preheader)}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border:1px solid #dfe3ea;border-radius:12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border:1px solid #e3dfd8;border-radius:12px">
 <tr><td style="padding:32px">
-<p style="margin:0 0 24px;font-size:17px;font-weight:700;color:#141922">Mailora</p>
-<h1 style="margin:0 0 16px;font-size:20px;line-height:1.3;color:#141922">${escapeHtml(input.heading)}</h1>
+<p style="margin:0 0 24px;font-size:17px;font-weight:700;color:#1a1917">Mailora</p>
+<h1 style="margin:0 0 16px;font-size:20px;line-height:1.3;color:#1a1917">${escapeHtml(input.heading)}</h1>
 ${input.paragraphs.map(p).join('\n')}
 ${button}
-<p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#6b7588">${input.footnote}</p>
+<p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#6b675f">${input.footnote}</p>
 </td></tr></table>
 </td></tr></table>
 </body></html>`;
@@ -114,7 +114,7 @@ export function passwordChangedTemplate(input: {
       paragraphs: [
         `Hi ${escapeHtml(input.name)},`,
         `The password for your Mailora account was just changed, ${sessions}.`,
-        `If this wasn't you, <a href="${escapeHtml(input.resetUrl)}" style="color:#3033b4">reset your password now</a>.`,
+        `If this wasn't you, <a href="${escapeHtml(input.resetUrl)}" style="color:#a8330a">reset your password now</a>.`,
       ],
       footnote: 'You are receiving this security notice because of a change to your account.',
     }),
@@ -187,7 +187,7 @@ export function emailChangeTakenTemplate(input: { signInUrl: string }): Rendered
       heading: subject,
       paragraphs: [
         'Someone asked to move a Mailora account to this email address. This address already belongs to a Mailora account, so nothing changed.',
-        `If it was you, <a href="${escapeHtml(input.signInUrl)}" style="color:#3033b4">sign in with this address</a> instead.`,
+        `If it was you, <a href="${escapeHtml(input.signInUrl)}" style="color:#a8330a">sign in with this address</a> instead.`,
       ],
       footnote: 'If this was not you, you can ignore this email.',
     }),
@@ -388,8 +388,8 @@ export function mfaChangedTemplate(input: {
       paragraphs: [
         `Hi ${escapeHtml(input.name)},`,
         what.body,
-        `<a href="${escapeHtml(input.settingsUrl)}" style="color:#3033b4">Open your account settings</a>.`,
-        `If this wasn't you, <a href="${escapeHtml(input.resetUrl)}" style="color:#3033b4">reset your password now</a>.`,
+        `<a href="${escapeHtml(input.settingsUrl)}" style="color:#a8330a">Open your account settings</a>.`,
+        `If this wasn't you, <a href="${escapeHtml(input.resetUrl)}" style="color:#a8330a">reset your password now</a>.`,
       ],
       footnote: 'You are receiving this security notice because of a change to your account.',
     }),

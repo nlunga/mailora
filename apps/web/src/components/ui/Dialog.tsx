@@ -54,15 +54,15 @@ export function Dialog({
         pressedBackdrop.current = false;
       }}
       className={cn(
-        'm-auto max-h-[90vh] w-[calc(100%-2rem)] rounded-lg border border-ink-200 bg-white p-0 text-ink-900 shadow-xl backdrop:bg-ink-900/40',
+        'm-auto max-h-[90vh] w-[calc(100%-2rem)] rounded-xl border border-ink-200 bg-white p-0 text-ink-900 shadow-lg backdrop:bg-ink-900/45',
         size === 'md' && 'max-w-md',
         size === 'lg' && 'max-w-2xl',
         size === 'xl' && 'max-w-5xl',
       )}
     >
       <div className="flex max-h-[90vh] flex-col">
-        <div className="flex items-center justify-between gap-4 border-b border-ink-200 px-5 py-3">
-          <h2 id={titleId} className="text-base font-semibold">
+        <div className="flex items-center justify-between gap-4 px-6 pt-5 pb-1">
+          <h2 id={titleId} className="text-lg font-semibold tracking-tight">
             {title}
           </h2>
           <button
@@ -81,9 +81,11 @@ export function Dialog({
             </svg>
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">{children}</div>
         {footer && (
-          <div className="flex justify-end gap-2 border-t border-ink-200 px-5 py-3">{footer}</div>
+          <div className="flex justify-end gap-2 rounded-b-xl border-t border-ink-100 bg-ink-50 px-6 py-3.5">
+            {footer}
+          </div>
         )}
       </div>
     </dialog>

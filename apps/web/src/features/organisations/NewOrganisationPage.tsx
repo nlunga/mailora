@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { TextField } from '../../components/ui/TextField';
+import { buttonClass } from '../../components/ui/button-styles';
 import { apiErrorState, zodFieldErrors, type FieldErrors } from '../../lib/forms';
 import { useCreateOrganisation } from '../auth/session';
 
@@ -57,10 +58,7 @@ export default function NewOrganisationPage() {
             <Button type="submit" loading={create.isPending}>
               Create organisation
             </Button>
-            <Link
-              to="/app"
-              className="inline-flex h-10 items-center rounded-md px-4 text-sm font-medium text-ink-700 hover:bg-ink-100"
-            >
+            <Link to="/app" className={buttonClass({ variant: 'ghost' })}>
               Cancel
             </Link>
           </div>

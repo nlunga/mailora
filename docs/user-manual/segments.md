@@ -5,6 +5,10 @@ A **segment** is a saved filter over your contacts, such as "VIP subscribers" or
 campaign to part of an audience, to leave people out of one, or to check a condition in an
 automation.
 
+Use a segment for what is true **now** and changes by itself (_at least five orders_). Use a
+[tag](./audiences-and-contacts.md#fields-and-tags) for something you decide yourself (_VIP_, _met at the
+trade show_). A segment can check tags too.
+
 ## Create a segment
 
 1. Go to **Segments** and choose **New segment**.
@@ -15,6 +19,20 @@ automation.
 5. Choose **Save segment**.
 
 ![The segment editor](../screenshots/segments/segment-editor-desktop.png)
+
+### All or any?
+
+- **All** narrows: _in Newsletter_ **and** _in Durban_ gives fewer people.
+- **Any** widens: _in Durban_ **or** _in Cape Town_ gives more.
+
+Groups let you combine them. "Subscribed to Newsletter, and in Durban or Cape Town" is two groups that must
+**all** match: the first with the audience, the second with **any** of the two cities.
+
+![A segment with one number condition](../screenshots/guides/import-5-segment.png)
+
+If the preview says 0, remove conditions one at a time to see which one excludes everybody. Text
+comparisons ignore capital letters, but _Durban_ and _Durban North_ are different for **is**; use **contains**
+for both.
 
 ## Conditions
 

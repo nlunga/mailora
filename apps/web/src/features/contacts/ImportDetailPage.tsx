@@ -5,6 +5,7 @@ import { Card } from '../../components/ui/Card';
 import { ConfirmButton } from '../../components/ui/ConfirmButton';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
+import { buttonClass } from '../../components/ui/button-styles';
 import { apiErrorState } from '../../lib/forms';
 import { useAudiences, useCustomFields, useTags } from './api';
 import { ImportMapping } from './ImportMapping';
@@ -13,8 +14,7 @@ import { useCancelImport, useImport } from './imports-api';
 
 const number = new Intl.NumberFormat();
 
-const linkButton =
-  'inline-flex h-10 items-center rounded-md border border-ink-200 bg-white px-4 text-sm font-medium text-ink-800 shadow-xs hover:bg-ink-50';
+const linkButton = buttonClass({ variant: 'secondary' });
 
 export default function ImportDetailPage() {
   const { id = '' } = useParams();
@@ -156,10 +156,7 @@ function ImportProgress({ detail }: { detail: ImportDetail }) {
             <Link to="/app/contacts/imports" className={linkButton}>
               Import another file
             </Link>
-            <Link
-              to="/app/contacts"
-              className="inline-flex h-10 items-center justify-center rounded-md bg-brand-600 px-4 text-sm font-medium text-white shadow-xs hover:bg-brand-700"
-            >
+            <Link to="/app/contacts" className={buttonClass()}>
               View contacts
             </Link>
           </>

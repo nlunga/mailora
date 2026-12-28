@@ -21,6 +21,8 @@ Open **Your account** under your name at the bottom of the menu. Your account is
 same name, address, password and two-factor sign-in in every organisation you belong to, whatever
 your role.
 
+![Your account](../screenshots/guides/account.png)
+
 - **Name:** change it and choose **Save name**. Teammates see it in the team list.
 - **Email address:** enter the **New email address** and your **Current password**, then choose
   **Send confirmation link**. Mailora emails a link to the new address and, at once, a notice to
@@ -54,6 +56,8 @@ organisation name merge field (from the next email sent, including the rest of a
 sending). Invoices already issued keep the name they were issued with. If you switched organisation
 in another tab, the rename is refused: reload the page and try again.
 
+![The organisation's settings](../screenshots/guides/organisation-settings.png)
+
 **Two-factor sign-in:** an owner or admin can tick **Require two-factor sign-in for everyone**,
 once they use two-factor sign-in themselves. Anyone in the organisation without it then sees only
 a message asking them to turn it on (with a link to their account settings) until they do. The
@@ -68,6 +72,8 @@ covers team and role changes, contacts deleted, imported and exported, campaigns
 sent, designs, forms, automations, API keys, sending domains and billing. A person's own account
 events (signing in, changing their password or email) belong to them rather than to the
 organisation, so they are not listed here.
+
+![The audit log](../screenshots/guides/audit-log.png)
 
 - Narrow it with **Actions** (a kind of action), **Member**, **From** and **To**. **From** and **To**
   are whole days in UTC. The filters stay in the page address, so you can bookmark or share a
@@ -96,10 +102,15 @@ Microsoft Authenticator, 1Password and others). It is optional unless your organ
 1. Enter your **Current password** and choose **Set up two-factor sign-in**.
 2. In your authenticator app, add an account and type the key shown (on your phone, **Open it in
    your authenticator app** does it for you), or scan the QR code with the app.
+
+   ![Setting up two-factor sign-in](../screenshots/guides/two-factor-setup.png)
+
 3. Enter the 6-digit **Code from the app** and choose **Turn on**.
 4. Mailora shows ten **recovery codes**, once. Save them somewhere safe, such as a password manager
    (**Copy codes** helps), then choose **I have saved them**. Each code signs you in once if you
    lose your phone.
+
+![The recovery codes, shown once](../screenshots/guides/two-factor-recovery.png)
 
 Turning it on signs you out everywhere else, and Mailora emails you. From then on, signing in asks
 for the **Authentication code** after your password; a recovery code works in the same box. Five
@@ -138,8 +149,18 @@ command line (see [Single VPS deployment](../deployment/single-vps.md)). They si
 - **Audit log**: every administrator action. Changes ask for a **Reason for the change**, which is
   recorded with them.
 
+![The code asked for before the portal opens](../screenshots/admin/code.png)
+
 ![The platform administration overview](../screenshots/admin/overview.png)
 
 | Monitoring                                         | Server settings                                       |
 | -------------------------------------------------- | ----------------------------------------------------- |
 | ![Monitoring](../screenshots/admin/monitoring.png) | ![Server settings](../screenshots/admin/settings.png) |
+
+| An organisation                                                         | Suspending it                                                          |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| ![An organisation in the portal](../screenshots/admin/organisation.png) | ![Suspending an organisation](../screenshots/admin/suspend-dialog.png) |
+
+| Plans                                                | The administrators' audit log                                    |
+| ---------------------------------------------------- | ---------------------------------------------------------------- |
+| ![Editing the plans](../screenshots/admin/plans.png) | ![The administrators' audit log](../screenshots/admin/audit.png) |

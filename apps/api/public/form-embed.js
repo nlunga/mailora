@@ -44,11 +44,11 @@
       r +
       'px;padding:20px;max-width:480px}' +
       'h2{margin:0 0 8px;font-size:20px;line-height:1.3}p{margin:0 0 12px}.c{font-size:12px;opacity:.85}' +
-      'label{display:block;font-weight:600;font-size:13px;margin:0 0 4px}.k{display:flex;gap:8px;font-weight:400}' +
-      '.d{margin:0 0 12px}input:not([type=checkbox]){width:100%;padding:9px 11px;font:inherit;color:#111827;background:#fff;border:1px solid #c4c9d4;border-radius:' +
+      'fieldset{border:0;padding:0;min-width:0}label,legend{display:block;padding:0;font-weight:600;font-size:13px;margin:0 0 4px}.k{display:flex;gap:8px;font-weight:400}.k input{flex:none}' +
+      '.d{margin:0 0 12px}input:not([type=checkbox]):not([type=radio]),select,textarea{width:100%;padding:9px 11px;font:inherit;color:#111827;background:#fff;border:1px solid #c4c9d4;border-radius:' +
       Math.min(r, 12) +
       'px}' +
-      'input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid ' +
+      ':focus-visible{outline:3px solid ' +
       a +
       ';outline-offset:2px}' +
       '[aria-invalid=true]{border-color:#b42318}.e{color:#b42318;font-size:13px;margin:4px 0 0}' +
@@ -83,33 +83,67 @@
     def.fields.forEach(function (f, i) {
       var wrap = el('div', { class: 'd' });
       var id = uid + 'f' + i;
-      var input = el('input', {
-        id: id,
-        name: f.name,
-        type: f.type,
-        required: f.required,
-        placeholder: f.placeholder || null,
-        autocomplete:
-          f.type === 'email'
-            ? 'email'
-            : f.name === 'first_name'
-              ? 'given-name'
-              : f.name === 'last_name'
-                ? 'family-name'
-                : null,
-      });
-      if (f.type === 'checkbox') {
+      var o = f.options || [];
+      var optional = f.required ? '' : ' (optional)';
+      var many = f.type === 'checkboxes';
+      var group = many || f.type === 'radio';
+      var err = el('p', { class: 'e', id: id + 'e', hidden: true });
+      var input;
+      function pick(type, value, text) {
         var l = el('label', { class: 'k' });
-        l.appendChild(input);
-        l.appendChild(document.createTextNode(f.label));
+        var c = el('input', { type: type, name: f.name, value: value, required: f.required });
+        l.appendChild(c);
+        l.appendChild(document.createTextNode(text));
         wrap.appendChild(l);
+        return c;
+      }
+      if (group) {
+        wrap = el('fieldset', { class: 'd', role: many ? null : 'radiogroup' });
+        wrap.appendChild(el('legend', null, f.label + optional));
+        var picks = o.map(function (v) {
+          return pick(many ? 'checkbox' : 'radio', v, v);
+        });
+        input = picks[0];
+      } else if (f.type === 'checkbox') {
+        input = pick('checkbox', null, f.label);
       } else {
-        wrap.appendChild(el('label', { for: id }, f.label + (f.required ? '' : ' (optional)')));
+        var tag = f.type === 'select' || f.type === 'textarea' ? f.type : 'input';
+        input = el(tag, {
+          id: id,
+          name: f.name,
+          type: tag === 'input' ? f.type : null,
+          required: f.required,
+          placeholder: f.placeholder || null,
+          autocomplete:
+            { first_name: 'given-name', last_name: 'family-name' }[f.name] ||
+            (/^(email|tel|url)$/.test(f.type) ? f.type : null),
+        });
+        if (tag === 'select')
+          [''].concat(o).forEach(function (v) {
+            input.appendChild(el('option', { value: v }, v || f.placeholder || 'Choose'));
+          });
+        wrap.appendChild(el('label', { for: id }, f.label + optional));
         wrap.appendChild(input);
       }
-      var err = el('p', { class: 'e', id: id + 'e', hidden: true });
       wrap.appendChild(err);
-      inputs[f.name] = { input: input, err: err };
+      if (input)
+        inputs[f.name] = {
+          input: input,
+          mark: group ? wrap : input,
+          err: err,
+          required: f.required,
+          get: function () {
+            if (!group) return f.type === 'checkbox' ? input.checked : input.value;
+            var on = picks
+              .filter(function (c) {
+                return c.checked;
+              })
+              .map(function (c) {
+                return c.value;
+              });
+            return many ? on : on[0] || '';
+          },
+        };
       form.appendChild(wrap);
     });
     var hp = el('input', {
@@ -146,22 +180,19 @@
         inputs[name].err.hidden = !msg;
         inputs[name].err.textContent = msg || '';
         if (msg) {
-          inputs[name].input.setAttribute('aria-invalid', 'true');
-          inputs[name].input.setAttribute('aria-describedby', inputs[name].err.id);
+          inputs[name].mark.setAttribute('aria-invalid', 'true');
+          inputs[name].mark.setAttribute('aria-describedby', inputs[name].err.id);
           first = first || inputs[name].input;
         } else {
-          inputs[name].input.removeAttribute('aria-invalid');
-          inputs[name].input.removeAttribute('aria-describedby');
+          inputs[name].mark.removeAttribute('aria-invalid');
+          inputs[name].mark.removeAttribute('aria-describedby');
         }
       }
       if (first) first.focus();
     }
     function values() {
       var v = { mlr_token: token, mlr_website: hp.value };
-      for (var name in inputs) {
-        var i = inputs[name].input;
-        v[name] = i.type === 'checkbox' ? i.checked : i.value;
-      }
+      for (var name in inputs) v[name] = inputs[name].get();
       return v;
     }
     function post(again) {
@@ -206,7 +237,9 @@
       var missing = {};
       for (var name in inputs) {
         var i = inputs[name].input;
-        if (i.required && !i.value.trim()) missing[name] = ['Please fill this in.'];
+        // false (not ticked), '' or an empty list.
+        if (inputs[name].required && !String(inputs[name].get() || '').trim())
+          missing[name] = ['Please fill this in.'];
         else if (
           i.type === 'email' &&
           i.value &&

@@ -65,10 +65,10 @@ test('manage audiences, fields, tags and a contact’s consent', async ({ page }
 
   await page.goto('/app/contacts');
   await expect(page.getByRole('link', { name: 'Ada Lovelace' })).toBeVisible();
-  await page.getByLabel('Search').fill('navy');
+  await page.getByRole('searchbox', { name: 'Search' }).fill('navy');
   await expect(page.getByRole('link', { name: 'Ada Lovelace' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'grace@navy.example' })).toBeVisible();
-  await page.getByLabel('Search').fill('');
+  await page.getByRole('searchbox', { name: 'Search' }).fill('');
   await expect(page.getByRole('link', { name: 'Ada Lovelace' })).toBeVisible();
 
   await page.getByLabel('Select all contacts shown').check();

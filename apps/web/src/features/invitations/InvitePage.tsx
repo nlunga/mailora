@@ -11,6 +11,7 @@ import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Spinner } from '../../components/ui/Spinner';
 import { TextField } from '../../components/ui/TextField';
+import { buttonClass } from '../../components/ui/button-styles';
 import { api } from '../../lib/api';
 import { apiErrorState, zodFieldErrors, type FieldErrors } from '../../lib/forms';
 import { useUrlToken } from '../../lib/use-url-token';
@@ -118,10 +119,7 @@ export default function InvitePage() {
           <p className="text-sm text-ink-600">
             You already have a Mailora account. Sign in as {invitation.email} to accept.
           </p>
-          <Link
-            to={`/login?next=${next}`}
-            className="inline-flex h-11 items-center justify-center rounded-md bg-brand-600 px-5 font-medium text-white hover:bg-brand-700"
-          >
+          <Link to={`/login?next=${next}`} className={buttonClass({ size: 'lg' })}>
             Sign in to accept
           </Link>
         </div>

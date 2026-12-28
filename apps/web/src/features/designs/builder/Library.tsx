@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import { Icon, type IconName } from '../../../components/ui/Icon';
+import { cn } from '../../../lib/cn';
 import { EMAIL_BLOCK_TYPES, type EmailBlockType } from '@mailora/shared';
 import { BLOCK_HINTS, BLOCK_LABELS, LAYOUTS, SECTIONS } from './blocks';
 import { dispatchDrop, startDrag } from './Canvas';
@@ -6,18 +8,18 @@ import { useBuilder } from './context';
 import { insertionTarget, type DragPayload } from './drop';
 import { SavedSectionsGroup } from './reuse';
 
-const BLOCK_ICONS: Record<EmailBlockType, string> = {
-  heading: 'H',
-  text: '¶',
-  image: '▣',
-  button: '▭',
-  divider: '—',
-  spacer: '↕',
-  social: '◎',
-  menu: '☰',
-  video: '▶',
-  html: '</>',
-  rss: 'RSS',
+const BLOCK_ICONS: Record<EmailBlockType, IconName> = {
+  heading: 'heading',
+  text: 'text',
+  image: 'image',
+  button: 'button',
+  divider: 'divider',
+  spacer: 'spacer',
+  social: 'share',
+  menu: 'menu',
+  video: 'play',
+  html: 'code',
+  rss: 'rss',
 };
 
 function LibraryItem({
@@ -25,11 +27,14 @@ function LibraryItem({
   title,
   hint,
   icon,
+  tile = false,
 }: {
   payload: DragPayload;
   title: string;
   hint: string;
   icon: ReactNode;
+  /** A square with the name under the icon, for the grids of blocks and layouts. */
+  tile?: boolean;
 }) {
   const { state, dispatch, setDrag, setDropTarget } = useBuilder();
   return (
@@ -45,30 +50,48 @@ function LibraryItem({
         onClick={() =>
           dispatchDrop(dispatch, payload, insertionTarget(state.doc, state.selection, payload))
         }
-        className="flex w-full cursor-grab items-center gap-2.5 rounded-md border border-ink-200 bg-white px-2.5 py-2 text-left shadow-xs hover:border-brand-400 hover:bg-brand-50/40 focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none active:cursor-grabbing"
+        className={cn(
+          'flex w-full cursor-grab items-center rounded-md border border-ink-200 bg-white shadow-xs transition hover:border-ink-400 hover:shadow-sm focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:outline-none active:cursor-grabbing',
+          tile
+            ? 'h-20 flex-col justify-center gap-2 px-1 text-center'
+            : 'gap-2.5 px-2.5 py-2 text-left',
+        )}
         aria-label={`Add ${title}`}
         title={`${hint}. Drag onto the email, or click to add after the selection.`}
       >
         <span
           aria-hidden="true"
-          className="flex size-7 shrink-0 items-center justify-center rounded bg-ink-100 font-mono text-xs font-semibold text-ink-700"
+          className={cn(
+            'flex shrink-0 items-center justify-center text-ink-700',
+            !tile && 'size-7 rounded-sm bg-ink-100',
+          )}
         >
           {icon}
         </span>
-        <span className="min-w-0">
-          <span className="block text-sm font-medium text-ink-900">{title}</span>
-          <span className="block truncate text-xs text-ink-500">{hint}</span>
+        <span className="min-w-0 max-w-full">
+          <span className={cn('block font-medium text-ink-900', tile ? 'text-xs' : 'text-sm')}>
+            {title}
+          </span>
+          {!tile && <span className="block truncate text-xs text-ink-500">{hint}</span>}
         </span>
       </button>
     </li>
   );
 }
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+function Group({
+  title,
+  grid = false,
+  children,
+}: {
+  title: string;
+  grid?: boolean;
+  children: ReactNode;
+}) {
   return (
     <section className="flex flex-col gap-2 px-3 py-3">
-      <h2 className="px-1 text-xs font-semibold tracking-wide text-ink-500 uppercase">{title}</h2>
-      <ul className="flex flex-col gap-1.5">{children}</ul>
+      <h2 className="px-1 text-sm font-semibold text-ink-900">{title}</h2>
+      <ul className={grid ? 'grid grid-cols-2 gap-2' : 'flex flex-col gap-1.5'}>{children}</ul>
     </section>
   );
 }
@@ -81,12 +104,10 @@ export function Library() {
         Drag onto the email, or click to add after the selected item.
       </p>
       <section className="flex flex-col gap-2 pt-3">
-        <h2 className="px-4 text-xs font-semibold tracking-wide text-ink-500 uppercase">
-          Saved sections
-        </h2>
+        <h2 className="px-4 text-sm font-semibold text-ink-900">Saved sections</h2>
         <SavedSectionsGroup />
       </section>
-      <Group title="Blocks">
+      <Group title="Blocks" grid>
         {/* RSS posts belong to RSS campaigns only (ADR-0029). */}
         {EMAIL_BLOCK_TYPES.filter((type) => type !== 'rss' || allowRss).map((type) => (
           <LibraryItem
@@ -94,7 +115,8 @@ export function Library() {
             payload={{ kind: 'new-block', blockType: type }}
             title={BLOCK_LABELS[type]}
             hint={BLOCK_HINTS[type]}
-            icon={BLOCK_ICONS[type]}
+            icon={<Icon name={BLOCK_ICONS[type]} className="size-5" />}
+            tile
           />
         ))}
       </Group>
@@ -105,19 +127,20 @@ export function Library() {
             payload={{ kind: 'section', key: s.key }}
             title={s.label}
             hint={s.hint}
-            icon="▤"
+            icon={<Icon name="section" className="size-4" />}
           />
         ))}
       </Group>
-      <Group title="Layouts">
+      <Group title="Layouts" grid>
         {LAYOUTS.map((l) => (
           <LibraryItem
             key={l.key}
             payload={{ kind: 'layout', widths: l.widths }}
             title={l.label}
             hint="Empty columns to fill with blocks"
+            tile
             icon={
-              <span className="flex h-3.5 w-5 gap-px">
+              <span className="flex h-5 w-8 gap-0.5">
                 {(typeof l.widths === 'number' ? Array<number>(l.widths).fill(1) : l.widths).map(
                   (w, i) => (
                     <span key={i} className="rounded-[1px] bg-ink-500" style={{ flex: w }} />

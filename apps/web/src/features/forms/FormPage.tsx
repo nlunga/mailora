@@ -2,16 +2,22 @@ import { useMemo, useState, type CSSProperties } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   CONFIRMATION_REQUIRED_MESSAGE,
+  FORM_INPUTS_BY_TYPE,
+  FORM_INPUT_LABELS,
   FORM_KIND_LABELS,
   FORM_KINDS,
   FORM_LIMITS,
+  formFieldInput,
   formInputSchema,
+  hasFormOptions,
   publicFields,
   type CustomFieldSummary,
   type FormDetail,
   type FormField,
+  type FormFieldInput,
   type FormInput,
   type FormKind,
+  type PublicFormField,
 } from '@mailora/shared';
 import { Alert } from '../../components/ui/Alert';
 import { Badge } from '../../components/ui/Badge';
@@ -28,6 +34,7 @@ import { ApiError } from '../../lib/api';
 import { useCan, useSession } from '../auth/session';
 import { useAudiences, useCustomFields, useTags } from '../contacts/api';
 import { useDeleteForm, useForm, useFormAction, useFormStats, useSaveForm } from './api';
+import { AddQuestion, OptionsField } from './AddQuestion';
 import { conversion } from './FormsPage';
 import { ChooseImageButton } from '../images/ImagePickerDialog';
 
@@ -149,7 +156,7 @@ function FormEditor({ detail }: { detail: FormDetail }) {
         <Alert tone="info">This form is live: saved changes appear on your website at once.</Alert>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]">
         <div className="flex flex-col gap-6">
           <Section title="Details">
             <TextField
@@ -196,6 +203,7 @@ function FormEditor({ detail }: { detail: FormDetail }) {
               customFields={customFields.data ?? []}
               disabled={disabled}
               error={errorAt('fields')}
+              errorAt={(i, part) => errorAt(`fields.${i}.${part}`)}
               onChange={(fields) => set({ fields })}
             />
           </Section>
@@ -551,12 +559,14 @@ function FieldList({
   onChange,
   disabled,
   error,
+  errorAt,
 }: {
   fields: FormField[];
   customFields: CustomFieldSummary[];
   onChange: (fields: FormField[]) => void;
   disabled?: boolean;
   error?: string;
+  errorAt: (index: number, part: 'label' | 'options') => string | undefined;
 }) {
   const used = new Set(fields.map((f) => f.key));
   const addable = [
@@ -578,7 +588,12 @@ function FieldList({
       <ol className="flex flex-col gap-3">
         {fields.map((f, i) => {
           const name = fieldName(f.key, customFields);
-          const isCheckbox = customFields.find((c) => c.id === f.key)?.type === 'boolean';
+          const type = customFields.find((c) => c.id === f.key)?.type;
+          const input = type && formFieldInput(f, type);
+          const isTick = input === 'checkbox' || input === 'agreement';
+          // A drop-down shows it as the first line; choices have no place for one.
+          const hasPlaceholder =
+            !input || !['radio', 'checkboxes', 'rating', 'yes_no', 'date'].includes(input);
           return (
             <li key={f.key} className="rounded-md border border-ink-200 p-3">
               <div className="mb-2 flex items-center justify-between gap-2">
@@ -620,9 +635,23 @@ function FieldList({
                   label="Label"
                   value={f.label}
                   disabled={disabled}
+                  error={errorAt(i, 'label')}
                   onChange={(e) => update(i, { label: e.target.value })}
                 />
-                {!isCheckbox && (
+                {type && FORM_INPUTS_BY_TYPE[type].length > 1 && (
+                  <SelectField
+                    label="Shown as"
+                    aria-label={`Show ${name} as`}
+                    value={input}
+                    disabled={disabled}
+                    onChange={(e) => update(i, { input: e.target.value as FormFieldInput })}
+                    options={FORM_INPUTS_BY_TYPE[type].map((t) => ({
+                      value: t,
+                      label: FORM_INPUT_LABELS[t],
+                    }))}
+                  />
+                )}
+                {!isTick && hasPlaceholder && (
                   <TextField
                     label="Placeholder"
                     value={f.placeholder}
@@ -631,7 +660,17 @@ function FieldList({
                   />
                 )}
               </div>
-              {f.key !== 'email' && !isCheckbox && (
+              {hasFormOptions(input) && (
+                <div className="mt-3">
+                  <OptionsField
+                    value={f.options ?? []}
+                    disabled={disabled}
+                    error={errorAt(i, 'options')}
+                    onChange={(options) => update(i, { options })}
+                  />
+                </div>
+              )}
+              {f.key !== 'email' && !isTick && (
                 <Checkbox
                   className="mt-2"
                   label="Required"
@@ -644,6 +683,9 @@ function FieldList({
           );
         })}
       </ol>
+      {!disabled && fields.length < FORM_LIMITS.fields && (
+        <AddQuestion customFields={customFields} onAdd={(field) => onChange([...fields, field])} />
+      )}
       {addable.length > 0 && fields.length < FORM_LIMITS.fields && (
         <SelectField
           label="Add a field"
@@ -657,10 +699,69 @@ function FieldList({
               { key, label: fieldName(key, customFields), placeholder: '', required: false },
             ]);
           }}
-          options={[{ value: '', label: 'Choose a field' }, ...addable]}
+          options={[{ value: '', label: 'Choose a contact field you already have' }, ...addable]}
         />
       )}
     </div>
+  );
+}
+
+function PreviewField({ field: f }: { field: PublicFormField }) {
+  const options = f.options ?? [];
+  if (f.type === 'checkbox') {
+    return (
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" tabIndex={-1} /> {f.label}
+      </label>
+    );
+  }
+  const label = `${f.label}${f.required ? '' : ' (optional)'}`;
+  if (f.type === 'radio' || f.type === 'checkboxes') {
+    return (
+      <fieldset className="text-sm">
+        <legend className="mb-1 font-medium">{label}</legend>
+        <div
+          className={
+            options.every((o) => o.length <= 3)
+              ? 'flex flex-wrap gap-x-4 gap-y-1'
+              : 'flex flex-col gap-1'
+          }
+        >
+          {options.map((o) => (
+            <label key={o} className="flex items-center gap-2">
+              <input type={f.type === 'radio' ? 'radio' : 'checkbox'} tabIndex={-1} /> {o}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    );
+  }
+  const box = 'rounded border border-ink-300 bg-white px-2 font-normal text-ink-900';
+  return (
+    <label className="flex flex-col gap-1 text-sm font-medium">
+      {label}
+      {f.type === 'select' ? (
+        <select tabIndex={-1} className={`h-9 ${box}`}>
+          <option>{f.placeholder || 'Choose'}</option>
+        </select>
+      ) : f.type === 'textarea' ? (
+        <textarea
+          tabIndex={-1}
+          readOnly
+          rows={3}
+          placeholder={f.placeholder}
+          className={`py-1.5 ${box}`}
+        />
+      ) : (
+        <input
+          tabIndex={-1}
+          readOnly
+          type={f.type === 'date' ? 'date' : 'text'}
+          placeholder={f.placeholder}
+          className={`h-9 ${box}`}
+        />
+      )}
+    </label>
   );
 }
 
@@ -698,24 +799,9 @@ export function FormPreview({
         </p>
         {c.intro && <p className="mt-1 text-sm whitespace-pre-line">{c.intro}</p>}
         <div className="mt-3 flex flex-col gap-3" inert>
-          {fields.map((f) =>
-            f.type === 'checkbox' ? (
-              <label key={f.name} className="flex items-center gap-2 text-sm">
-                <input type="checkbox" tabIndex={-1} /> {f.label}
-              </label>
-            ) : (
-              <label key={f.name} className="flex flex-col gap-1 text-sm font-medium">
-                {f.label}
-                {f.required ? '' : ' (optional)'}
-                <input
-                  tabIndex={-1}
-                  readOnly
-                  placeholder={f.placeholder}
-                  className="h-9 rounded border border-ink-300 bg-white px-2 font-normal text-ink-900"
-                />
-              </label>
-            ),
-          )}
+          {fields.map((f) => (
+            <PreviewField key={f.name} field={f} />
+          ))}
           {c.consentText && (
             <p className="text-xs whitespace-pre-line opacity-80">{c.consentText}</p>
           )}

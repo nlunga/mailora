@@ -55,6 +55,24 @@ describe('DomainPage', () => {
     );
   });
 
+  it('sets up a tracking domain once DKIM is verified (ADR-0037)', async () => {
+    const url = `/api/sending-domains/${DOMAIN_ID}`;
+    const verified = { ready: true, dkim: { status: 'verified' as const, selector: 's' } };
+    let tracking: { host: string; status: 'not_found' } | null = null;
+    const fetch = open('owner', {
+      [`GET ${url}`]: () => ({ status: 200, body: domain({ ...verified, tracking }) }),
+      [`PUT ${url}/tracking-host`]: () => {
+        tracking = { host: 'click.example.com', status: 'not_found' };
+        return { status: 200, body: domain({ ...verified, tracking }) };
+      },
+    });
+    expect(await screen.findByLabelText('Name')).toHaveValue('click');
+    fireEvent.click(screen.getByRole('button', { name: 'Set up' }));
+    expect(await screen.findByText('Waiting for DNS')).toBeInTheDocument();
+    expect(screen.getByText('click.example.com')).toBeInTheDocument();
+    expect(fetch).toHaveBeenCalled();
+  });
+
   it('shows the MAIL FROM records with SES (ADR-0032)', async () => {
     const mx = {
       purpose: 'mail_from_mx' as const,

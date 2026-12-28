@@ -32,7 +32,7 @@ function SendingChart() {
             <div
               key={h.hour}
               title={`${new Date(h.hour).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' })}: ${number(h.sent)}`}
-              className="flex-1 rounded-t bg-brand-500"
+              className="max-w-10 flex-1 rounded-t bg-brand-500"
               style={{ height: `${Math.max(4, (h.sent / max) * 100)}%` }}
             />
           ))}
@@ -40,7 +40,7 @@ function SendingChart() {
       )}
       {sending.data.sendingNow.length > 0 && (
         <div className="mt-4">
-          <h3 className="text-xs font-medium tracking-wide text-ink-500 uppercase">In progress</h3>
+          <h3 className="text-xs font-medium text-ink-600">In progress</h3>
           <ul className="mt-2 divide-y divide-ink-100 text-sm">
             {sending.data.sendingNow.map((c) => (
               <li key={c.campaignId} className="flex justify-between gap-2 py-1.5">

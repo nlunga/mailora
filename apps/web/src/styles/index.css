@@ -11,61 +11,82 @@
     sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
-  /* Neutral ink scale (cool grey). */
-  --color-ink-50: #f7f8fa;
-  --color-ink-100: #eef0f4;
-  --color-ink-200: #dfe3ea;
-  --color-ink-300: #c5ccd8;
-  --color-ink-400: #98a2b3;
-  --color-ink-500: #6b7588;
-  --color-ink-600: #4d5668;
-  --color-ink-700: #363e4e;
-  --color-ink-800: #222935;
-  --color-ink-900: #141922;
+  /* Neutral ink scale: warm greys. 900 doubles as the primary action colour. */
+  --color-ink-50: #faf9f7;
+  --color-ink-100: #f1efec;
+  --color-ink-200: #e4e1dc;
+  --color-ink-300: #cdc9c2;
+  --color-ink-400: #a19c93;
+  --color-ink-500: #6b675f;
+  --color-ink-600: #524e48;
+  --color-ink-700: #3b3834;
+  --color-ink-800: #282622;
+  --color-ink-900: #1a1917;
 
-  /* Brand: a calm indigo. 600 is the primary action colour (AA on white). */
-  --color-brand-50: #f0f1fe;
-  --color-brand-100: #e2e4fd;
-  --color-brand-200: #c8ccfb;
-  --color-brand-300: #a3a8f7;
-  --color-brand-400: #7a7ff0;
-  --color-brand-500: #5a5ee6;
-  --color-brand-600: #3b3fd8;
-  --color-brand-700: #3033b4;
-  --color-brand-800: #2a2d8f;
-  --color-brand-900: #262a70;
+  /* Brand: ember. For selection, links, focus and data, never for warnings. */
+  --color-brand-50: #fff4ee;
+  --color-brand-100: #ffe6d9;
+  --color-brand-200: #ffcdb5;
+  --color-brand-300: #ffab85;
+  --color-brand-400: #fb8050;
+  --color-brand-500: #ee5a24;
+  --color-brand-600: #c93f0c;
+  --color-brand-700: #a5320a;
+  --color-brand-800: #852b0e;
+  --color-brand-900: #6c2610;
 
-  /* Semantic status colours. */
-  --color-success-50: #ecfdf3;
+  /* Status. Warning is a yellow and danger a rose, so neither reads as ember. */
+  --color-success-50: #ecfaf1;
   --color-success-600: #087443;
   --color-success-700: #05603a;
-  --color-warning-50: #fffaeb;
-  --color-warning-600: #b54708;
-  --color-warning-700: #93370d;
-  --color-danger-50: #fef3f2;
-  --color-danger-200: #fecdca;
-  --color-danger-600: #d92d20;
-  --color-danger-700: #b42318;
+  --color-warning-50: #fdf6dc;
+  --color-warning-600: #8f5d00;
+  --color-warning-700: #714900;
+  --color-danger-50: #fff1f3;
+  --color-danger-200: #fecdd6;
+  --color-danger-600: #cf1f45;
+  --color-danger-700: #ab1437;
+
+  /* Category tints for icon tiles (workflow steps, blocks): kind, not status. */
+  --color-blue-tint: #edf4fe;
+  --color-blue-ink: #1d4f9e;
+  --color-violet-tint: #f3effd;
+  --color-violet-ink: #5b34b5;
 
   --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  --radius-md: 9px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
 
-  --shadow-xs: 0 1px 2px rgb(20 25 34 / 0.05);
-  --shadow-sm: 0 1px 3px rgb(20 25 34 / 0.08), 0 1px 2px rgb(20 25 34 / 0.04);
-  --shadow-md: 0 4px 12px -2px rgb(20 25 34 / 0.08), 0 2px 4px -2px rgb(20 25 34 / 0.04);
-  --shadow-lg: 0 12px 24px -4px rgb(20 25 34 / 0.1), 0 4px 8px -4px rgb(20 25 34 / 0.05);
+  --shadow-xs: 0 1px 2px rgb(26 25 23 / 0.05);
+  --shadow-sm: 0 1px 3px rgb(26 25 23 / 0.08), 0 1px 2px rgb(26 25 23 / 0.04);
+  --shadow-md: 0 4px 12px -2px rgb(26 25 23 / 0.08), 0 2px 4px -2px rgb(26 25 23 / 0.04);
+  --shadow-lg: 0 12px 24px -4px rgb(26 25 23 / 0.1), 0 4px 8px -4px rgb(26 25 23 / 0.05);
 }
 
 @layer base {
   html {
-    @apply bg-ink-50 text-ink-900 antialiased;
+    @apply bg-ink-100 text-ink-900 antialiased;
     font-family: var(--font-sans);
+    accent-color: var(--color-brand-600);
   }
 
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-brand-600;
+  }
+
+  /* One chevron for every dropdown, in place of each browser's own. */
+  select:not([multiple], [size]) {
+    appearance: none;
+    padding-right: 2.25rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%236b675f' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.6rem center;
+    background-size: 1.125rem;
+  }
+
+  ::selection {
+    background: var(--color-brand-200);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -76,4 +97,11 @@
       transition-duration: 0.01ms !important;
     }
   }
+}
+
+/* The dotted work surface behind workflows and the email canvas. */
+@utility bg-dots {
+  background-color: var(--color-ink-50);
+  background-image: radial-gradient(var(--color-ink-300) 1px, transparent 1px);
+  background-size: 18px 18px;
 }

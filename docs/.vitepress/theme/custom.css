@@ -1,14 +1,18 @@
-/* Mailora brand colour (the app's indigo) for links and buttons. */
+/* Mailora's colours (docs/technical/DESIGN_SYSTEM.md): ember accent on warm neutrals. */
 :root {
-  --vp-c-brand-1: #4f46e5;
-  --vp-c-brand-2: #4338ca;
-  --vp-c-brand-3: #3730a3;
-  --vp-c-brand-soft: rgba(79, 70, 229, 0.14);
+  --vp-c-brand-1: #a8330a;
+  --vp-c-brand-2: #c93f0c;
+  --vp-c-brand-3: #c93f0c;
+  --vp-c-brand-soft: rgba(201, 63, 12, 0.12);
+  --vp-c-bg-alt: #f7f6f3;
+  --vp-c-bg-soft: #f7f6f3;
 }
 .dark {
-  --vp-c-brand-1: #a5b4fc;
-  --vp-c-brand-2: #818cf8;
-  --vp-c-brand-3: #6366f1;
+  --vp-c-brand-1: #ff9d73;
+  --vp-c-brand-2: #f4793f;
+  --vp-c-brand-3: #c93f0c;
+  --vp-c-bg-alt: #161513;
+  --vp-c-bg-soft: #201e1b;
 }
 
 /* Screenshots: framed, never wider than the column, and readable on phones. */
@@ -17,6 +21,44 @@
   border-radius: 8px;
   max-width: 100%;
   height: auto;
+}
+.vp-doc img[data-zoom] {
+  cursor: zoom-in;
+}
+.vp-doc img[data-zoom]:focus-visible {
+  outline: 3px solid var(--vp-c-brand-2);
+  outline-offset: 2px;
+}
+.zoom {
+  width: 96vw;
+  max-width: 1480px;
+  max-height: 94vh;
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  border: 0;
+  border-radius: 12px;
+  background: var(--vp-c-bg);
+  cursor: zoom-out;
+}
+.zoom::backdrop {
+  background: rgb(20 18 16 / 72%);
+}
+.zoom img {
+  display: block;
+  max-width: 100%;
+  margin: 0 auto;
+}
+.zoom button {
+  position: sticky;
+  top: 12px;
+  float: right;
+  margin: 12px;
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: #1c1a17;
+  color: #fff;
+  font-size: 14px;
 }
 
 /* Mermaid: the source shows until the diagram is drawn (or if it fails). */

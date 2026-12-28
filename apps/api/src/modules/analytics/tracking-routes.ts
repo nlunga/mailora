@@ -19,7 +19,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { TRACKING_READY_BODY } from '../../delivery/tracking-host.js';
 import { classifyRequest, PIXEL_GIF, verifyTrackingToken } from '../../delivery/tracking.js';
+import { clientKey } from '../../lib/client-key.js';
 
 const openParams = z.object({ file: z.string().max(120) });
 const clickParams = z.object({
@@ -27,21 +29,36 @@ const clickParams = z.object({
   idx: z.coerce.number().int().min(0).max(499),
 });
 
+/** Bad links one address may ask for in a minute (AUD-193). */
+export const INVALID_LINKS_PER_MINUTE = 30;
+
 /**
- * Per link, not per address: image proxies (Gmail, Apple) fetch for many
- * people from shared servers. Forged tokens fail before any database work.
+ * Real links are limited per link, not per address: image proxies (Gmail,
+ * Apple) fetch for many people from shared servers. A link whose token does
+ * not verify is limited per address instead, all of them together, so made-up
+ * tokens neither get a fresh allowance each nor push real links out of the
+ * limiter's memory (AUD-193). Checking a token is one HMAC, no database work.
  */
-const rateLimit = {
-  // Above the 100-click cap per recipient, so a link scanner following many
-  // links in one email does not lock the reader out of their own click.
-  max: 120,
-  timeWindow: '1 minute',
-  keyGenerator: (request: FastifyRequest) => {
+function trackingLimit(secret: string) {
+  const tokenOf = (request: FastifyRequest): string => {
     const p = request.params as { file?: unknown; token?: unknown };
-    const key = typeof p.token === 'string' ? p.token : typeof p.file === 'string' ? p.file : '';
-    return `track:${key.slice(0, 100)}`;
-  },
-};
+    if (typeof p.token === 'string') return p.token;
+    return typeof p.file === 'string' ? p.file.replace(/\.gif$/, '') : '';
+  };
+  return {
+    // Above the 100-click cap per recipient, so a link scanner following many
+    // links in one email does not lock the reader out of their own click.
+    max: (_request: FastifyRequest, key: string) =>
+      key.startsWith('track-invalid:') ? INVALID_LINKS_PER_MINUTE : 120,
+    timeWindow: '1 minute',
+    keyGenerator: (request: FastifyRequest) => {
+      const token = tokenOf(request);
+      return verifyTrackingToken(secret, token)
+        ? `track:${token}`
+        : `track-invalid:${clientKey(request.ip)}`;
+    },
+  };
+}
 
 /**
  * The token names the organisation, campaign and recipient (signed, not
@@ -61,6 +78,14 @@ function noStore(reply: FastifyReply) {
 
 export async function trackingRoutes(app: FastifyInstance): Promise<void> {
   const secret = app.config.UNSUBSCRIBE_SECRET;
+  const rateLimit = trackingLimit(secret);
+
+  // What a custom tracking domain is checked against (ADR-0037).
+  app.get(
+    '/api/t/ready',
+    { ...quietRoute, config: { rateLimit: { max: 60, timeWindow: '1 minute' } } },
+    async (_request, reply) => noStore(reply).type('text/plain').send(TRACKING_READY_BODY),
+  );
 
   async function record(
     request: FastifyRequest,

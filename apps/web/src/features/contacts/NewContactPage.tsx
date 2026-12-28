@@ -8,6 +8,7 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { SelectField } from '../../components/ui/SelectField';
 import { TextField } from '../../components/ui/TextField';
+import { buttonClass } from '../../components/ui/button-styles';
 import { ApiError } from '../../lib/api';
 import { apiErrorState, zodFieldErrors, type FieldErrors } from '../../lib/forms';
 import { useAudiences, useCreateContact, useCustomFields, useTags } from './api';
@@ -195,10 +196,7 @@ export default function NewContactPage() {
           </fieldset>
 
           <div className="flex flex-col-reverse gap-3 border-t border-ink-100 pt-5 sm:flex-row sm:justify-end">
-            <Link
-              to="/app/contacts"
-              className="inline-flex h-10 items-center justify-center rounded-md px-4 text-sm font-medium text-ink-700 hover:bg-ink-100"
-            >
+            <Link to="/app/contacts" className={buttonClass({ variant: 'ghost' })}>
               Cancel
             </Link>
             <Button type="submit" loading={create.isPending}>

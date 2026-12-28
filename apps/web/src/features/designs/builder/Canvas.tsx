@@ -6,11 +6,13 @@ import {
   type EmailColumn,
   type EmailRow,
   type EmailSettings,
+  type SocialNetwork,
 } from '@mailora/shared';
 import { cn } from '../../../lib/cn';
 import { BLOCK_LABELS } from './blocks';
 import { DEVICE_WIDTHS, useBuilder, useStable } from './context';
 import { EditableText } from './EditableText';
+import { BarHost } from './FloatingBar';
 import { applyDrop, isBlockPayload, type DragPayload, type DropTarget } from './drop';
 import {
   duplicateBlock,
@@ -26,6 +28,18 @@ import {
   type BuilderAction,
   type Selection,
 } from './model';
+
+/** The backgrounds the email renderer (MJML) puts behind the icons. */
+const SOCIAL_COLOURS: Record<SocialNetwork, string> = {
+  facebook: '#3b5998',
+  x: '#000000',
+  instagram: '#3f729b',
+  linkedin: '#0077b5',
+  youtube: '#eb3323',
+  pinterest: '#bd081c',
+  github: '#000000',
+  web: '#4bade9',
+};
 
 const HEADING_SIZES = { 1: 32, 2: 24, 3: 20 } as const;
 const padding = (b: Box) => `${b.top}px ${b.right}px ${b.bottom}px ${b.left}px`;
@@ -106,7 +120,8 @@ export function Canvas() {
 
   return (
     <div
-      className="min-h-full px-4 py-8"
+      // Room above the first block for its bar, which takes two lines on a phone.
+      className="min-h-full px-4 pt-20 pb-8 sm:pt-12"
       style={{ backgroundColor: settings.backgroundColor }}
       onDragOver={onDragOver}
       onDrop={onDrop}
@@ -247,62 +262,68 @@ const RowView = memo(function RowView({
         dispatch({ type: 'select', selection: { kind: 'row', id: row.id } });
       }}
     >
-      {selected && !readOnly && (
-        <ItemToolbar
-          label={row.name || 'Section'}
-          className="-top-7 right-0"
-          dragPayload={{ kind: 'row', id: row.id }}
-          setDrag={setDrag}
-          onMove={(dir) =>
-            dispatch({
-              type: 'edit',
-              apply: (d) => moveRow(d, row.id, rowIndex(d, row.id) + (dir === 'up' ? -1 : 2)),
-            })
-          }
-          onDuplicate={() =>
-            dispatch({
-              type: 'edit',
-              apply: (d) => {
-                const r = duplicateRow(d, row.id);
-                return { doc: r.doc, select: { kind: 'row', id: r.id } };
-              },
-            })
-          }
-          onDelete={() => dispatch({ type: 'edit', apply: (d) => removeRow(d, row.id) })}
-        />
-      )}
-      {hidden && (
-        <span className="absolute top-1 left-1 z-10 rounded bg-ink-800 px-1.5 py-0.5 font-sans text-[10px] font-medium text-white">
-          Hidden on {mobile ? 'mobile' : 'desktop'}
-        </span>
-      )}
-      {row.showIf && (
-        <span
-          className={cn(
-            'absolute right-1 z-10 rounded bg-brand-700 px-1.5 py-0.5 font-sans text-[10px] font-medium text-white',
-            issues > 0 ? 'top-6' : 'top-1',
-          )}
-        >
-          Shown to some contacts
-        </span>
-      )}
-      {issues > 0 && <IssueDot count={issues} />}
-      <div
-        className={cn('flex', stack ? 'flex-col' : 'flex-row')}
-        style={{ padding: padding(row.padding) }}
+      <BarHost
+        align="right"
+        bar={
+          selected &&
+          !readOnly && (
+            <ItemToolbar
+              label={row.name || 'Section'}
+              dragPayload={{ kind: 'row', id: row.id }}
+              setDrag={setDrag}
+              onMove={(dir) =>
+                dispatch({
+                  type: 'edit',
+                  apply: (d) => moveRow(d, row.id, rowIndex(d, row.id) + (dir === 'up' ? -1 : 2)),
+                })
+              }
+              onDuplicate={() =>
+                dispatch({
+                  type: 'edit',
+                  apply: (d) => {
+                    const r = duplicateRow(d, row.id);
+                    return { doc: r.doc, select: { kind: 'row', id: r.id } };
+                  },
+                })
+              }
+              onDelete={() => dispatch({ type: 'edit', apply: (d) => removeRow(d, row.id) })}
+            />
+          )
+        }
       >
-        {row.columns.map((column) => (
-          <ColumnView
-            key={column.id}
-            column={column}
-            settings={settings}
-            width={stack ? '100%' : `${column.width ?? 100 / row.columns.length}%`}
-            selection={selection}
-            dropTarget={dropTarget}
-            issuesById={issuesById}
-          />
-        ))}
-      </div>
+        {hidden && (
+          <span className="absolute top-1 left-1 z-10 rounded bg-ink-800 px-1.5 py-0.5 font-sans text-[10px] font-medium text-white">
+            Hidden on {mobile ? 'mobile' : 'desktop'}
+          </span>
+        )}
+        {row.showIf && (
+          <span
+            className={cn(
+              'absolute right-1 z-10 rounded bg-brand-700 px-1.5 py-0.5 font-sans text-[10px] font-medium text-white',
+              issues > 0 ? 'top-6' : 'top-1',
+            )}
+          >
+            Shown to some contacts
+          </span>
+        )}
+        {issues > 0 && <IssueDot count={issues} />}
+        <div
+          className={cn('flex', stack ? 'flex-col' : 'flex-row')}
+          style={{ padding: padding(row.padding) }}
+        >
+          {row.columns.map((column) => (
+            <ColumnView
+              key={column.id}
+              column={column}
+              settings={settings}
+              width={stack ? '100%' : `${column.width ?? 100 / row.columns.length}%`}
+              selection={selection}
+              dropTarget={dropTarget}
+              issuesById={issuesById}
+            />
+          ))}
+        </div>
+      </BarHost>
     </div>
   );
 });
@@ -465,44 +486,49 @@ const BlockFrame = memo(function BlockFrame({
         if (!selected) dispatch({ type: 'select', selection: { kind: 'block', id: block.id } });
       }}
     >
-      {selected && !readOnly && (
-        <ItemToolbar
-          label={BLOCK_LABELS[block.type]}
-          className="-top-7 left-0"
-          dragPayload={{ kind: 'block', id: block.id }}
-          setDrag={setDrag}
-          onMove={(dir) =>
-            dispatch({
-              type: 'edit',
-              apply: (d) => {
-                const at = findBlock(d, block.id);
-                if (!at) return d;
-                const columnId = d.rows[at.row]!.columns[at.column]!.id;
-                return moveBlock(d, block.id, columnId, at.index + (dir === 'up' ? -1 : 2));
-              },
-            })
-          }
-          onDuplicate={() =>
-            dispatch({
-              type: 'edit',
-              apply: (d) => {
-                const r = duplicateBlock(d, block.id);
-                return { doc: r.doc, select: { kind: 'block', id: r.id } };
-              },
-            })
-          }
-          onDelete={() => dispatch({ type: 'edit', apply: (d) => removeBlock(d, block.id) })}
-        />
-      )}
-      {issues > 0 && <IssueDot count={issues} />}
-      <BlockContent block={block} settings={settings} />
+      <BarHost
+        align="left"
+        bar={
+          selected &&
+          !readOnly && (
+            <ItemToolbar
+              label={BLOCK_LABELS[block.type]}
+              dragPayload={{ kind: 'block', id: block.id }}
+              setDrag={setDrag}
+              onMove={(dir) =>
+                dispatch({
+                  type: 'edit',
+                  apply: (d) => {
+                    const at = findBlock(d, block.id);
+                    if (!at) return d;
+                    const columnId = d.rows[at.row]!.columns[at.column]!.id;
+                    return moveBlock(d, block.id, columnId, at.index + (dir === 'up' ? -1 : 2));
+                  },
+                })
+              }
+              onDuplicate={() =>
+                dispatch({
+                  type: 'edit',
+                  apply: (d) => {
+                    const r = duplicateBlock(d, block.id);
+                    return { doc: r.doc, select: { kind: 'block', id: r.id } };
+                  },
+                })
+              }
+              onDelete={() => dispatch({ type: 'edit', apply: (d) => removeBlock(d, block.id) })}
+            />
+          )
+        }
+      >
+        {issues > 0 && <IssueDot count={issues} />}
+        <BlockContent block={block} settings={settings} />
+      </BarHost>
     </div>
   );
 });
 
 function ItemToolbar({
   label,
-  className,
   dragPayload,
   setDrag,
   onMove,
@@ -510,7 +536,6 @@ function ItemToolbar({
   onDelete,
 }: {
   label: string;
-  className: string;
   dragPayload: DragPayload;
   setDrag: (payload: DragPayload | null) => void;
   onMove: (dir: 'up' | 'down') => void;
@@ -518,14 +543,20 @@ function ItemToolbar({
   onDelete: () => void;
 }) {
   const btn =
-    'flex h-6 min-w-6 items-center justify-center rounded px-1 text-white hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white';
+    'flex h-7 min-w-7 items-center justify-center rounded px-1 text-white hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white';
+  const act = (action: () => void) => () => {
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && el.isContentEditable) el.blur(); // Finish the text first.
+    action();
+  };
   return (
     <div
-      className={cn(
-        'absolute z-30 flex items-center gap-0.5 rounded-md bg-brand-600 px-1 py-0.5 font-sans text-xs text-white shadow-md',
-        className,
-      )}
-      onClick={(e) => e.stopPropagation()}
+      className="flex grow items-center gap-0.5 self-stretch bg-brand-600 p-1 text-white"
+      // Pressing a button leaves the text being edited alone until the click:
+      // losing focus would take the formatting away and move the button.
+      onMouseDown={(e) => {
+        if ((e.target as Element).closest('button')) e.preventDefault();
+      }}
     >
       <span
         draggable
@@ -544,7 +575,7 @@ function ItemToolbar({
         className={btn}
         aria-label={`Move ${label} up`}
         title="Move up (Alt+↑)"
-        onClick={() => onMove('up')}
+        onClick={act(() => onMove('up'))}
       >
         ↑
       </button>
@@ -553,7 +584,7 @@ function ItemToolbar({
         className={btn}
         aria-label={`Move ${label} down`}
         title="Move down (Alt+↓)"
-        onClick={() => onMove('down')}
+        onClick={act(() => onMove('down'))}
       >
         ↓
       </button>
@@ -562,7 +593,7 @@ function ItemToolbar({
         className={btn}
         aria-label={`Duplicate ${label}`}
         title="Duplicate (Ctrl+D)"
-        onClick={onDuplicate}
+        onClick={act(onDuplicate)}
       >
         ⧉
       </button>
@@ -571,7 +602,7 @@ function ItemToolbar({
         className={btn}
         aria-label={`Delete ${label}`}
         title="Delete (Del)"
-        onClick={onDelete}
+        onClick={act(onDelete)}
       >
         ✕
       </button>
@@ -742,7 +773,7 @@ function BlockContent({ block, settings }: { block: EmailBlock; settings: EmailS
           style={{ ...wrap, height: block.height }}
           className={cn(
             !readOnly &&
-              'bg-[repeating-linear-gradient(45deg,transparent,transparent_6px,rgb(59_63_216/0.06)_6px,rgb(59_63_216/0.06)_12px)]',
+              'bg-[repeating-linear-gradient(45deg,transparent,transparent_6px,rgb(201_63_12/0.07)_6px,rgb(201_63_12/0.07)_12px)]',
           )}
         >
           <span className="sr-only">Spacer, {block.height} pixels</span>
@@ -752,20 +783,20 @@ function BlockContent({ block, settings }: { block: EmailBlock; settings: EmailS
       return (
         <div style={{ ...wrap, textAlign: block.align }}>
           {block.items.length === 0 && (
-            <span className="font-sans text-xs text-ink-400">Add social links in the panel</span>
+            <span className="font-sans text-xs text-ink-500">Add social links in the panel</span>
           )}
           {block.items.map((item, i) => (
             <span
               key={i}
               title={item.network}
-              className="mx-1 inline-flex items-center justify-center rounded-full bg-ink-700 font-sans font-bold text-white uppercase"
+              className="mx-1 inline-flex items-center justify-center overflow-hidden rounded-[3px]"
               style={{
                 width: block.iconSize,
                 height: block.iconSize,
-                fontSize: block.iconSize * 0.45,
+                backgroundColor: SOCIAL_COLOURS[item.network],
               }}
             >
-              {item.network === 'web' ? 'W' : item.network[0]}
+              <img src={`/email-icons/v1/${item.network}.png`} alt="" className="size-full" />
             </span>
           ))}
         </div>
@@ -781,7 +812,7 @@ function BlockContent({ block, settings }: { block: EmailBlock; settings: EmailS
           }}
         >
           {block.items.length === 0 && (
-            <span className="font-sans text-xs text-ink-400">Add links in the panel</span>
+            <span className="font-sans text-xs text-ink-500">Add links in the panel</span>
           )}
           {block.items.map((item, i) => (
             <span key={i} className="mx-2 inline-block">

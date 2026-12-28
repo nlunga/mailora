@@ -10,6 +10,8 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { SelectField } from '../../components/ui/SelectField';
 import { Spinner } from '../../components/ui/Spinner';
 import { TextField } from '../../components/ui/TextField';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { buttonClass } from '../../components/ui/button-styles';
 import { useDebounced } from '../../lib/use-debounced';
 import { useCan } from '../auth/session';
 import type { ContactExportFilters } from '@mailora/shared';
@@ -21,8 +23,7 @@ import { StateBadge, contactName } from './StateBadge';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
-const secondaryLink =
-  'inline-flex h-10 items-center rounded-md border border-ink-200 bg-white px-4 text-sm font-medium text-ink-800 shadow-xs hover:bg-ink-50';
+const secondaryLink = buttonClass({ variant: 'secondary' });
 
 /** The background export of exactly what the list is showing (slice B). */
 function exportFilters(filters: ContactFilters): ContactExportFilters {
@@ -110,10 +111,7 @@ export default function ContactsPage() {
               Fields &amp; tags
             </Link>
             {canWrite && (
-              <Link
-                to="/app/contacts/new"
-                className="inline-flex h-10 items-center rounded-md bg-brand-600 px-4 text-sm font-medium text-white shadow-xs hover:bg-brand-700"
-              >
+              <Link to="/app/contacts/new" className={buttonClass()}>
                 Add contact
               </Link>
             )}
@@ -198,25 +196,23 @@ export default function ContactsPage() {
       {contacts.isError && <Alert tone="danger">{contacts.error.message}</Alert>}
 
       {contacts.data && items.length === 0 && (
-        <Card className="px-6 py-12 text-center">
-          <h2 className="text-base font-semibold text-ink-900">
-            {filtered ? 'No contacts match these filters' : 'No contacts yet'}
-          </h2>
-          <p className="mt-1 text-sm text-ink-500">
-            {filtered
-              ? 'Try a different search or clear the filters.'
-              : canWrite
-                ? 'Add your first contact to start building an audience.'
-                : 'Contacts added by your team will appear here.'}
-          </p>
-        </Card>
+        <EmptyState
+          icon="contact"
+          title={filtered ? 'No contacts match these filters' : 'No contacts yet'}
+        >
+          {filtered
+            ? 'Try a different search or clear the filters.'
+            : canWrite
+              ? 'Add your first contact to start building an audience.'
+              : 'Contacts added by your team will appear here.'}
+        </EmptyState>
       )}
 
       {items.length > 0 && (
         <Card className="overflow-hidden">
           <table className="w-full text-left text-sm">
             <caption className="sr-only">Contacts</caption>
-            <thead className="border-b border-ink-200 bg-ink-50 text-xs font-medium tracking-wide text-ink-500 uppercase">
+            <thead className="border-b border-ink-200 bg-ink-50 text-xs font-medium text-ink-600">
               <tr>
                 {canWrite && (
                   <th scope="col" className="w-10 py-3 pl-5">

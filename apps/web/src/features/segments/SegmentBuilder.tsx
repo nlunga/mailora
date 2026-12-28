@@ -75,7 +75,7 @@ export function SegmentBuilder({ draft, onChange, errors, readOnly, ...lookups }
       {draft.groups.map((group, gi) => (
         <div key={group.key} className="flex flex-col gap-4">
           {gi > 0 && (
-            <p className="text-center text-xs font-semibold tracking-wide text-ink-500 uppercase">
+            <p className="text-center text-sm font-semibold text-ink-900">
               {draft.match === 'all' ? 'and' : 'or'}
             </p>
           )}

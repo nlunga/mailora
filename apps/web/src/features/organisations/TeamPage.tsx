@@ -285,7 +285,7 @@ function MembersTable({
       )}
       <table className="w-full text-left text-sm">
         <caption className="sr-only">Team members</caption>
-        <thead className="border-b border-ink-200 bg-ink-50 text-xs font-medium tracking-wide text-ink-500 uppercase">
+        <thead className="border-b border-ink-200 bg-ink-50 text-xs font-medium text-ink-600">
           <tr>
             <th scope="col" className="px-5 py-3">
               Name

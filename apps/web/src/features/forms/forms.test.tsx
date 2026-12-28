@@ -15,6 +15,7 @@ import FormsPage from './FormsPage';
 afterEach(() => vi.unstubAllGlobals());
 
 const FORM_ID = '0b9a4c8e-1d2f-4a3b-9c5d-6e7f8a9b0c1d';
+const NEW_FIELD = '1c9a4c8e-1d2f-4a3b-9c5d-6e7f8a9b0c1d';
 const PUBLIC_ID = 'Ab12Cd34Ef56Gh78';
 
 const summary: FormSummary = {
@@ -110,8 +111,17 @@ describe('FormPage', () => {
   function open(role: OrganisationRole, form: FormDetail = detail) {
     const saved: unknown[] = [];
     const actions: string[] = [];
+    const fields: Array<{ label: string; key: string; type: string }> = [];
     routeFetch({
       ...lookups,
+      'GET /api/custom-fields': () => ({
+        status: 200,
+        body: { fields: fields.map((f) => ({ ...f, id: NEW_FIELD })) },
+      }),
+      'POST /api/custom-fields': (body) => {
+        fields.push(body as (typeof fields)[number]);
+        return { status: 201, body: { id: NEW_FIELD } };
+      },
       [`GET /api/forms/${FORM_ID}`]: () => ({ status: 200, body: form }),
       [`GET /api/forms/${FORM_ID}/stats?days=30`]: () => ({
         status: 200,
@@ -134,7 +144,7 @@ describe('FormPage', () => {
       `/app/forms/${FORM_ID}`,
       (client) => client.setQueryData(['me'], meAs(role)),
     );
-    return { saved, actions };
+    return { saved, actions, fields };
   }
 
   it('edits the text, previews it and saves with the revision', async () => {
@@ -175,6 +185,30 @@ describe('FormPage', () => {
     await waitFor(() => expect(saved).toHaveLength(1));
     const fields = (saved[0] as { form: { fields: Array<{ key: string }> } }).form.fields;
     expect(fields.map((f) => f.key)).toEqual(['email', 'last_name']);
+  });
+
+  it('adds a drop-down question, making a contact field for its answers', async () => {
+    const { saved, fields } = open('owner');
+    fireEvent.click(await screen.findByRole('button', { name: 'Drop-down list' }));
+    fireEvent.change(screen.getByLabelText('Question'), { target: { value: 'T-shirt size' } });
+    const add = screen.getByRole('button', { name: 'Add question' });
+    expect(add).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Choices'), { target: { value: 'Small\nLarge\n' } });
+    fireEvent.click(add);
+    expect(await screen.findByLabelText('Show T-shirt size as')).toHaveValue('select');
+    expect(fields[0]).toMatchObject({ label: 'T-shirt size', key: 't_shirt_size', type: 'text' });
+    expect(screen.getByLabelText('Form preview')).toHaveTextContent('T-shirt size (optional)');
+
+    // Another way to ask the same, with the choices kept.
+    fireEvent.change(screen.getByLabelText('Show T-shirt size as'), { target: { value: 'radio' } });
+    expect(screen.getByLabelText('Form preview')).toHaveTextContent('Small Large');
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect((saved[0] as { form: { fields: unknown[] } }).form.fields.at(-1)).toMatchObject({
+      label: 'T-shirt size',
+      input: 'radio',
+      options: ['Small', 'Large'],
+    });
   });
 
   it('gives the embed code, hosted page and figures, and publishes', async () => {

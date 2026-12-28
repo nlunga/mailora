@@ -10,6 +10,7 @@ export function domain(overrides: Partial<SendingDomain> = {}): SendingDomain {
     dkim: { status: 'not_found', selector: 'mailora-1a2b3c4d' },
     dkimRotation: null,
     previousDkim: null,
+    tracking: null,
     spf: { status: 'missing', detail: null, lookups: null },
     dmarc: { status: 'missing', detail: null },
     provider: { status: 'pending', detail: null },

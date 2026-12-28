@@ -32,6 +32,8 @@ export const FORM_LIMITS = {
   /** Forms per organisation. */
   forms: 100,
   fields: 20,
+  /** Choices in a drop-down, single or multiple choice field. */
+  options: 50,
   tags: 20,
   allowedDomains: 10,
   /** A submission sooner than this after the form was shown is refused (bots). */
@@ -123,12 +125,75 @@ export const FORM_STANDARD_FIELDS = ['email', 'first_name', 'last_name'] as cons
 export type FormStandardField = (typeof FORM_STANDARD_FIELDS)[number];
 const fieldKey = z.union([z.enum(FORM_STANDARD_FIELDS), z.uuid()]);
 
-export const formFieldSchema = z.object({
-  key: fieldKey,
-  label: text(100).min(1, 'Give the field a label'),
-  placeholder: text(100).default(''),
-  required: z.boolean().default(false),
-});
+/**
+ * How a custom field is asked for. The answer is stored as the custom field's
+ * own type, so segments, imports and merge tags work as for any other field.
+ */
+export const FORM_INPUTS_BY_TYPE = {
+  text: ['text', 'textarea', 'phone', 'url', 'select', 'radio', 'checkboxes'],
+  number: ['number', 'rating'],
+  date: ['date'],
+  boolean: ['checkbox', 'yes_no', 'agreement'],
+} as const satisfies Record<CustomFieldType, readonly string[]>;
+export const FORM_INPUTS = [
+  ...FORM_INPUTS_BY_TYPE.text,
+  ...FORM_INPUTS_BY_TYPE.number,
+  ...FORM_INPUTS_BY_TYPE.date,
+  ...FORM_INPUTS_BY_TYPE.boolean,
+] as const;
+export type FormFieldInput = (typeof FORM_INPUTS)[number];
+export const FORM_INPUT_LABELS: Record<FormFieldInput, string> = {
+  text: 'Short text',
+  textarea: 'Long text',
+  phone: 'Phone number',
+  url: 'Website address',
+  select: 'Drop-down list',
+  radio: 'Single choice',
+  checkboxes: 'Multiple choice',
+  number: 'Number',
+  rating: 'Rating (1 to 5)',
+  date: 'Date',
+  checkbox: 'Tick box',
+  yes_no: 'Yes or no',
+  agreement: 'Must agree',
+};
+/** The type of custom field that keeps an input's answers. */
+export const formInputType = (input: FormFieldInput): CustomFieldType =>
+  (Object.keys(FORM_INPUTS_BY_TYPE) as CustomFieldType[]).find((t) =>
+    (FORM_INPUTS_BY_TYPE[t] as readonly string[]).includes(input),
+  )!;
+/** Inputs whose choices the form lists. */
+export const hasFormOptions = (input: FormFieldInput | undefined): boolean =>
+  input === 'select' || input === 'radio' || input === 'checkboxes';
+
+/** Several choices are stored as one text value. */
+const joinChoices = (choices: readonly string[]) => choices.join(', ');
+
+export const formFieldSchema = z
+  .object({
+    key: fieldKey,
+    label: text(100).min(1, 'Give the field a label'),
+    placeholder: text(100).default(''),
+    required: z.boolean().default(false),
+    /** Custom fields only; absent: the plain input for the field's type. */
+    input: z.enum(FORM_INPUTS).optional(),
+    options: z
+      .array(text(100).min(1, 'Remove the empty choice'))
+      .max(FORM_LIMITS.options, `List at most ${FORM_LIMITS.options} choices`)
+      .optional(),
+  })
+  .superRefine((f, ctx) => {
+    if (!hasFormOptions(f.input)) return;
+    const options = f.options ?? [];
+    const fail = (message: string) => ctx.addIssue({ code: 'custom', path: ['options'], message });
+    if (options.length < (f.input === 'checkboxes' ? 1 : 2)) {
+      fail(f.input === 'checkboxes' ? 'List at least one choice' : 'List at least two choices');
+    } else if (new Set(options).size !== options.length) {
+      fail('Each choice can appear once');
+    } else if (f.input === 'checkboxes' && joinChoices(options).length > 500) {
+      fail('Use at most 500 characters for all the choices together');
+    }
+  });
 export type FormField = z.infer<typeof formFieldSchema>;
 
 export const formContentSchema = z.object({
@@ -221,7 +286,20 @@ export interface PublicFormField {
   label: string;
   placeholder: string;
   required: boolean;
-  type: 'email' | 'text' | 'number' | 'date' | 'checkbox';
+  type:
+    | 'email'
+    | 'text'
+    | 'textarea'
+    | 'tel'
+    | 'url'
+    | 'number'
+    | 'date'
+    | 'checkbox'
+    | 'select'
+    | 'radio'
+    | 'checkboxes';
+  /** For `select`, `radio` and `checkboxes`: what can be chosen. */
+  options?: string[];
 }
 
 export interface PublicForm {
@@ -256,12 +334,42 @@ export const CONFIRMATION_REQUIRED_MESSAGE =
 /** A custom field's input name in public forms. */
 export const customFieldInputName = (id: string) => `f_${id}`;
 
-const INPUT_TYPES: Record<CustomFieldType, PublicFormField['type']> = {
-  text: 'text',
-  number: 'number',
-  date: 'date',
-  boolean: 'checkbox',
-};
+const YES_NO = ['Yes', 'No'];
+const RATINGS = ['1', '2', '3', '4', '5'];
+
+/**
+ * The input a field uses: its own, if the custom field's type can hold the
+ * answers, else the plain one for that type.
+ */
+export function formFieldInput(
+  field: Pick<FormField, 'input'>,
+  type: CustomFieldType,
+): FormFieldInput {
+  const allowed: readonly FormFieldInput[] = FORM_INPUTS_BY_TYPE[type];
+  return field.input && allowed.includes(field.input) ? field.input : allowed[0]!;
+}
+
+function publicInput(
+  input: FormFieldInput,
+  options: string[],
+): Pick<PublicFormField, 'type' | 'options'> {
+  switch (input) {
+    case 'phone':
+      return { type: 'tel' };
+    case 'agreement':
+      return { type: 'checkbox' };
+    case 'yes_no':
+      return { type: 'radio', options: YES_NO };
+    case 'rating':
+      return { type: 'radio', options: RATINGS };
+    case 'select':
+    case 'radio':
+    case 'checkboxes':
+      return { type: input, options };
+    default:
+      return { type: input };
+  }
+}
 
 export interface FormFieldDefinition {
   id: string;
@@ -292,13 +400,14 @@ export function publicFields(
     }
     const def = byId.get(f.key);
     if (!def) continue;
+    const input = formFieldInput(f, def.type);
     out.push({
       name: customFieldInputName(def.id),
       label: f.label,
       placeholder: f.placeholder,
-      // A required checkbox would force everyone to tick it: yes/no fields are never required.
-      required: def.type === 'boolean' ? false : f.required,
-      type: INPUT_TYPES[def.type],
+      // A required tick box would force everyone to tick it, which only an agreement means.
+      required: input === 'agreement' ? true : input === 'checkbox' ? false : f.required,
+      ...publicInput(input, f.options ?? []),
     });
   }
   return out;
@@ -326,6 +435,63 @@ function asText(raw: unknown): string | null {
   if (typeof raw === 'number' || typeof raw === 'boolean') return String(raw);
   if (Array.isArray(raw) && raw.length > 0) return asText(raw[raw.length - 1]);
   return null;
+}
+
+const PHONE = /^\+?[0-9 ()./-]{5,30}$/;
+
+/** A website address, with https:// added when only a domain was typed; null if it is not one. */
+function asWebAddress(raw: string): string | null {
+  const v = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
+  if (v.length > 500 || /\s/.test(v)) return null;
+  try {
+    const u = new URL(v);
+    const web = u.protocol === 'https:' || u.protocol === 'http:';
+    return web && !u.username && !u.password && u.hostname.includes('.') ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One answer as text for the custom field's type, or what is wrong with it.
+ * A choice must be one the form offers: a visitor cannot store another.
+ */
+function answerText(
+  field: FormField,
+  input: FormFieldInput,
+  raw: unknown,
+): { value: string } | { error: string } {
+  const options = field.options ?? [];
+  if (input === 'checkboxes') {
+    const list = (Array.isArray(raw) ? raw : [raw]).map((v) => asText(v)?.trim() ?? '');
+    const chosen = new Set(list.filter(Boolean));
+    if ([...chosen].some((c) => !options.includes(c))) return { error: 'Choose from the list' };
+    return { value: joinChoices(options.filter((o) => chosen.has(o))) };
+  }
+  const value = (asText(raw) ?? '').trim();
+  if (!value) return { value };
+  switch (input) {
+    case 'select':
+    case 'radio':
+      return options.includes(value) ? { value } : { error: 'Choose from the list' };
+    case 'rating':
+      return RATINGS.includes(value) ? { value } : { error: 'Choose from 1 to 5' };
+    case 'yes_no':
+      return /^(yes|no|true|false)$/i.test(value) ? { value } : { error: 'Choose yes or no' };
+    case 'phone':
+      return PHONE.test(value) && value.replace(/\D/g, '').length >= 5
+        ? { value }
+        : { error: 'Enter a phone number, for example +27 82 123 4567' };
+    case 'url': {
+      const url = asWebAddress(value);
+      return url ? { value: url } : { error: 'Enter a website address such as example.com' };
+    }
+    case 'textarea':
+      // Contact fields hold one line.
+      return { value: value.replace(/\s*[\r\n]+\s*/g, ' ') };
+    default:
+      return { value };
+  }
 }
 
 /**
@@ -372,14 +538,24 @@ export function validateSubmission(
     const def = byId.get(f.key);
     if (!def) continue;
     const name = customFieldInputName(def.id);
-    const raw = (asText(body[name]) ?? '').trim();
-    if (def.type === 'boolean') {
+    const input = formFieldInput(f, def.type);
+    const answer = answerText(f, input, body[name]);
+    if ('error' in answer) {
+      fail(name, answer.error);
+      continue;
+    }
+    const raw = answer.value;
+    if (input === 'checkbox' || input === 'agreement') {
       // Checkboxes post "on" (or the script's true) when ticked, nothing when not.
-      attributes[def.id] = raw !== '' && raw !== 'false' && raw !== '0';
+      const ticked = raw !== '' && raw !== 'false' && raw !== '0';
+      if (input === 'agreement' && !ticked) fail(name, 'Tick this box to continue');
+      else attributes[def.id] = ticked;
       continue;
     }
     if (!raw) {
-      if (f.required) fail(name, `Fill in ${f.label}`);
+      if (f.required) {
+        fail(name, publicInput(input, []).options ? 'Choose an answer' : `Fill in ${f.label}`);
+      }
       continue;
     }
     const parsed = parseFieldValue(def.type, raw);

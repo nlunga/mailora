@@ -28,6 +28,7 @@ import { Spinner } from '../../components/ui/Spinner';
 import { TextField } from '../../components/ui/TextField';
 import { api } from '../../lib/api';
 import { TabList, tabPanelProps } from '../../components/ui/Tabs';
+import { segmentClass, segmentedClass } from '../../components/ui/Segmented';
 import { cn } from '../../lib/cn';
 import { timeAgo } from '../../lib/time';
 import { useCan, useSession } from '../auth/session';
@@ -120,7 +121,7 @@ export default function TemplatesPage() {
         <TabList
           id="templates"
           label="Template source"
-          className="flex gap-1"
+          className={segmentedClass}
           value={tab}
           onChange={(v) => setParams(v === 'yours' ? { tab: 'yours' } : {})}
           tabs={tabs.map((t) => ({
@@ -132,14 +133,7 @@ export default function TemplatesPage() {
               </>
             ),
           }))}
-          tabClassName={(selected) =>
-            cn(
-              'h-9 rounded-md px-3 text-sm font-medium',
-              selected
-                ? 'bg-ink-900 text-white'
-                : 'text-ink-600 hover:bg-ink-100 hover:text-ink-900',
-            )
-          }
+          tabClassName={segmentClass}
         />
         <div className="flex flex-col gap-2 sm:flex-row">
           <TextField
@@ -324,7 +318,7 @@ function OwnTemplateCard({
       category={t.category}
       description={t.description}
       meta={
-        <p className="text-xs text-ink-400">
+        <p className="text-xs text-ink-500">
           Edited {timeAgo(t.updatedAt)}
           {t.updatedBy && ` by ${t.updatedBy.name}`}
         </p>

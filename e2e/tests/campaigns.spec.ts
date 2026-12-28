@@ -85,6 +85,7 @@ test('compose, check, test, schedule, send a campaign, and unsubscribe from it',
   await confirm.getByRole('checkbox', { name: 'Yes, send to 1 person' }).check();
   await confirm.getByRole('button', { name: 'Schedule' }).click();
   await expect(page.getByText(/Scheduled for/)).toBeVisible();
+  await page.getByText('Campaign settings').click();
   await expect(page.getByRole('textbox', { name: 'Subject' })).toBeDisabled();
   await page.getByRole('link', { name: 'View email' }).click();
   await expect(page.getByText('Campaign scheduled or sent: view only')).toBeVisible();

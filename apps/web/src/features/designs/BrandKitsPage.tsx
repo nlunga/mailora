@@ -21,6 +21,7 @@ import { ConfirmButton } from '../../components/ui/ConfirmButton';
 import { Dialog } from '../../components/ui/Dialog';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
+import { EmptyState } from '../../components/ui/EmptyState';
 import { useCan } from '../auth/session';
 import { ChooseImageButton } from '../images/ImagePickerDialog';
 import {
@@ -111,14 +112,11 @@ export default function BrandKitsPage() {
       )}
       {kits.isError && <Alert tone="danger">{kits.error.message}</Alert>}
       {kits.data?.length === 0 && (
-        <Card className="px-6 py-12 text-center">
-          <h2 className="text-base font-semibold text-ink-900">No brand kits yet</h2>
-          <p className="mt-1 text-sm text-ink-500">
-            {canWrite
-              ? 'Save your brand once and every new email starts on-brand.'
-              : 'Brand kits your team creates will appear here.'}
-          </p>
-        </Card>
+        <EmptyState icon="palette" title="No brand kits yet">
+          {canWrite
+            ? 'Save your brand once and every new email starts on-brand.'
+            : 'Brand kits your team creates will appear here.'}
+        </EmptyState>
       )}
       {kits.data && kits.data.length > 0 && (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">

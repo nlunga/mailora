@@ -1,6 +1,11 @@
 # User manual
 
-How to use Mailora, screen by screen. Every screenshot is from the real application, captured with
+How to use Mailora, screen by screen: what each part does, when to use it and what to watch for.
+Would you rather follow an example from start to finish? See the [tutorials](../tutorials/index.md).
+Words you do not know are in the [glossary](../tutorials/glossary.md), and common problems in
+[questions and answers](../tutorials/faq.md). Choose any picture to see it full size.
+
+Every screenshot is from the real application, captured with
 test data by `npm run e2e:screenshots`. The test environment has no real DNS, so where a screenshot
 shows a verified sending domain, the test recorded the DNS check as passed.
 

@@ -9,6 +9,7 @@ import {
   NO_CONTROL_CHARACTERS,
   type EmailPreview,
 } from '@mailora/shared';
+import { socialIconBaseUrl } from '../../config.js';
 import { campaigns, customFields } from '../../db/schema/index.js';
 import { AppError } from '../../lib/errors.js';
 import { requireAuth, userRateLimitKey } from '../../lib/http.js';
@@ -145,7 +146,7 @@ export async function emailRoutes(app: FastifyInstance) {
       return app.renderer.render(document, {
         mergeTags: transactionalMergeTags(knownMergeTags(fieldKeys), dataFields ?? []),
         title: subject,
-        socialIconBaseUrl: app.config.EMAIL_SOCIAL_ICON_BASE_URL || undefined,
+        socialIconBaseUrl: socialIconBaseUrl(app.config),
       });
     });
 

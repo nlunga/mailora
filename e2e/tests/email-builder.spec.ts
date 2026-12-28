@@ -158,3 +158,71 @@ test('select, move and delete with the keyboard alone', async ({ page, isMobile 
   await page.keyboard.press('Enter');
   await expect(canvas.getByRole('textbox', { name: 'Heading 1 text' })).toBeFocused();
 });
+
+/** Every control of the block's bar can be reached: it is inside the canvas and nothing covers it. */
+async function expectBarUsable(page: Page) {
+  const controls = page.locator('[data-block-bar]').locator('button, select');
+  expect(await controls.count()).toBeGreaterThan(4);
+  for (const control of await controls.all()) {
+    await expect(async () => {
+      const area = (await page.locator('[data-canvas]').boundingBox())!;
+      const box = (await control.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(area.x);
+      expect(box.y).toBeGreaterThanOrEqual(area.y);
+      expect(box.x + box.width).toBeLessThanOrEqual(area.x + area.width);
+      expect(box.y + box.height).toBeLessThanOrEqual(area.y + area.height);
+    }).toPass({ timeout: 3000 });
+    await control.click({ trial: true, timeout: 3000 }); // fails if something is on top
+  }
+}
+
+test('a block has one bar, with its actions beside the text formatting', async ({ page }) => {
+  await newDesign(page);
+  const canvas = page.getByRole('main', { name: 'Email canvas' });
+  const heading = canvas.getByRole('textbox', { name: 'Heading 1 text' });
+
+  // The first block of the email, close to the top of the canvas.
+  await heading.click();
+  await expect(page.locator('[data-block-bar]')).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Bold' })).toBeVisible();
+  await expectBarUsable(page);
+
+  // Formatting keeps the selection, also from a control that takes the focus.
+  await page.keyboard.press('ControlOrMeta+A');
+  await page.getByRole('button', { name: 'Bold' }).click();
+  await page.getByRole('button', { name: 'Italic' }).click();
+  await expect(heading.locator('i, em')).toHaveCount(1);
+  await page.getByRole('button', { name: 'Link', exact: true }).click();
+  await page.getByLabel('Link address').fill('https://example.com');
+  await expectBarUsable(page);
+  await page.getByRole('button', { name: 'Apply' }).click();
+  await expect(heading.locator('a')).toHaveCount(1);
+  await page.getByLabel('Insert merge tag').selectOption({ index: 1 });
+  await expect(heading).toContainText('{{');
+
+  // The block's own actions work with one click while its text is being edited.
+  await page.getByRole('button', { name: 'Duplicate Heading' }).click();
+  await expect(heading).toHaveCount(2);
+  await page.getByRole('button', { name: 'Delete Heading' }).click();
+  await expect(heading).toHaveCount(1);
+  await expect(heading).toContainText('{{');
+
+  // Leaving the block takes the whole bar away.
+  await canvas.click({ position: { x: 3, y: 3 } });
+  await expect(page.locator('[data-block-bar]')).toHaveCount(0);
+});
+
+test('the bar stays on the canvas in narrow columns', async ({ page, isMobile }) => {
+  await newDesign(page);
+  const canvas = page.getByRole('main', { name: 'Email canvas' });
+  const add = page.getByRole('button', { name: 'Add', exact: true });
+  if (isMobile) await add.click();
+  await page.getByRole('button', { name: 'Add Product grid' }).click();
+  if (isMobile) await add.click(); // close the panel
+  const texts = canvas.getByRole('textbox', { name: 'Text', exact: true });
+  for (let i = 0; i < (await texts.count()); i++) {
+    await texts.nth(i).click();
+    await expect(page.getByRole('button', { name: 'Bold' })).toBeVisible();
+    await expectBarUsable(page);
+  }
+});

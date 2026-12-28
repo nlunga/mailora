@@ -10,6 +10,9 @@ import { PageHeader } from '../../components/ui/PageHeader';
 import { SelectField } from '../../components/ui/SelectField';
 import { Spinner } from '../../components/ui/Spinner';
 import { TextField } from '../../components/ui/TextField';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { Icon } from '../../components/ui/Icon';
+import { IconTile } from '../../components/ui/IconTile';
 import { timeAgo } from '../../lib/time';
 import { useCan } from '../auth/session';
 import { useAudiences } from '../contacts/api';
@@ -41,36 +44,41 @@ export default function FormsPage() {
       )}
       {forms.isError && <Alert tone="danger">{forms.error.message}</Alert>}
       {forms.data && forms.data.length === 0 && (
-        <Card className="px-6 py-12 text-center">
-          <h2 className="text-base font-semibold text-ink-900">No forms yet</h2>
-          <p className="mt-1 text-sm text-ink-500">
-            {canWrite
-              ? 'Create a form, put it on your website or share its page, and new subscribers arrive in your audience.'
-              : 'Forms created by your team will appear here.'}
-          </p>
-        </Card>
+        <EmptyState icon="form" title="No forms yet">
+          {canWrite
+            ? 'Create a form, put it on your website or share its page, and new subscribers arrive in your audience.'
+            : 'Forms created by your team will appear here.'}
+        </EmptyState>
       )}
       {forms.data && forms.data.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {forms.data.map((f) => (
-            <li key={f.id}>
-              <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Link
-                      to={`/app/forms/${f.id}`}
-                      className="truncate font-medium text-ink-900 hover:underline"
-                    >
-                      {f.name}
-                    </Link>
-                    <Badge tone={f.status === 'published' ? 'success' : 'neutral'}>
-                      {f.status === 'published' ? 'Published' : 'Draft'}
-                    </Badge>
+        <Card className="overflow-hidden">
+          <ul className="divide-y divide-ink-100">
+            {forms.data.map((f) => (
+              <li
+                key={f.id}
+                className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4 transition-colors hover:bg-ink-50"
+              >
+                <div className="flex min-w-0 flex-1 basis-72 items-center gap-3.5">
+                  <IconTile tone="green">
+                    <Icon name="form" />
+                  </IconTile>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <Link
+                        to={`/app/forms/${f.id}`}
+                        className="truncate font-medium text-ink-900 hover:underline"
+                      >
+                        {f.name}
+                      </Link>
+                      <Badge tone={f.status === 'published' ? 'success' : 'neutral'}>
+                        {f.status === 'published' ? 'Published' : 'Draft'}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 truncate text-sm text-ink-500">
+                      {FORM_KIND_LABELS[f.kind]} · {f.audienceName ?? 'No audience'} · Edited{' '}
+                      {timeAgo(f.updatedAt)}
+                    </p>
                   </div>
-                  <p className="mt-1 truncate text-sm text-ink-500">
-                    {FORM_KIND_LABELS[f.kind]} · {f.audienceName ?? 'No audience'} · Edited{' '}
-                    {timeAgo(f.updatedAt)}
-                  </p>
                 </div>
                 <dl className="flex gap-5 text-sm" aria-label="Last 30 days">
                   <div>
@@ -88,10 +96,10 @@ export default function FormsPage() {
                     </dd>
                   </div>
                 </dl>
-              </Card>
-            </li>
-          ))}
-        </ul>
+              </li>
+            ))}
+          </ul>
+        </Card>
       )}
       {creating && <NewFormDialog onClose={() => setCreating(false)} />}
     </div>

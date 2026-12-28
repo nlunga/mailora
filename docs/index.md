@@ -6,6 +6,9 @@ hero:
   tagline: Email marketing for small teams, on one modest server.
   actions:
     - theme: brand
+      text: Start with a tutorial
+      link: /tutorials/
+    - theme: alt
       text: User manual
       link: /user-manual/
     - theme: alt
@@ -15,6 +18,9 @@ hero:
       text: Deploy on a VPS
       link: /deployment/single-vps
 features:
+  - title: Tutorials
+    details: Five complete walkthroughs with a picture for every step, plus questions and answers and a glossary.
+    link: /tutorials/
   - title: User manual
     details: Step by step, with screenshots of the real application, from signing up to sending, automations, forms, analytics and billing.
     link: /user-manual/

@@ -91,9 +91,16 @@ function Setup({ onCodes }: { onCodes: (codes: string[]) => void }) {
     }
   }
 
+  // Keys keep the two steps' inputs apart: without them React reuses one input,
+  // and the password typed in the first shows in the second as plain text.
   if (!setup) {
     return (
-      <form noValidate onSubmit={onStart} className="flex flex-col gap-3 sm:max-w-md">
+      <form
+        key="password"
+        noValidate
+        onSubmit={onStart}
+        className="flex flex-col gap-3 sm:max-w-md"
+      >
         <p className="text-sm text-ink-700">Two-factor sign-in is off.</p>
         {form.message && <Alert tone="danger">{form.message}</Alert>}
         <TextField
@@ -113,7 +120,7 @@ function Setup({ onCodes }: { onCodes: (codes: string[]) => void }) {
   }
 
   return (
-    <form noValidate onSubmit={onEnable} className="flex flex-col gap-3 sm:max-w-md">
+    <form key="code" noValidate onSubmit={onEnable} className="flex flex-col gap-3 sm:max-w-md">
       {form.message && <Alert tone="danger">{form.message}</Alert>}
       <ol className="flex list-decimal flex-col gap-3 pl-5 text-sm text-ink-700">
         <li>

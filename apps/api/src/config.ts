@@ -36,6 +36,13 @@ export const socialIconBaseUrlSchema = z
     message: 'Use an https:// address ending in /',
   });
 
+/** Mailora's own icons, in the web app's public files, unless another base is set (AUD-092). */
+export const socialIconBaseUrl = (config: {
+  APP_ORIGIN: string;
+  EMAIL_SOCIAL_ICON_BASE_URL: string;
+}): string =>
+  config.EMAIL_SOCIAL_ICON_BASE_URL || `${new URL(config.APP_ORIGIN).origin}/email-icons/v1/`;
+
 /** Comma-separated SNS topic ARNs. */
 const topicArnList = z
   .string()

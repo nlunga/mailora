@@ -17,3 +17,21 @@ fi
 # Single quotes on purpose: envsubst takes the variable list literally.
 # shellcheck disable=SC2016
 envsubst '${MAILORA_SERVER_NAME}' < "$template" > /etc/nginx/conf.d/mailora.conf
+
+# Customers' tracking domains (ADR-0037): one site per certificate named
+# track-<host>, which deploy/scripts/tracking-certs.sh obtains.
+sites=""
+if [ -f "$cert" ]; then
+  for dir in /etc/letsencrypt/live/track-*/; do
+    [ -f "${dir}fullchain.pem" ] && [ -f "${dir}privkey.pem" ] || continue
+    host="$(basename "$dir")"
+    host="${host#track-}"
+    case "$host" in
+      *[!a-z0-9.-]* | "$MAILORA_SERVER_NAME") continue ;;
+    esac
+    # shellcheck disable=SC2016
+    sites="${sites}$(TRACKING_HOST="$host" envsubst '${TRACKING_HOST}' < /etc/nginx/mailora-templates/tracking-host.conf.template)
+"
+  done
+fi
+printf '%s' "$sites" > /etc/nginx/conf.d/tracking-hosts.conf

@@ -72,8 +72,8 @@ export function Stat({
   hint?: ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-ink-200 bg-white p-4">
-      <p className="text-xs font-medium tracking-wide text-ink-500 uppercase">{label}</p>
+    <div className="rounded-lg border border-ink-200 bg-white p-4 shadow-xs">
+      <p className="text-xs font-medium text-ink-600">{label}</p>
       <p className="mt-1 text-2xl font-semibold text-ink-900 tabular-nums">{value}</p>
       {hint && <p className="mt-0.5 text-xs text-ink-500">{hint}</p>}
     </div>

@@ -45,6 +45,7 @@ import {
   type CampaignRss,
   type RssSettings,
 } from '@mailora/shared';
+import { socialIconBaseUrl } from '../../config.js';
 import type { Transaction } from '../../db/client.js';
 import {
   audiences,
@@ -961,7 +962,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       app.renderer.render(prepared.document, {
         mergeTags: prepared.mergeTags,
         title: prepared.subject || undefined,
-        socialIconBaseUrl: app.config.EMAIL_SOCIAL_ICON_BASE_URL || undefined,
+        socialIconBaseUrl: socialIconBaseUrl(app.config),
       }),
     );
 

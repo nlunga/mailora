@@ -396,7 +396,7 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
               <div
                 role="radiogroup"
                 aria-label="Device"
-                className="hidden rounded-md border border-ink-200 bg-ink-50 p-0.5 md:flex"
+                className="hidden gap-0.5 rounded-md bg-ink-100 p-0.5 md:flex"
               >
                 {DEVICES.map((d) => (
                   <button
@@ -406,9 +406,9 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
                     aria-checked={device === d.value}
                     onClick={() => setDevice(d.value)}
                     className={cn(
-                      'h-7 rounded px-2.5 text-xs font-medium',
+                      'h-7 rounded-[7px] px-2.5 text-xs font-medium transition-colors',
                       device === d.value
-                        ? 'bg-white text-ink-900 shadow-xs'
+                        ? 'bg-white text-ink-900 shadow-sm'
                         : 'text-ink-600 hover:text-ink-900',
                     )}
                   >

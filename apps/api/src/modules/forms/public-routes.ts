@@ -80,15 +80,21 @@ export async function formPublicRoutes(app: FastifyInstance): Promise<void> {
     60 * 60 * 1000,
   );
 
-  // The hosted page posts a form. Values are read with URLSearchParams; the
-  // last value of a repeated name wins.
+  // The hosted page posts a form. A name sent more than once (multiple choice)
+  // becomes a list; fields with one answer read its last value.
   app.addContentTypeParser(
     'application/x-www-form-urlencoded',
     { parseAs: 'string', bodyLimit: SUBMIT_BODY_LIMIT },
     (_request, body, done) => {
-      const out: Record<string, string> = {};
-      for (const [k, v] of new URLSearchParams(body as string)) out[k] = v;
-      done(null, out);
+      const params = new URLSearchParams(body as string);
+      const out = new Map<string, string | string[]>();
+      for (const [k, v] of params) {
+        const before = out.get(k);
+        if (before === undefined) out.set(k, v);
+        else if (Array.isArray(before)) before.push(v);
+        else out.set(k, [before, v]);
+      }
+      done(null, Object.fromEntries(out));
     },
   );
 
@@ -177,7 +183,7 @@ export async function formPublicRoutes(app: FastifyInstance): Promise<void> {
     }
     checkOrigin(request, form);
     const hp = body[FORM_HONEYPOT_FIELD];
-    if (typeof hp === 'string' && hp.trim() !== '') return 'honeypot';
+    if (typeof hp === 'string' ? hp.trim() !== '' : Array.isArray(hp)) return 'honeypot';
     const check = checkFormToken(secret, form.row.public_id, body[FORM_TOKEN_FIELD]);
     if (check !== 'ok') throw retry();
     if (!(await perFormHour.take(form.row.id)).allowed) {
@@ -320,10 +326,11 @@ export async function formPublicRoutes(app: FastifyInstance): Promise<void> {
       const form = parsed.success ? await load(parsed.data.publicId) : null;
       if (!form) return unavailablePage(reply);
       const body = asRecord(request.body);
-      const values: Record<string, string> = {};
+      const values: Record<string, string | string[]> = {};
       for (const f of form.page.fields) {
         const v = body[f.name];
         if (typeof v === 'string') values[f.name] = v.slice(0, 500);
+        else if (Array.isArray(v)) values[f.name] = v.filter((x) => typeof x === 'string');
       }
       const again = (
         status: number,

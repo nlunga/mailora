@@ -62,6 +62,7 @@ import {
   unsubscribePageUrl,
 } from '../delivery/unsubscribe-token.js';
 import { dkimKeyContext } from '../delivery/dkim.js';
+import { trackingOrigin } from '../delivery/tracking-host.js';
 import { personaliseTracking, prepareTracking, signTrackingToken } from '../delivery/tracking.js';
 import { emitWebhookEvents } from '../modules/webhooks/emit.js';
 import { recordAudit } from '../lib/audit.js';
@@ -435,6 +436,7 @@ export async function handleCampaignDelivery(
     organisationName,
     fieldKeys: fields.map((f) => [f.id, f.key] as const),
     dkim,
+    trackingOrigin: trackingOrigin(deps.appOrigin, start.signing),
   };
   const totals = { sent: 0, failed: 0, skipped: 0 };
   const deadline = startedAt + settings.sliceMs;
@@ -766,6 +768,8 @@ interface MessageContext {
   organisationName: string;
   fieldKeys: ReadonlyArray<readonly [string, string]>;
   dkim?: DeliveryMessage['dkim'];
+  /** Where tracked links point (ADR-0037); Mailora's own origin when absent. */
+  trackingOrigin?: string;
 }
 
 function attributeText(value: unknown): string | null {
@@ -812,7 +816,7 @@ export function buildMessage(ctx: MessageContext, recipient: Recipient): Deliver
     html: fillMergeFields(
       personaliseTracking(
         content.html,
-        deps.appOrigin,
+        ctx.trackingOrigin ?? deps.appOrigin,
         signTrackingToken(deps.unsubscribeSecret, {
           organisationId: job.organisationId,
           campaignId: job.campaignId,

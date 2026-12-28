@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CustomFieldSummary } from '@mailora/shared';
 import { fromDraft, toDraft } from './AttributeInputs';
-import { suggestKey } from './ContactSettingsPage';
+import { suggestKey } from './suggest-key';
 
 const fields: CustomFieldSummary[] = [
   { id: 'a', key: 'company', label: 'Company', type: 'text' },

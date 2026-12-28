@@ -21,6 +21,7 @@ import { ConfirmButton } from '../../components/ui/ConfirmButton';
 import { SelectField } from '../../components/ui/SelectField';
 import { Spinner } from '../../components/ui/Spinner';
 import { TextField } from '../../components/ui/TextField';
+import { Segmented } from '../../components/ui/Segmented';
 import { useCan } from '../auth/session';
 import {
   useAutomation,
@@ -345,30 +346,21 @@ function Editor({ automation }: { automation: AutomationDetail }) {
         </p>
       )}
 
-      <div className="flex gap-2" role="group" aria-label="View">
-        <Button
-          size="sm"
-          variant={tab === 'workflow' ? 'primary' : 'secondary'}
-          aria-pressed={tab === 'workflow'}
-          onClick={() => setTab('workflow')}
-        >
-          Workflow
-        </Button>
-        <Button
-          size="sm"
-          variant={tab === 'history' ? 'primary' : 'secondary'}
-          aria-pressed={tab === 'history'}
-          onClick={() => setTab('history')}
-        >
-          History
-        </Button>
-      </div>
+      <Segmented
+        label="View"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: 'workflow', label: 'Workflow' },
+          { value: 'history', label: 'History' },
+        ]}
+      />
 
       {tab === 'history' ? (
         <RunsTab automationId={automation.id} graph={current.graph} lookups={lookups} />
       ) : (
         <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
-          <Card className="min-w-0 flex-1 bg-ink-50/50">
+          <Card className="bg-dots min-w-0 flex-1 overflow-hidden">
             <FlowCanvas
               graph={current.graph}
               trigger={current.trigger}

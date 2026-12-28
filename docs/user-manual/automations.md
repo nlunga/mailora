@@ -5,6 +5,12 @@ series when someone subscribes, a reminder after an abandoned cart, a birthday e
 
 ![The automations list](../screenshots/automations/automations-list.png)
 
+[Welcome new subscribers automatically](../tutorials/welcome-automation.md) builds one step by step.
+
+**Automation or campaign?** A campaign goes to many people at one moment that you choose. An automation goes
+to one person at the moment that suits them. News belongs in a campaign; anything that depends on what
+someone did, or when they joined, belongs in an automation.
+
 ## Create an automation
 
 _Marketing managers, administrators and owners._
@@ -28,6 +34,8 @@ Select the trigger at the top of the workflow and choose when a contact **Starts
 | **Submits a form**                       | The chosen [form](./forms.md)                                                                                                                |
 | **Places an order**, **Abandons a cart** | Events from your shop, sent through the [API](./integrations.md)                                                                             |
 
+![The trigger's settings](../screenshots/guides/automation-2-trigger.png)
+
 **Can a contact go through it again?** **No, once only** (or once a year for yearly dates), or **Yes,
 at most once a day, after finishing**.
 
@@ -45,10 +53,16 @@ Choose **+** between steps to add one:
 | **Add to audience**, **Remove from audience** | Changes their subscriptions                                                                                                                                                       |
 | **Webhook**                                   | Sends the contact's details to another system's address, signed with a secret                                                                                                     |
 
+![Adding a step](../screenshots/guides/automation-3-add-step.png)
+
 Select a step to edit it in the panel on the right. Problems, such as an email without a subject or
 a sender at an unverified domain, are marked on the step.
 
 ![Editing a step](../screenshots/automations/automation-step.png)
+
+An **If / else** step has a **Yes** and a **No** side, each with its own steps:
+
+![An If / else step](../screenshots/guides/automation-6-condition.png)
 
 An automation can have up to 60 steps.
 

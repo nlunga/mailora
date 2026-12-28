@@ -56,6 +56,7 @@ const PUBLIC = new Map<string, string>([
   ['POST /api/invitations/accept-new', 'emailed invitation token'],
   ['GET /api/unsubscribe/:token', 'signed unsubscribe link'],
   ['POST /api/unsubscribe/:token', 'signed unsubscribe link (one-click)'],
+  ['GET /api/t/ready', 'fixed reply for tracking-domain checks'],
   ['GET /api/t/o/:file', 'open-tracking pixel'],
   ['GET /api/t/c/:token/:idx', 'signed click-tracking link'],
   ['GET /api/f/embed.js', 'form embed script'],
@@ -296,6 +297,7 @@ function bodyFor(k: string, ids: Ids): unknown {
     }),
     'POST /api/campaigns/:id/test': () => ({ userIds: [ids.userId] }),
     'POST /api/campaigns/:id/schedule': () => ({ sendAt: 'now', confirmRecipients: 1 }),
+    'PUT /api/sending-domains/:id/tracking-host': () => ({ label: 'click' }),
     'POST /api/sending-domains': () => ({ domain: `stolen-${Date.now()}.example` }),
     'POST /api/automations': () => ({
       name: 'Stolen',

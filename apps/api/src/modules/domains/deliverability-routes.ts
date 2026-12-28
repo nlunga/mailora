@@ -49,7 +49,10 @@ export async function deliverabilityRoutes(app: FastifyInstance): Promise<void> 
             .where(eq(sendingDomains.organisationId, org))
             .orderBy(asc(sendingDomains.domain));
           const domains = domainRows.map((r) =>
-            domainView(r, { spfInclude: app.config.SENDING_SPF_INCLUDE }),
+            domainView(r, {
+              spfInclude: app.config.SENDING_SPF_INCLUDE,
+              trackingTarget: new URL(app.config.APP_ORIGIN).hostname,
+            }),
           );
 
           const sent = await tx.execute<{ day: string; sent: number; delivered: number }>(sql`

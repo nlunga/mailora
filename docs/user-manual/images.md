@@ -4,6 +4,8 @@ The image library keeps your organisation's images for emails, brand kit logos a
 pages. Mailora resizes each image for email and serves it from its own address, so it keeps working
 in emails already sent, and nobody needs an image host.
 
+![The image library](../screenshots/guides/images-library.png)
+
 ## Add images
 
 _Everyone who can edit emails: designers, campaign and marketing managers, administrators and
@@ -39,6 +41,11 @@ text**, which describes the image for people who cannot see it. When you add the
 its alt text fills the block's **Alternative text** if that is empty. The dialog also shows the
 image's size and its public address, with a button to copy it.
 
+A good alt text says what matters about the picture in one sentence: _A bag of spring roast coffee beside
+a cup_, not _image1_ or _photo of coffee_. If the picture contains words, repeat them.
+
+![An image's details](../screenshots/guides/images-details.png)
+
 ## Use images
 
 Wherever Mailora asks for an image, **Choose from library** opens the library: pick an image, or
@@ -48,6 +55,8 @@ upload or import one and it is used straight away.
   address** (see [Email builder](./email-builder.md)).
 - **Brand kits:** the logo (see [Brand kits](./brand-kits.md)).
 - **Forms:** a landing page's image (see [Forms](./forms.md)).
+
+![Choosing an image while designing an email](../screenshots/guides/builder-3-pick-image.png)
 
 You can still type the address of an image hosted elsewhere.
 

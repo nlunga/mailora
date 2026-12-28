@@ -7,7 +7,7 @@ const tones: Record<Tone, string> = {
   danger: 'bg-danger-50 text-danger-700 border-danger-200',
   success: 'bg-success-50 text-success-700 border-success-600/20',
   warning: 'bg-warning-50 text-warning-700 border-warning-600/20',
-  info: 'bg-brand-50 text-brand-800 border-brand-200',
+  info: 'bg-blue-tint text-blue-ink border-blue-ink/15',
 };
 
 export function Alert({

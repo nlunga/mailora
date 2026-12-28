@@ -6,7 +6,7 @@ test('register, manage organisations, sign out and back in', async ({ page }) =>
   await registerViaUi(page, { name: 'Grace Hopper', email, organisationName: 'Compiler Co' });
 
   await expect(page.getByRole('heading', { name: 'Welcome, Grace' })).toBeVisible();
-  await expect(page.getByText("You're working in Compiler Co.")).toBeVisible();
+  await expect(page.getByText('How Compiler Co is doing.')).toBeVisible();
 
   // Team page lists the owner.
   await openNav(page);
@@ -22,12 +22,12 @@ test('register, manage organisations, sign out and back in', async ({ page }) =>
   await expect(page.getByRole('heading', { name: 'New organisation' })).toBeVisible();
   await page.getByLabel('Organisation name').fill('Navy Labs');
   await page.getByRole('button', { name: 'Create organisation' }).click();
-  await expect(page.getByText("You're working in Navy Labs.")).toBeVisible();
+  await expect(page.getByText('How Navy Labs is doing.')).toBeVisible();
 
   // Switch back.
   await openNav(page);
   await orgSwitcher(page).selectOption({ label: 'Compiler Co' });
-  await expect(page.getByText("You're working in Compiler Co.")).toBeVisible();
+  await expect(page.getByText('How Compiler Co is doing.')).toBeVisible();
 
   // Sign out; protected pages now redirect to sign-in.
   await openNav(page);

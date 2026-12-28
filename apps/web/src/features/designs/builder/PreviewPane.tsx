@@ -10,8 +10,8 @@ import {
 } from '@mailora/shared';
 import { Alert } from '../../../components/ui/Alert';
 import { Spinner } from '../../../components/ui/Spinner';
+import { segmentClass, segmentedClass } from '../../../components/ui/Segmented';
 import { TabList, tabPanelProps } from '../../../components/ui/Tabs';
-import { cn } from '../../../lib/cn';
 import { previewEmail } from '../api';
 import { DEVICE_WIDTHS, type Device } from './context';
 import { IssueList } from './IssueList';
@@ -112,7 +112,7 @@ export function PreviewPane({
         <TabList
           id="preview"
           label="Preview"
-          className="flex gap-1"
+          className={segmentedClass}
           value={tab}
           onChange={setTab}
           tabs={[
@@ -120,12 +120,7 @@ export function PreviewPane({
             { value: 'text', label: 'Plain text' },
             { value: 'issues', label: `Checks${result ? ` (${result.issues.length})` : ''}` },
           ]}
-          tabClassName={(selected) =>
-            cn(
-              'h-8 rounded-md px-3 text-sm font-medium',
-              selected ? 'bg-ink-100 text-ink-900' : 'text-ink-600 hover:text-ink-900',
-            )
-          }
+          tabClassName={segmentClass}
         />
         <span className="text-xs text-ink-500" aria-live="polite">
           {loading ? (
@@ -149,7 +144,7 @@ export function PreviewPane({
           <label className="flex items-center gap-2">
             <span className="text-ink-700">Sections</span>
             <select
-              className="h-8 rounded-md border border-ink-200 bg-white px-2 text-sm"
+              className="h-8 rounded-md border border-ink-200 bg-white pl-2 pr-9 text-sm"
               value={asContact ? 'contact' : 'all'}
               onChange={(e) => setAsContact(e.target.value === 'contact')}
             >

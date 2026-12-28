@@ -22,6 +22,8 @@ Search by name, or filter by category.
    restyle the template in your colours, fonts and logo, or **Keep the template’s own style**.
 3. Choose **Create email**. It opens in the [builder](./email-builder.md).
 
+![A template's preview](../screenshots/guides/template-preview.png)
+
 ### Save your own template
 
 - In the builder, choose **More actions → Save as template** and give it a **Template name** and

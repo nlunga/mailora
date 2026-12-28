@@ -7,6 +7,8 @@ import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
+import { EmptyState } from '../../components/ui/EmptyState';
+import { buttonClass } from '../../components/ui/button-styles';
 import { timeAgo } from '../../lib/time';
 import { useCan } from '../auth/session';
 import { useCountSegment, useSegments } from './api';
@@ -23,10 +25,7 @@ export default function SegmentsPage() {
         description="Saved filters over your contacts, kept up to date automatically."
         actions={
           canWrite && (
-            <Link
-              to="/app/segments/new"
-              className="inline-flex h-10 items-center rounded-md bg-brand-600 px-4 text-sm font-medium text-white shadow-xs hover:bg-brand-700"
-            >
+            <Link to="/app/segments/new" className={buttonClass()}>
               New segment
             </Link>
           )
@@ -39,14 +38,11 @@ export default function SegmentsPage() {
       )}
       {segments.isError && <Alert tone="danger">{segments.error.message}</Alert>}
       {segments.data && segments.data.length === 0 && (
-        <Card className="px-6 py-12 text-center">
-          <h2 className="text-base font-semibold text-ink-900">No segments yet</h2>
-          <p className="mt-1 text-sm text-ink-500">
-            {canWrite
-              ? 'Group contacts by what you know about them, such as tags, audience status, custom fields or when they were added.'
-              : 'Segments created by your team will appear here.'}
-          </p>
-        </Card>
+        <EmptyState icon="filter" title="No segments yet">
+          {canWrite
+            ? 'Group contacts by what you know about them, such as tags, audience status, custom fields or when they were added.'
+            : 'Segments created by your team will appear here.'}
+        </EmptyState>
       )}
       {segments.data && segments.data.length > 0 && (
         <Card className="overflow-hidden">

@@ -4,6 +4,7 @@ import { CAMPAIGN_STATUS_LABELS, type CampaignPerformanceRow } from '@mailora/sh
 import { Badge } from '../../components/ui/Badge';
 import { SelectField } from '../../components/ui/SelectField';
 import { TextField } from '../../components/ui/TextField';
+import { buttonClass } from '../../components/ui/button-styles';
 import { cn } from '../../lib/cn';
 import { PRESETS, presetRange, rangeProblem, type DateRange } from './range';
 
@@ -54,6 +55,8 @@ export function KpiTile({
   goodWhen = 'up',
   hint,
   noChangeText = 'No earlier figures to compare',
+  spark,
+  compact = false,
 }: {
   label: string;
   value: string;
@@ -62,13 +65,32 @@ export function KpiTile({
   hint?: string;
   /** Shown when there is no change to report (a live count has no previous period). */
   noChangeText?: string;
+  /** The figure's shape over the period, drawn as dots. Decorative: say in `hint` what it counts. */
+  spark?: number[];
+  /** A quieter cell for a strip of figures inside one card. */
+  compact?: boolean;
 }) {
   const good = change && change.direction !== 'flat' && change.direction === goodWhen;
   const bad = change && change.direction !== 'flat' && change.direction !== goodWhen;
   return (
-    <div className="rounded-lg border border-ink-100 bg-white p-4 shadow-xs">
-      <p className="text-sm text-ink-500">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tabular-nums text-ink-900">{value}</p>
+    <div
+      className={cn(
+        'flex min-w-0 flex-col bg-white p-4',
+        !compact && 'rounded-lg border border-ink-200 shadow-xs',
+      )}
+    >
+      <p className="text-sm font-medium text-ink-600">{label}</p>
+      <div className="mt-1 flex items-end justify-between gap-3">
+        <p
+          className={cn(
+            'font-semibold tracking-[-0.02em] text-ink-900 tabular-nums',
+            compact ? 'text-xl' : 'text-[1.75rem] leading-9',
+          )}
+        >
+          {value}
+        </p>
+        {spark && <DotSpark values={spark} />}
+      </div>
       <p
         className={cn(
           'mt-1 text-xs',
@@ -86,8 +108,45 @@ export function KpiTile({
           <span className="text-ink-500">{noChangeText}</span>
         )}
       </p>
-      {hint && <p className="mt-1 text-xs text-ink-400">{hint}</p>}
+      {hint && <p className="mt-1 text-xs text-ink-500">{hint}</p>}
     </div>
+  );
+}
+
+const SPARK = { columns: 14, rows: 6 };
+
+/** Totals of consecutive days, so any period fits the same number of columns. */
+export function sparkColumns(values: number[], columns = SPARK.columns): number[] {
+  if (values.length <= columns) return values;
+  const out = Array<number>(columns).fill(0);
+  values.forEach((v, i) => {
+    out[Math.floor((i * columns) / values.length)]! += v;
+  });
+  return out;
+}
+
+function DotSpark({ values }: { values: number[] }) {
+  const columns = sparkColumns(values);
+  const max = Math.max(...columns);
+  if (!(max > 0)) return null;
+  return (
+    <svg
+      viewBox={`0 0 ${columns.length * 6} ${SPARK.rows * 6}`}
+      className="h-9 w-auto shrink-0"
+      aria-hidden="true"
+    >
+      {columns.map((v, x) =>
+        Array.from({ length: SPARK.rows }, (_, y) => (
+          <circle
+            key={`${x}-${y}`}
+            cx={x * 6 + 3}
+            cy={(SPARK.rows - y) * 6 - 3}
+            r={2}
+            className={y < Math.ceil((v / max) * SPARK.rows) ? 'fill-brand-500' : 'fill-ink-100'}
+          />
+        )),
+      )}
+    </svg>
   );
 }
 
@@ -141,7 +200,7 @@ export function RangePicker({
           <button
             type="submit"
             disabled={Boolean(problem)}
-            className="inline-flex h-10 items-center rounded-md border border-ink-200 bg-white px-4 text-sm font-medium text-ink-800 shadow-xs hover:bg-ink-50 disabled:opacity-50"
+            className={buttonClass({ variant: 'secondary' })}
           >
             Apply
           </button>

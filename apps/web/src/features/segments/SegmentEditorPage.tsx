@@ -14,6 +14,7 @@ import { ConfirmButton } from '../../components/ui/ConfirmButton';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Spinner } from '../../components/ui/Spinner';
 import { TextField } from '../../components/ui/TextField';
+import { buttonClass } from '../../components/ui/button-styles';
 import { apiErrorState, type FieldErrors } from '../../lib/forms';
 import { useDebounced } from '../../lib/use-debounced';
 import { useCan } from '../auth/session';
@@ -156,16 +157,13 @@ function Editor({
         description="Segments are saved filters. They are re-evaluated every time they are used, so they always match current data."
         actions={
           <>
-            <Link
-              to="/app/segments"
-              className="inline-flex h-10 items-center rounded-md border border-ink-200 bg-white px-4 text-sm font-medium text-ink-800 shadow-xs hover:bg-ink-50"
-            >
+            <Link to="/app/segments" className={buttonClass({ variant: 'secondary' })}>
               All segments
             </Link>
             {segment && (
               <Link
                 to={`/app/contacts?segmentId=${segment.id}`}
-                className="inline-flex h-10 items-center rounded-md border border-ink-200 bg-white px-4 text-sm font-medium text-ink-800 shadow-xs hover:bg-ink-50"
+                className={buttonClass({ variant: 'secondary' })}
               >
                 View contacts
               </Link>
@@ -182,7 +180,7 @@ function Editor({
         </Alert>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
         <div className="flex flex-col gap-6">
           <Card className="flex flex-col gap-4 p-5">
             <TextField
@@ -297,7 +295,7 @@ function PreviewPanel({
       </div>
       {!waiting && !error && sample.length > 0 && (
         <>
-          <p className="text-xs font-medium tracking-wide text-ink-500 uppercase">Newest matches</p>
+          <p className="text-xs font-medium text-ink-600">Newest matches</p>
           <ul className="flex flex-col divide-y divide-ink-100 text-sm">
             {sample.map((c) => (
               <li key={c.id} className="min-w-0 py-2">

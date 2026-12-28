@@ -57,7 +57,7 @@ export default function InvoicePage() {
 
         <div className="mt-8 grid gap-6 sm:grid-cols-2">
           <section aria-labelledby="seller">
-            <h2 id="seller" className="text-xs font-semibold uppercase tracking-wide text-ink-500">
+            <h2 id="seller" className="text-xs font-semibold text-ink-500">
               From
             </h2>
             <p className="mt-1 font-medium text-ink-900">{i.seller.name}</p>
@@ -70,7 +70,7 @@ export default function InvoicePage() {
             {i.seller.email && <p className="text-sm text-ink-700">{i.seller.email}</p>}
           </section>
           <section aria-labelledby="buyer">
-            <h2 id="buyer" className="text-xs font-semibold uppercase tracking-wide text-ink-500">
+            <h2 id="buyer" className="text-xs font-semibold text-ink-500">
               To
             </h2>
             <p className="mt-1 font-medium text-ink-900">{i.buyer.name}</p>

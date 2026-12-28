@@ -23,6 +23,7 @@ import type {
   MailFromStatus,
   ProviderDomainStatus,
   SpfStatus,
+  TrackingHostStatus,
 } from './domains.js';
 import type { SectionCategory } from './email/sections.js';
 import type { EmailIssue } from './email/lint.js';
@@ -583,8 +584,8 @@ export interface CampaignTestSent {
 
 export interface DnsRecordInstruction {
   /** What the record is for. */
-  purpose: 'dkim' | 'dkim_next' | 'spf' | 'dmarc' | 'mail_from_mx' | 'mail_from_spf';
-  type: 'TXT' | 'MX';
+  purpose: 'dkim' | 'dkim_next' | 'spf' | 'dmarc' | 'mail_from_mx' | 'mail_from_spf' | 'tracking';
+  type: 'TXT' | 'MX' | 'CNAME';
   /** Full name (for DNS hosts that want the bare host part, strip the domain). */
   name: string;
   value: string;
@@ -628,6 +629,8 @@ export interface SendingDomain {
    * about the MX record, `spfPublished` Mailora's own lookup of the TXT record.
    */
   mailFrom: { domain: string; status: MailFromStatus; spfPublished: boolean } | null;
+  /** The custom tracking domain (ADR-0037); null when none is set. */
+  tracking: { host: string; status: TrackingHostStatus } | null;
   /** A check is waiting to run (the page refreshes until it has). */
   checking: boolean;
   lastCheckedAt: string | null;

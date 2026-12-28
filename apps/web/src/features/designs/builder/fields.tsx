@@ -41,7 +41,7 @@ export function Field({
 export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3 border-b border-ink-100 px-4 py-4 last:border-0">
-      <h3 className="text-xs font-semibold tracking-wide text-ink-500 uppercase">{title}</h3>
+      <h3 className="text-sm font-semibold text-ink-900">{title}</h3>
       {children}
     </section>
   );

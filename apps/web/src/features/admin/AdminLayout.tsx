@@ -97,7 +97,7 @@ export function AdminLayout() {
         <div className="flex h-full flex-col gap-4 px-3 py-4">
           <div className="px-2">
             <p className="text-sm font-semibold text-white">Mailora</p>
-            <p className="text-xs text-ink-400">Platform administration</p>
+            <p className="text-xs text-ink-500">Platform administration</p>
           </div>
           <nav aria-label="Administration" className="flex flex-wrap gap-0.5 lg:flex-col">
             {NAV.map((item) => (
@@ -119,7 +119,7 @@ export function AdminLayout() {
             ))}
           </nav>
           <div className="flex items-center justify-between gap-2 border-t border-ink-700 pt-3 lg:mt-auto lg:block">
-            <p className="truncate px-2 text-xs text-ink-400">{me.user.email}</p>
+            <p className="truncate px-2 text-xs text-ink-500">{me.user.email}</p>
             <button
               type="button"
               disabled={leave.isPending}

@@ -86,6 +86,22 @@ export function useCancelDkimRotation() {
   );
 }
 
+/** The custom tracking domain (ADR-0037): set `<label>.<domain>`, or go back to Mailora's own. */
+export function useSetTrackingHost() {
+  return useDomainMutation(({ id, label }: { id: string; label: string }) =>
+    api<SendingDomain>(`/api/sending-domains/${id}/tracking-host`, {
+      method: 'PUT',
+      body: { label },
+    }),
+  );
+}
+
+export function useRemoveTrackingHost() {
+  return useDomainMutation((id: string) =>
+    api<SendingDomain>(`/api/sending-domains/${id}/tracking-host`, { method: 'DELETE' }),
+  );
+}
+
 /** Deliverability settings (ADR-0030). */
 export function useUpdateDeliverabilitySettings() {
   return useDomainMutation((settings: DeliverabilitySettings) =>

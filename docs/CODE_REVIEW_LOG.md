@@ -1654,6 +1654,54 @@ balanced HTML (Outlook comments included) in every layout tried.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
 
+## 2026-12-28: Form field types (ADR-0014, no migration)
+
+### Self-review
+
+- **Choices:** the server accepts only choices the form lists, from the script and the hosted page
+  alike (tested with a forged value); choices are escaped on the hosted page and set as text by the
+  script.
+- **Repeated names:** the form parser now keeps every value of a repeated name, for multiple choice.
+  Fields with one answer still read the last; a repeated honeypot counts as filled.
+- **Web addresses:** only http and https, without a user name or password.
+- **Fixed on the way:** the form editor was wider than a phone's screen (the embed code stretched the
+  page's one column); the same grid was corrected on the contact, campaign and segment pages.
+- **Found while taking screenshots (AUD-606):** setting up two-factor sign-in showed the password just
+  typed, as plain text, in the code box: React reused the input for the next step. Fixed with keys; the
+  test fails without them.
+- **Email builder (AUD-607, AUD-608):** a block's actions and its text formatting are now one bar that
+  stays inside the canvas. Testing it found that adding a link to formatted text crashed the editor; also
+  fixed. The tests cover desktop and phone.
+- **Known limits:** several choices are one text value, so a choice whose text is part of another
+  ("News", "Newsletter") also matches it with **contains** in a segment. Adding a question makes its
+  contact field at once, so leaving the form without saving keeps the field.
+
+### Independent review
+
+Not done yet.
+
+## 2026-12-28: Interface redesign, custom tracking domains (ADR-0037, migration 0055), AUD-092 and AUD-193
+
+### Self-review
+
+- **Tracking domains:** the worker connects only to public addresses, and only once the CNAME names
+  Mailora; the reply is capped at 64 bytes and five seconds. A name changed or removed while a check
+  runs keeps its own status (tested). Nginx was run locally with the real templates: a tracking name
+  answers only `/api/t/`, certificate challenges work for any name, other unknown names are still
+  dropped, a 176-character name loads, and an incomplete certificate folder is skipped.
+- **Fixed on the way:** `certbot renew && reload` would have skipped the reload for every site when one
+  customer's name failed to renew.
+- **AUD-193:** a valid link still answers from an address that has used up its invalid-link allowance
+  (tested).
+- **End-to-end suite:** the first run failed five tests (each on desktop and mobile) that looked for the
+  old interface's wording or layout; updated, the suite passes: 60 passed, 6 skipped by design.
+- **Not tested:** certificates from Let's Encrypt and `tracking-certs.sh` end to end (no server; Docker
+  was not running), and icons in real mail clients.
+
+### Independent review
+
+Not done yet. The tracking-domain part is security-sensitive and should have one before release.
+
 ## 2026-12-28: Follow-up, the accepted F findings fixed (AUD-579, AUD-591, AUD-600)
 
 - **AUD-579:** data key ids are scoped to the installation's origin; values under ids not
