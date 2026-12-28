@@ -26,7 +26,10 @@ COPY apps apps
 RUN npm run build
 # Help and guides: the customer-facing part of docs/, served at /docs/.
 COPY docs docs
-RUN npm run help:build
+# The containers do not run as root, so a clone made with a strict umask must
+# still give them files they can read: hence the chmod.
+RUN npm run help:build \
+ && chmod -R a+rX apps/api/drizzle apps/api/public apps/api/dist packages apps/web/dist docs/.vitepress/help
 
 # ---- app: production dependencies of the API and its packages only -----------
 FROM ${NODE_IMAGE} AS app
@@ -41,12 +44,13 @@ COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 RUN npm ci --omit=dev --no-audit --no-fund \
       -w @mailora/api -w @mailora/shared -w @mailora/email \
- && npm cache clean --force
+ && npm cache clean --force \
+ && chmod a+r package.json packages/*/package.json apps/*/package.json
 COPY --from=build /src/packages/shared/dist packages/shared/dist
 COPY --from=build /src/packages/email/dist packages/email/dist
 COPY --from=build /src/apps/api/dist apps/api/dist
-COPY apps/api/drizzle apps/api/drizzle
-COPY apps/api/public apps/api/public
+COPY --from=build /src/apps/api/drizzle apps/api/drizzle
+COPY --from=build /src/apps/api/public apps/api/public
 # Image-library files (ADR-0022) when IMAGE_STORAGE=disk: the images volume is
 # mounted here, and a new named volume takes this owner.
 RUN mkdir -p /var/lib/mailora/images /var/lib/mailora/exports \

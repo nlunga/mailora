@@ -77,6 +77,9 @@ cd deploy && docker compose --env-file local/compose.env -f compose.yaml -f comp
 # https://localhost:8443 (certificate from deploy/local/ca.pem), mail at http://localhost:8025
 ```
 
+On a bare Debian or Ubuntu server, `sudo deploy/scripts/setup.sh staging` (a private machine, such as a
+Proxmox VM) or `production` does all of it: [set up a server](docs/deployment/server-setup.md).
+
 ## Repository layout
 
 | Path              |                                                             |

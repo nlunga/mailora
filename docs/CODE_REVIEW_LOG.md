@@ -1672,6 +1672,14 @@ The fixes were verified by tests and mutation checks, but not re-reviewed.
 - **Email builder (AUD-607, AUD-608):** a block's actions and its text formatting are now one bar that
   stays inside the canvas. Testing it found that adding a link to formatted text crashed the editor; also
   fixed. The tests cover desktop and phone.
+- **Server set-up (`deploy/scripts/setup.sh`):** run in full on clean systems with systemd, in containers:
+  staging on Debian 13 (sign-up, caught email, administrator, update, taken ports, data kept) and
+  production on Ubuntu 24.04 (settings, refusal of a test key and of missing DNS, certificate from a
+  local ACME server, redirect, update after a backup, renewal). Not run on a real VM, with the real
+  Let's Encrypt, a real email provider or Paystack. It refuses the Proxmox host, staging on a public
+  address, one kind of server over the other, and a second copy over an existing database; secrets are
+  generated in files only root can read. Found and fixed: images built from a clone with a strict umask
+  held files the containers could not read. No independent review.
 - **Help at `/docs/`:** static files, readable without signing in, so only customer-facing pages are built
   in; checked that the output holds no operator page, repository link or audit number. The page policy is
   the app's own: VitePress's inline scripts are moved to files rather than allowing inline scripts. Every

@@ -12,6 +12,7 @@ How to run Mailora in production on one small server with Docker Compose (ADR-00
 | Guide                                     | For                                                                               |
 | ----------------------------------------- | --------------------------------------------------------------------------------- |
 | [Single VPS](single-vps.md)               | The step-by-step first deployment on a 2 GB Ubuntu server                         |
+| [Set up a server](server-setup.md)        | One script for a bare server, for staging or production                           |
 | [Environment and secrets](environment.md) | Every setting, which container gets it, and how secrets are kept                  |
 | [Email and DNS](email-and-dns.md)         | Provider set-up (SMTP or SES), SPF, DKIM, DMARC, provider events                  |
 | [Operations](operations.md)               | Backups, restore, updates, rollbacks, migrations, workers, jobs, monitoring, logs |

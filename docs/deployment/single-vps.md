@@ -7,6 +7,9 @@ are run as the `mailora` user on the server unless they start with `sudo`. Repla
 > The stack and its scripts were verified on a workstation (see the [status note](README.md)).
 > Steps 7 and 8 (Let's Encrypt) and real email delivery have not yet been run on a real server.
 
+> `deploy/scripts/setup.sh production` does steps 4 to 8 and schedules the jobs:
+> [Set up a server](server-setup.md). This guide explains each step and the parts it leaves to you.
+
 ## 1. Server requirements
 
 | Resource | Minimum                                                                                                    | Comfortable                                        |

@@ -157,6 +157,7 @@ const campaignGuideOrder = [
 ];
 
 const deploymentOrder = [
+  'server-setup',
   'single-vps',
   'environment',
   'email-and-dns',

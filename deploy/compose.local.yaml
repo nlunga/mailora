@@ -21,6 +21,9 @@ services:
     image: axllent/mailpit:v1.35.1
     hostname: mailpit
     networks: [backend]
+    environment:
+      # user:password for the inbox; empty asks for none.
+      MP_UI_AUTH: ${MAILORA_MAILPIT_AUTH:-}
     command:
       - --smtp-tls-cert=/certs/mailpit.pem
       - --smtp-tls-key=/certs/mailpit-key.pem
@@ -28,5 +31,5 @@ services:
     volumes:
       - ./local/mailpit:/certs:ro
     ports:
-      - '127.0.0.1:8025:8025'
+      - '${MAILORA_MAILPIT_BIND:-127.0.0.1}:${MAILORA_MAILPIT_PORT:-8025}:8025'
     mem_limit: 64m
