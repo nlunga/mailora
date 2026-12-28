@@ -74,5 +74,4 @@ activity, or the audit log. Each shows whether it is **Waiting**, **Being built*
 Exports contain personal data: store them securely and delete them when done. Asking for each
 export, and each download, is recorded in the organisation's audit log.
 
-Scripts and integrations can still download a CSV file directly from `/api/contacts/export.csv`
-(see the [API reference](../technical/api-reference.md)).
+Your own systems can read contacts through the [API](./api-and-webhooks.md).

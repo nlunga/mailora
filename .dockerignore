@@ -12,7 +12,16 @@
 deploy/*.env*
 deploy/compose.override.yaml
 deploy/backups
-docs
+# Only the documentation the help edition uses.
+docs/*
+!docs/.vitepress
+!docs/help.md
+!docs/tutorials
+!docs/user-manual
+!docs/campaign-guide
+!docs/screenshots
+docs/.vitepress/cache
+docs/.vitepress/help
 e2e
 test-results
 playwright-report

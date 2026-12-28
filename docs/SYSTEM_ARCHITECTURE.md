@@ -129,7 +129,9 @@ definer function with the token, so the database, not the route, decides what an
 may do. `runAdminSql` wraps each call in a transaction that sets `mailora.admin_session`,
 `mailora.client_ip` and `mailora.admin_activity`, which the session check and the audit rows
 read. Codes are checked in the database (`app_admin_session_open`); the API never sees a
-TOTP secret. `modules/platform` serves `GET /api/platform/status` and the maintenance gate, reading
+TOTP secret. `modules/billing` serves the public
+`GET /api/plans` for the home page. Nginx serves the help pages at `/docs/`, static files built from the
+customer-facing part of `docs/`. `modules/platform` serves `GET /api/platform/status` and the maintenance gate, reading
 `platform_settings` through a 10-second cache. `modules/admin/monitoring.ts` builds the resource
 snapshot for the monitoring page and the `platform.monitor` job; the worker writes a heartbeat
 every 30 seconds, and `GET /api/health/worker` reports it to external uptime monitors.

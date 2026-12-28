@@ -6,6 +6,8 @@ import { defineConfig, devices } from '@playwright/test';
  */
 const API_PORT = 3100;
 const WEB_PORT = 5174;
+/** The help pages behind /docs/, apart from a local `npm run help:dev`. */
+const HELP_PORT = 5181;
 const WEB_ORIGIN = `http://localhost:${WEB_PORT}`;
 /** Local SMTP sink (e2e/mail-sink.ts); tests read delivered mail over HTTP. */
 export const SINK_SMTP_PORT = 1126;
@@ -97,7 +99,19 @@ export default defineConfig({
       url: WEB_ORIGIN,
       reuseExistingServer: false,
       timeout: 60_000,
-      env: { WEB_PORT: String(WEB_PORT), API_PROXY_TARGET: `http://127.0.0.1:${API_PORT}` },
+      env: {
+        WEB_PORT: String(WEB_PORT),
+        API_PROXY_TARGET: `http://127.0.0.1:${API_PORT}`,
+        HELP_PROXY_TARGET: `http://127.0.0.1:${HELP_PORT}`,
+      },
+    },
+    {
+      command: `npx vitepress dev docs --port ${HELP_PORT} --strictPort --host 127.0.0.1`,
+      cwd: '..',
+      url: `http://127.0.0.1:${HELP_PORT}/docs/`,
+      reuseExistingServer: false,
+      timeout: 60_000,
+      env: { MAILORA_DOCS: 'help', MAILORA_DOCS_CACHE: 'e2e-cache' },
     },
   ],
 });

@@ -31,7 +31,9 @@
     "dev:worker": "npm run dev:worker -w @mailora/api",
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
-    "docs:preview": "vitepress preview docs"
+    "docs:preview": "vitepress preview docs",
+    "help:dev": "MAILORA_DOCS=help vitepress dev docs --port 5180 --strictPort --host 127.0.0.1",
+    "help:build": "MAILORA_DOCS=help vitepress build docs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

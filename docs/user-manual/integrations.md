@@ -32,8 +32,7 @@ Keys act for the organisation, so they keep working when the person who made the
 shows when each was last used; **Revoke** stops one at once. **API requests** lists the last 30 days
 of requests (tick **Errors only** to find problems); their contents are never kept.
 
-How to call the API: [API reference](../technical/api-reference.md#public-api-v1) and
-[API overview](../technical/api.md#public-api-v1).
+For your developer: [Using the API and webhooks](./api-and-webhooks.md).
 
 ## Webhooks
 
@@ -45,7 +44,7 @@ A webhook sends a message to your system's address when something happens in Mai
    `contact.unsubscribed`, `email.bounced`, `email.complained`, `form.submitted`, `campaign.sent`,
    `order.placed`, `cart.abandoned`.
 2. Copy the **Signing secret**, shown once. Your system uses it to check each message really came from
-   Mailora (see [Webhooks](../technical/webhooks.md)).
+   Mailora (see [Checking a webhook](./api-and-webhooks.md#check-that-a-webhook-came-from-mailora)).
 
 Open a webhook to see its recent **Delivery** attempts (kept for 30 days), with the response your
 system gave. When you delete a contact, their details are erased from earlier deliveries (an

@@ -1672,6 +1672,13 @@ The fixes were verified by tests and mutation checks, but not re-reviewed.
 - **Email builder (AUD-607, AUD-608):** a block's actions and its text formatting are now one bar that
   stays inside the canvas. Testing it found that adding a link to formatted text crashed the editor; also
   fixed. The tests cover desktop and phone.
+- **Help at `/docs/`:** static files, readable without signing in, so only customer-facing pages are built
+  in; checked that the output holds no operator page, repository link or audit number. The page policy is
+  the app's own: VitePress's inline scripts are moved to files rather than allowing inline scripts. Every
+  page, link, anchor and picture was checked behind a real Nginx with the shipped configuration (its
+  paths and one memory zone adapted to macOS). The image itself was not built (Docker was not running).
+  No independent review.
+- **Public home page:** one new public endpoint, `GET /api/plans`: plan names, prices and limits only, never provider codes or anything about an organisation (tested, and listed in the access-control matrix). Not reviewed independently.
 - **Known limits:** several choices are one text value, so a choice whose text is part of another
   ("News", "Newsletter") also matches it with **contains** in a segment. Adding a question makes its
   contact field at once, so leaving the form without saving keeps the field.

@@ -2,8 +2,12 @@
 // this builds it into a static site with search, diagrams and version details.
 //   npm run docs:dev      local preview with live reload
 //   npm run docs:build    static site in docs/.vitepress/dist
+// The help edition (npm run help:build) is what the app serves at /docs/: the
+// tutorials, user manual and campaign guide, without anything about running or
+// building Mailora.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type DefaultTheme } from 'vitepress';
@@ -12,6 +16,20 @@ import type MarkdownIt from 'markdown-it';
 const docsDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repoDir = path.resolve(docsDir, '..');
 const REPO_URL = 'https://github.com/nlunga/mailora';
+
+const help = process.env.MAILORA_DOCS === 'help';
+const HELP_FOLDERS = ['tutorials', 'user-manual', 'campaign-guide'];
+/** Pages in those folders for the people who run the server. */
+const OPERATOR_PAGES = [
+  'user-manual/platform-administration.md',
+  'campaign-guide/sending-setup.md',
+];
+/** Whether a page (a path under docs/) is in the edition being built. */
+const included = (page: string) =>
+  help
+    ? page === 'help.md' ||
+      (HELP_FOLDERS.includes(page.split('/')[0]) && !OPERATOR_PAGES.includes(page))
+    : page !== 'help.md';
 
 const pkg = JSON.parse(readFileSync(path.join(repoDir, 'package.json'), 'utf8')) as {
   version: string;
@@ -46,7 +64,10 @@ function section(
 ): DefaultTheme.SidebarItem {
   const abs = path.join(docsDir, dir);
   const files = existsSync(abs)
-    ? readdirSync(abs).filter((f) => f.endsWith('.md') && f !== 'index.md' && f !== 'README.md')
+    ? readdirSync(abs).filter(
+        (f) =>
+          f.endsWith('.md') && f !== 'index.md' && f !== 'README.md' && included(`${dir}/${f}`),
+      )
     : [];
   const names = files.map((f) => f.replace(/\.md$/, ''));
   const sorted = [
@@ -97,8 +118,10 @@ const userManualOrder = [
   'analytics',
   'deliverability',
   'integrations',
+  'api-and-webhooks',
   'billing',
   'settings',
+  'platform-administration',
 ];
 const technicalOrder = [
   'architecture',
@@ -147,6 +170,16 @@ const deploymentOrder = [
 // on GitHub; on the site those files do not exist, so point them at GitHub.
 function repoLinks(md: MarkdownIt): void {
   const original = md.renderer.rules.link_open;
+  const close = md.renderer.rules.link_close;
+  let dropped = false;
+  // The help edition keeps the words of a link to a page it leaves out.
+  md.renderer.rules.link_close = (tokens, idx, options, env, self) => {
+    if (dropped) {
+      dropped = false;
+      return '';
+    }
+    return close ? close(tokens, idx, options, env, self) : self.renderToken(tokens, idx, options);
+  };
   md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
     const token = tokens[idx];
     const href = token.attrGet('href');
@@ -154,6 +187,11 @@ function repoLinks(md: MarkdownIt): void {
     if (href && relativePath && !/^[a-z]+:|^#|^\//i.test(href)) {
       const [target, hash = ''] = href.split('#');
       const resolved = path.resolve(path.dirname(path.join(docsDir, relativePath)), target);
+      const page = path.relative(docsDir, resolved).split(path.sep).join('/');
+      if (help && target.endsWith('.md') && !included(page)) {
+        dropped = true;
+        return '';
+      }
       if (
         resolved.startsWith(docsDir + path.sep) &&
         /^README(\.md)?$/.test(path.basename(target))
@@ -209,13 +247,74 @@ function literalBraces(md: MarkdownIt): void {
   }
 }
 
+// --- no inline scripts ----------------------------------------------------------
+// The app's Content-Security-Policy allows scripts only from its own files, so
+// the small ones VitePress writes into each page move to files.
+function inlineScriptsToFiles(outDir: string, base: string): void {
+  const files = readdirSync(outDir, { recursive: true, encoding: 'utf8' });
+  mkdirSync(path.join(outDir, 'assets'), { recursive: true });
+  for (const file of files.filter((f) => f.endsWith('.html'))) {
+    // Anyone can read this edition, so a page for operators must never be in it.
+    const page = file
+      .split(path.sep)
+      .join('/')
+      .replace(/\.html$/, '.md');
+    if (page !== 'index.md' && page !== '404.md' && !included(page))
+      throw new Error(`${page} is not for the help edition`);
+    const at = path.join(outDir, file);
+    const html = readFileSync(at, 'utf8');
+    const moved = html.replace(
+      /<script(?![^>]*\ssrc=)([^>]*)>([\s\S]*?)<\/script>/g,
+      (_all, attributes: string, code: string) => {
+        const name = `inline.${createHash('sha256').update(code).digest('hex').slice(0, 10)}.js`;
+        writeFileSync(path.join(outDir, 'assets', name), code);
+        return `<script${attributes} src="${base}assets/${name}"></script>`;
+      },
+    );
+    if (moved !== html) writeFileSync(at, moved);
+  }
+}
+
+const fullNav: DefaultTheme.NavItem[] = [
+  { text: 'Deployment', link: '/deployment/' },
+  { text: 'Technical', link: '/technical/' },
+  {
+    text: versionLabel,
+    items: [
+      { text: `Version ${pkg.version}, commit ${commit}`, link: `${REPO_URL}/commit/${commit}` },
+      { text: `Built ${builtOn}`, link: `${REPO_URL}/commits/main` },
+      { text: 'Project status', link: '/PROJECT_STATUS' },
+    ],
+  },
+];
+
+const everyFolder = readdirSync(docsDir, { withFileTypes: true })
+  .filter((e) => !e.name.startsWith('.'))
+  .map((e) => (e.isDirectory() ? `${e.name}/**` : e.name));
+
 export default defineConfig({
-  title: 'Mailora',
-  description: 'Mailora documentation: user manual, campaign guide, deployment and technical',
+  title: help ? 'Mailora help' : 'Mailora',
+  description: help
+    ? 'Tutorials, the user manual and the campaign guide for Mailora'
+    : 'Mailora documentation: user manual, campaign guide, deployment and technical',
+  ...(help && {
+    base: '/docs/',
+    outDir: path.join(docsDir, '.vitepress/help/dist'),
+    cacheDir: path.join(docsDir, '.vitepress/help', process.env.MAILORA_DOCS_CACHE ?? 'cache'),
+    buildEnd: (site: { outDir: string }) => inlineScriptsToFiles(site.outDir, '/docs/'),
+  }),
+  srcExclude: help
+    ? [
+        ...everyFolder.filter(
+          (f) => f !== 'help.md' && !HELP_FOLDERS.includes(f.replace('/**', '')),
+        ),
+        ...OPERATOR_PAGES,
+      ]
+    : ['help.md'],
   lang: 'en-GB',
   cleanUrls: true,
   // A folder's README.md is its landing page, as on GitHub.
-  rewrites: { 'deployment/README.md': 'deployment/index.md' },
+  rewrites: help ? { 'help.md': 'index.md' } : { 'deployment/README.md': 'deployment/index.md' },
   lastUpdated: false,
   head: [['meta', { name: 'theme-color', content: '#c93f0c' }]],
   markdown: {
@@ -230,19 +329,7 @@ export default defineConfig({
       { text: 'Tutorials', link: '/tutorials/' },
       { text: 'User manual', link: '/user-manual/' },
       { text: 'Campaign guide', link: '/campaign-guide/' },
-      { text: 'Deployment', link: '/deployment/' },
-      { text: 'Technical', link: '/technical/' },
-      {
-        text: versionLabel,
-        items: [
-          {
-            text: `Version ${pkg.version}, commit ${commit}`,
-            link: `${REPO_URL}/commit/${commit}`,
-          },
-          { text: `Built ${builtOn}`, link: `${REPO_URL}/commits/main` },
-          { text: 'Project status', link: '/PROJECT_STATUS' },
-        ],
-      },
+      ...(help ? [] : fullNav),
     ],
     sidebar: {
       '/tutorials/': [
@@ -295,10 +382,12 @@ export default defineConfig({
     },
     outline: { level: [2, 3], label: 'On this page' },
     search: { provider: 'local' },
-    socialLinks: [{ icon: 'github', link: REPO_URL }],
-    footer: {
-      message: `Mailora ${versionLabel} · documentation built ${builtOn}`,
-    },
+    socialLinks: help ? [] : [{ icon: 'github', link: REPO_URL }],
+    ...(!help && {
+      footer: { message: `Mailora ${versionLabel} · documentation built ${builtOn}` },
+    }),
+    // On phones, apart from the site's own "Menu" button.
+    sidebarMenuLabel: 'Contents',
     docFooter: { prev: 'Previous', next: 'Next' },
   },
 });

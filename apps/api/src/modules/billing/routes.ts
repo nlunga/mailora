@@ -17,6 +17,7 @@ import {
   type InvoiceDetail,
   type InvoiceSummary,
   type PlanKey,
+  type PublicPlans,
 } from '@mailora/shared';
 import { QUEUES, type BillingEventJob } from '../../jobs/queue.js';
 import { transactionExecutor } from '../../jobs/tx-executor.js';
@@ -103,6 +104,16 @@ export function billingRoutes(deps: BillingDeps) {
         'billing:manage',
         async ({ organisationId }) => organisationId,
       );
+
+    /** Public: the plans on the home page. Platform data only, nothing about any organisation. */
+    app.get('/api/plans', async (_request, reply): Promise<PublicPlans> => {
+      const plans = await app.db.transaction((tx) => loadPlans(tx));
+      reply.header('cache-control', 'public, max-age=300');
+      return {
+        plans: plans.filter((p) => p.selfServe).map(publicPlan),
+        vatIncluded: deps.vatRate > 0,
+      };
+    });
 
     app.get('/api/billing', async (request): Promise<BillingOverview> => {
       const auth = await requireAuth(request);

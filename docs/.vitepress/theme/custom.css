@@ -83,3 +83,28 @@
   display: block;
   overflow-x: auto;
 }
+
+/* The link back to the app (help edition): in the bar, or in the menu on phones. */
+.open-app {
+  display: inline-block;
+  margin-left: 16px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--vp-c-brand-3);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 34px;
+  white-space: nowrap;
+}
+.open-app:hover {
+  background: #a8330a;
+}
+.VPNavScreen .open-app {
+  margin: 16px 0 0;
+}
+@media (max-width: 767px) {
+  .VPNavBar .open-app {
+    display: none;
+  }
+}

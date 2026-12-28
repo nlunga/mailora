@@ -11,6 +11,7 @@ export default tseslint.config(
       '**/node_modules/**',
       'apps/api/drizzle/**',
       'docs/.vitepress/cache/**',
+      'docs/.vitepress/help/**',
     ],
   },
   js.configs.recommended,

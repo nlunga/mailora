@@ -79,6 +79,13 @@ export interface PlanSummary {
   limits: PlanLimits;
 }
 
+/** The plans anyone can sign up for, as the public home page shows them. */
+export interface PublicPlans {
+  plans: PlanSummary[];
+  /** Prices include VAT. */
+  vatIncluded: boolean;
+}
+
 export interface SubscriptionInput {
   planKey: PlanKey;
   status: PlanSubscriptionStatus;

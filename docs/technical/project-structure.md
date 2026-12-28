@@ -83,6 +83,8 @@ security is exercised. Playwright covers user journeys on desktop and mobile. St
 | `npm run e2e`             | Playwright on desktop and mobile                        |
 | `npm run e2e:screenshots` | Regenerate the documentation screenshots                |
 | `npm run docs:dev`        | This documentation site, with live reload               |
+| `npm run help:dev`        | The help edition, behind `/docs/` on the web app        |
+| `npm run help:build`      | The help edition the web image serves at `/docs/`       |
 | `npm run docs:build`      | The static documentation site in `docs/.vitepress/dist` |
 
 Local setup from scratch is in the repository [README](../../README.md).

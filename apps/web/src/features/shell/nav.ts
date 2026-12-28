@@ -59,8 +59,13 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
+/** The help site (docs/, help edition), served beside the app; not one of its routes. */
+export const HELP_URL = '/docs/';
+
 export interface Destination extends NavItem {
   group: string;
+  /** Opens in a new tab: a page outside the app. */
+  external?: boolean;
   /** Other words people look for it by. */
   keywords?: string;
 }
@@ -104,6 +109,30 @@ const SHORTCUTS: Destination[] = [
     icon: 'user',
     group: 'Shortcuts',
     keywords: 'password two-factor profile name email',
+  },
+  {
+    to: HELP_URL,
+    label: 'Help and guides',
+    icon: 'help',
+    group: 'Help',
+    external: true,
+    keywords: 'documentation docs user manual support how to',
+  },
+  {
+    to: `${HELP_URL}tutorials/`,
+    label: 'Tutorials',
+    icon: 'help',
+    group: 'Help',
+    external: true,
+    keywords: 'help documentation docs learn guide walkthrough',
+  },
+  {
+    to: `${HELP_URL}tutorials/faq`,
+    label: 'Questions and answers',
+    icon: 'help',
+    group: 'Help',
+    external: true,
+    keywords: 'help documentation docs faq problem troubleshooting',
   },
 ];
 

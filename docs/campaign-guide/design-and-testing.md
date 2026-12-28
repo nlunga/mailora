@@ -72,4 +72,5 @@ Check on a phone and on a computer, and in more than one mail app if you can:
 - [ ] The footer shows the unsubscribe link and your address.
 
 Test emails come from the server's own platform address, so they show your content but not your
-sender authentication. To check that, see [Email provider set-up](./sending-setup.md#_5-check-it).
+sender authentication. **Deliverability** shows whether your domain passes; people who run the server can
+also follow [Email provider set-up](./sending-setup.md#_5-check-it).

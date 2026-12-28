@@ -43,6 +43,7 @@ const PUBLIC = new Map<string, string>([
   ['GET /api/health/ready', 'readiness check'],
   ['GET /api/health/worker', 'worker heartbeat check'],
   ['GET /api/platform/status', 'announcement and maintenance banner'],
+  ['GET /api/plans', 'plans and prices on the home page'],
   ['POST /api/auth/register', 'creating an account'],
   ['POST /api/auth/login', 'signing in'],
   ['POST /api/auth/logout', 'signing out (a no-op without a session)'],

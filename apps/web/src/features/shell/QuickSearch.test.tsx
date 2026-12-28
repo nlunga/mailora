@@ -47,4 +47,16 @@ describe('QuickSearch', () => {
     expect(onClose).toHaveBeenCalled();
     expect(await screen.findByText('Deliverability page')).toBeInTheDocument();
   });
+
+  it('opens the documentation in a new tab', async () => {
+    const opened = vi.fn();
+    vi.stubGlobal('open', opened);
+    renderRoutes([{ path: '/', element: <QuickSearch onClose={vi.fn()} /> }], '/', (client) =>
+      client.setQueryData(['me'], meAs('read_only')),
+    );
+    const field = await screen.findByRole('combobox', { name: 'Search pages' });
+    fireEvent.change(field, { target: { value: 'documentation' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(opened).toHaveBeenCalledWith('/docs/', '_blank', 'noopener');
+  });
 });

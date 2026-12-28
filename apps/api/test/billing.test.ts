@@ -15,6 +15,7 @@ import type {
   InvoiceDetail,
   InvoiceSummary,
   PlanLimits,
+  PublicPlans,
 } from '@mailora/shared';
 import { handleBillingTick } from '../src/jobs/billing.js';
 import { handleCampaignDispatch } from '../src/jobs/campaigns.js';
@@ -193,6 +194,18 @@ async function processEvents() {
 }
 
 describe('plans and usage', () => {
+  it('lists the plans on sale to anyone, without provider codes', async () => {
+    const res = await ctx.app.inject({ method: 'GET', url: '/api/plans' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['cache-control']).toBe('public, max-age=300');
+    const body = res.json<PublicPlans>();
+    expect(body.vatIncluded).toBe(true);
+    expect(body.plans.map((p) => p.key)).toEqual(['free', 'starter', 'professional', 'business']);
+    expect(Object.keys(body.plans[0]!).sort()).toEqual(
+      ['currency', 'key', 'limits', 'name', 'priceMinor', 'selfServe'].sort(),
+    );
+  });
+
   it('starts a new organisation on Free, showing usage against its limits', async () => {
     const t = await freeTenant();
     const o = await overview(t);

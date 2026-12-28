@@ -53,6 +53,14 @@
   --color-violet-tint: #f3effd;
   --color-violet-ink: #5b34b5;
 
+  /* The home page's envelope: its dots light up in turn, once. */
+  --animate-dot-in: dot-in 420ms ease-out both;
+  @keyframes dot-in {
+    from {
+      opacity: 0;
+    }
+  }
+
   --radius-sm: 6px;
   --radius-md: 9px;
   --radius-lg: 14px;

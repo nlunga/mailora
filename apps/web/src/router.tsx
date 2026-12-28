@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ComponentType } from 'react';
-import { createBrowserRouter, Navigate } from 'react-router';
+import { createBrowserRouter } from 'react-router';
 import { FullPageLoading, FullPageMessage } from './components/ui/FullPageState';
 import { PublicOnly, RequireAuth } from './features/auth/guards';
 import { AppShell } from './features/shell/AppShell';
@@ -28,7 +28,11 @@ function RouteError() {
 }
 
 export const router = createBrowserRouter([
-  { path: '/', element: <Navigate to="/app" replace /> },
+  {
+    path: '/',
+    element: page(() => import('./features/home/HomePage')),
+    errorElement: <RouteError />,
+  },
   {
     element: <PublicOnly />,
     errorElement: <RouteError />,

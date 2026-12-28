@@ -20,7 +20,7 @@ New to Mailora? Start with [Getting started](./getting-started.md), then follow 
 | Sending            | [Campaigns](./campaigns.md) · [Test emails and scheduling](./test-emails-and-scheduling.md) · [Automations](./automations.md)                                       |
 | Growing your list  | [Forms](./forms.md)                                                                                                                                                 |
 | Results            | [Analytics](./analytics.md) · [Deliverability](./deliverability.md)                                                                                                 |
-| Connecting systems | [Integrations](./integrations.md)                                                                                                                                   |
+| Connecting systems | [Integrations](./integrations.md) · [Using the API and webhooks](./api-and-webhooks.md)                                                                             |
 | Your plan          | [Billing](./billing.md)                                                                                                                                             |
 
 ## What each role can do
@@ -36,5 +36,3 @@ What you see depends on your role in the organisation. Buttons you cannot use ar
 | Designer           | Email designs, templates and brand kits                                                                                                       |
 | Analyst            | Reading contacts, emails, campaigns, automations, reports, deliverability and integrations; exporting contacts (not billing or the audit log) |
 | Read-only User     | Reading contacts, emails, campaigns, automations, reports and deliverability                                                                  |
-
-The full permissions table is in the [API reference](../technical/api-reference.md#roles-and-permissions).

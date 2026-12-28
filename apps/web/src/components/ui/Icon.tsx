@@ -3,6 +3,18 @@ import { cn } from '../../lib/cn';
 
 /* One set, drawn on a 20-unit grid with a 1.6 stroke, so every icon matches. */
 const PATHS = {
+  help: (
+    <>
+      <circle cx="10" cy="10" r="7" stroke="currentColor" strokeWidth="1.6" />
+      <path
+        d="M7.9 8.1a2.1 2.1 0 1 1 3 1.9c-.6.3-.9.7-.9 1.4"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+      <circle cx="10" cy="13.7" r="0.9" fill="currentColor" />
+    </>
+  ),
   home: (
     <>
       <path

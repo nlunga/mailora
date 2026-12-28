@@ -24,6 +24,9 @@ COPY tsconfig.base.json ./
 COPY packages packages
 COPY apps apps
 RUN npm run build
+# Help and guides: the customer-facing part of docs/, served at /docs/.
+COPY docs docs
+RUN npm run help:build
 
 # ---- app: production dependencies of the API and its packages only -----------
 FROM ${NODE_IMAGE} AS app
@@ -59,6 +62,7 @@ CMD ["node", "dist/server.js"]
 # ---- web: Nginx with the static app and the Mailora site config ---------------
 FROM ${NGINX_IMAGE} AS web
 COPY --from=build /src/apps/web/dist /usr/share/nginx/mailora
+COPY --from=build /src/docs/.vitepress/help/dist /usr/share/nginx/mailora/docs
 COPY deploy/nginx/nginx.conf /etc/nginx/nginx.conf
 COPY deploy/nginx/mailora-common.conf deploy/nginx/mailora-proxy.conf deploy/nginx/mailora-headers.conf /etc/nginx/
 COPY deploy/nginx/site-http.conf.template deploy/nginx/site-https.conf.template deploy/nginx/tracking-host.conf.template /etc/nginx/mailora-templates/

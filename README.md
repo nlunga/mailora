@@ -57,6 +57,7 @@ diagrams:
 - [Deployment](docs/deployment/README.md) and [architecture decisions](docs/adr/index.md).
 
 ```bash
+npm run help:dev       # the part customers see, which the app opens at /docs/
 npm run docs:dev       # live preview at http://localhost:5173 (or the next free port)
 npm run docs:build     # static site in docs/.vitepress/dist
 ```

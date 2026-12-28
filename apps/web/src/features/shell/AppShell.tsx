@@ -9,7 +9,7 @@ import { cn } from '../../lib/cn';
 import { useCan, useLogout, useSession, useSwitchOrganisation } from '../auth/session';
 import { useBilling } from '../billing/api';
 import { useAdminSession, usePlatformStatus } from '../admin/api';
-import { NAV_GROUPS } from './nav';
+import { HELP_URL, NAV_GROUPS } from './nav';
 import { QuickSearch } from './QuickSearch';
 import { VerificationBanner } from './VerificationBanner';
 
@@ -167,7 +167,20 @@ function Sidebar({ onNavigate, onSearch }: { onNavigate?: () => void; onSearch: 
         })}
       </nav>
       <div className="flex flex-col gap-2.5 border-t border-ink-200 px-3 py-3">
-        <AdminLink onNavigate={onNavigate} />
+        <div>
+          <a
+            href={HELP_URL}
+            target="_blank"
+            rel="noopener"
+            onClick={onNavigate}
+            className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-ink-600 transition-colors hover:bg-ink-200/60 hover:text-ink-900 max-lg:py-2.5"
+          >
+            <Icon name="help" />
+            Help and guides
+            <span className="sr-only">(opens in a new tab)</span>
+          </a>
+          <AdminLink onNavigate={onNavigate} />
+        </div>
         <SendingMeter onNavigate={onNavigate} />
         <div className="flex items-center gap-1">
           <NavLink

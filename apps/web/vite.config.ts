@@ -18,6 +18,8 @@ export default defineConfig({
       '/f/': process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3000',
       // Image-library files (ADR-0022); Nginx serves them in production.
       '/i/': process.env.API_PROXY_TARGET ?? 'http://127.0.0.1:3000',
+      // Help and guides (`npm run help:dev`); Nginx serves the built pages in production.
+      '/docs/': process.env.HELP_PROXY_TARGET ?? 'http://127.0.0.1:5180',
     },
   },
   build: {

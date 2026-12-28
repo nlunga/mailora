@@ -11,5 +11,5 @@
     "isolatedModules": true
   },
   "include": ["./**/*.ts"],
-  "exclude": ["./cache", "./dist"]
+  "exclude": ["./cache", "./dist", "./help"]
 }

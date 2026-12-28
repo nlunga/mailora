@@ -4,7 +4,7 @@ import { Dialog } from '../../components/ui/Dialog';
 import { Icon } from '../../components/ui/Icon';
 import { cn } from '../../lib/cn';
 import { useSession } from '../auth/session';
-import { findDestinations } from './nav';
+import { findDestinations, type Destination } from './nav';
 
 /**
  * Jump to any page by name (Ctrl or ⌘ + K). A combobox: focus stays in the
@@ -20,9 +20,10 @@ export function QuickSearch({ onClose }: { onClose: () => void }) {
   const active = results[Math.min(index, results.length - 1)];
   const optionId = (to: string) => `${id}-${to}`;
 
-  const open = (to: string) => {
+  const open = (d: Destination) => {
     onClose();
-    navigate(to);
+    if (d.external) window.open(d.to, '_blank', 'noopener');
+    else navigate(d.to);
   };
   const move = (next: number) => {
     const at = (next + results.length) % results.length;
@@ -55,7 +56,7 @@ export function QuickSearch({ onClose }: { onClose: () => void }) {
               const at = Math.min(index, results.length - 1);
               if (e.key === 'ArrowDown') move(at + 1);
               else if (e.key === 'ArrowUp') move(at - 1);
-              else if (e.key === 'Enter' && active) open(active.to);
+              else if (e.key === 'Enter' && active) open(active);
               else return;
               e.preventDefault();
             }}
@@ -74,7 +75,7 @@ export function QuickSearch({ onClose }: { onClose: () => void }) {
               id={optionId(d.to)}
               role="option"
               aria-selected={d === active}
-              onClick={() => open(d.to)}
+              onClick={() => open(d)}
               onMouseMove={() => setIndex(results.indexOf(d))}
               className={cn(
                 'flex cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-sm',
