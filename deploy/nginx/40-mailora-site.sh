@@ -18,6 +18,17 @@ fi
 # shellcheck disable=SC2016
 envsubst '${MAILORA_SERVER_NAME}' < "$template" > /etc/nginx/conf.d/mailora.conf
 
+# Behind another proxy on this same server (staging): its connections come from
+# the Docker network's gateway, so only from there is X-Real-IP believed. That
+# proxy must set the header itself. Off by default: visitors connect directly.
+: > /etc/nginx/conf.d/00-real-ip.conf
+if [ "${MAILORA_BEHIND_LOCAL_PROXY:-}" = true ]; then
+  gateway="$(ip route | sed -n 's/^default via \([0-9.]*\) .*/\1/p' | head -n 1)"
+  [ -n "$gateway" ] || { echo "MAILORA_BEHIND_LOCAL_PROXY: no gateway found" >&2; exit 1; }
+  printf 'set_real_ip_from %s;\nreal_ip_header X-Real-IP;\n' "$gateway" > /etc/nginx/conf.d/00-real-ip.conf
+  echo "mailora: visitor addresses from the proxy at ${gateway}"
+fi
+
 # Customers' tracking domains (ADR-0037): one site per certificate named
 # track-<host>, which deploy/scripts/tracking-certs.sh obtains.
 sites=""

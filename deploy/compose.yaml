@@ -175,6 +175,8 @@ services:
     restart: unless-stopped
     environment:
       MAILORA_SERVER_NAME: ${MAILORA_SERVER_NAME:?set in deploy/.env}
+      # true only when another proxy on this server passes visitors on (40-mailora-site.sh).
+      MAILORA_BEHIND_LOCAL_PROXY: ${MAILORA_BEHIND_LOCAL_PROXY:-}
     ports:
       - '${MAILORA_HTTP_PORT:-80}:80'
       - '${MAILORA_HTTPS_PORT:-443}:443'
