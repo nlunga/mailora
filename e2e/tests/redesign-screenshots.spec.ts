@@ -1,4 +1,5 @@
 /* eslint-disable no-console -- progress and skipped screens are reported while it runs */
+/// <reference lib="dom" />
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import pg from 'pg';
 import path from 'node:path';
@@ -444,7 +445,7 @@ test('capture every screen for the redesign', async ({ page, browser }) => {
     const options = await audienceSelect
       .locator('option')
       .evaluateAll((os) => os.map((o) => [(o as HTMLOptionElement).value, o.textContent ?? '']));
-    const pick = options.find(([, label]) => label.startsWith('Newsletter')) ?? options[1];
+    const pick = options.find(([, label]) => label?.startsWith('Newsletter')) ?? options[1];
     if (!pick) throw new Error(`no audience to choose: ${JSON.stringify(options)}`);
     await audienceSelect.selectOption(pick[0]!);
     await page.getByRole('button', { name: 'Save changes' }).click();
