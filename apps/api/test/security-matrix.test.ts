@@ -277,6 +277,7 @@ function bodyFor(k: string, ids: Ids): unknown {
     'POST /api/email/preview': () => ({ document: starterDocument(), subject: 'Hi' }),
     'POST /api/designs': () => ({ name: 'Stolen' }),
     'PUT /api/designs/:id': () => ({ revision: 1, document: starterDocument() }),
+    'POST /api/designs/:id/test': () => ({ userIds: [ids.userId] }),
     'POST /api/designs/:id/versions': () => ({ label: 'Mine now' }),
     'POST /api/designs/:id/versions/:versionId/restore': () => ({ revision: 1 }),
     'POST /api/sections': () => ({
@@ -706,6 +707,7 @@ describe('route-wide security checks', { timeout: 180_000 }, () => {
         'POST /api/campaigns',
         'PATCH /api/campaigns/:id',
         'POST /api/campaigns/:id/test',
+        'POST /api/designs/:id/test',
         'PUT /api/segments/:id',
         'POST /api/automations',
         'POST /api/forms',

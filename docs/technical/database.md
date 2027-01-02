@@ -90,6 +90,7 @@ erDiagram
   campaign_recipients ||--o{ email_events : "opens, clicks, bounces"
   campaigns ||--o| campaign_stats : "rolled up"
   campaigns ||--o{ campaign_test_sends : ""
+  email_designs ||--o{ campaign_test_sends : ""
   sending_domains }o--|| organisations : "DKIM keys"
 ```
 

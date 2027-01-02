@@ -112,10 +112,27 @@ export function saveDesign(id: string, input: DesignUpdateInput): Promise<Design
 }
 
 /**
- * Render a design. The API renders one preview per user at a time, so a
- * request that overlaps another (the live preview and an export, say) waits
- * briefly and tries again instead of failing.
+ * The API renders one email per user at a time, so a request that overlaps
+ * another (the live preview and an export or a test, say) waits briefly and
+ * tries again instead of failing.
  */
+export async function retryWhileRendering<T>(
+  request: () => Promise<T>,
+  { attempts = 6, waitMs = 500 }: { attempts?: number; waitMs?: number } = {},
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await request();
+    } catch (err) {
+      const busy =
+        err instanceof ApiError && err.status === 429 && err.code === 'RENDER_IN_PROGRESS';
+      if (!busy || attempt >= attempts) throw err;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
+}
+
+/** Render a design. */
 export async function previewEmail(
   document: EmailDocument,
   {
@@ -124,19 +141,14 @@ export async function previewEmail(
     designId,
   }: { attempts?: number; waitMs?: number; designId?: string } = {},
 ): Promise<EmailPreview> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await api<EmailPreview>('/api/email/preview', {
+  return retryWhileRendering(
+    () =>
+      api<EmailPreview>('/api/email/preview', {
         method: 'POST',
         body: designId ? { document, designId } : { document },
-      });
-    } catch (err) {
-      const busy =
-        err instanceof ApiError && err.status === 429 && err.code === 'RENDER_IN_PROGRESS';
-      if (!busy || attempt >= attempts) throw err;
-      await new Promise((resolve) => setTimeout(resolve, waitMs));
-    }
-  }
+      }),
+    { attempts, waitMs },
+  );
 }
 
 // ---- Version history --------------------------------------------------------

@@ -167,6 +167,10 @@ Merge tags are filled with each member's own name and address, and the unsubscri
 harmless test page. At most 30 test emails an hour per organisation, recorded in
 `campaign_test_sends`.
 
+- `POST /api/campaigns/:id/test` (`campaigns:write`) tests a campaign's or automation's email.
+  `POST /api/designs/:id/test` (`templates:write`) tests a saved design or template, with its name
+  as the subject, and refuses a campaign's email. Both use `sendTestEmail`
+  (`modules/email/test-sends.ts`) and share the hourly limit.
 - Test emails go only to members, never to arbitrary addresses, so the feature cannot be used to
   send unsolicited mail.
 - They are sent through the **platform** mail settings (`SMTP_*`, from `MAIL_FROM`), not the campaign

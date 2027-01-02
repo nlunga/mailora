@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openNav, registerViaUi, uniqueEmail } from './helpers';
+import { openNav, registerViaUi, uniqueEmail, waitForEmail } from './helpers';
 
-async function newDesign(page: Page) {
+async function newDesign(page: Page, email = uniqueEmail('builder')) {
   await registerViaUi(page, {
     name: 'Builder Tester',
-    email: uniqueEmail('builder'),
+    email,
     organisationName: 'Builder Ltd',
   });
   await openNav(page);
@@ -225,4 +225,21 @@ test('the bar stays on the canvas in narrow columns', async ({ page, isMobile })
     await expect(page.getByRole('button', { name: 'Bold' })).toBeVisible();
     await expectBarUsable(page);
   }
+});
+
+test('send a test of the latest changes from the builder', async ({ page, isMobile }) => {
+  const email = uniqueEmail('builder-test');
+  await newDesign(page, email);
+  await page.getByLabel('Design name').fill('Summer news');
+  if (isMobile) {
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Send test' }).click();
+  } else {
+    await page.getByRole('button', { name: 'Send test' }).click();
+  }
+  const dialog = page.getByRole('dialog', { name: 'Send a test' });
+  await expect(dialog.getByRole('checkbox', { name: /Builder Tester/ })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Send test' }).click();
+  await expect(dialog.getByText(/Test on its way to 1 person/)).toBeVisible();
+  await waitForEmail(email, /^\[Test\] Summer news$/);
 });

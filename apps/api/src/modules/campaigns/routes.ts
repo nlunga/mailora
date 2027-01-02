@@ -37,7 +37,6 @@ import {
   type CampaignRecipientPage,
   type CampaignStatus,
   type CampaignSummary,
-  type CampaignTestSent,
   type EmailDocument,
   DEFAULT_RSS_SETTINGS,
   nextRssSlot,
@@ -45,21 +44,18 @@ import {
   type CampaignRss,
   type RssSettings,
 } from '@mailora/shared';
-import { socialIconBaseUrl } from '../../config.js';
 import type { Transaction } from '../../db/client.js';
 import {
   audiences,
   campaignContents,
   campaignRecipients,
   campaigns,
-  campaignTestSends,
   contacts,
   emailDesigns,
-  memberships,
   segments,
   users,
 } from '../../db/schema/index.js';
-import { QUEUES, type CampaignDispatchJob, type CampaignTestEmailJob } from '../../jobs/queue.js';
+import { QUEUES, type CampaignDispatchJob } from '../../jobs/queue.js';
 import { transactionExecutor } from '../../jobs/tx-executor.js';
 import { recordAudit } from '../../lib/audit.js';
 import { AppError, forbidden, notFound, parseInput } from '../../lib/errors.js';
@@ -68,10 +64,10 @@ import { inActiveOrganisation } from '../../lib/organisation-scope.js';
 import { withDefaultBrandKit } from '../brand/routes.js';
 import { lockForLimit } from '../contacts/service.js';
 import { snapshotIfDue } from '../designs/service.js';
-import { renderAsUser } from '../email/routes.js';
+import { sendTestEmail } from '../email/test-sends.js';
 import { LIBRARY } from '../templates/library.js';
 import { abResults, chooseAbWinner } from './ab.js';
-import { checkCampaign, organisationMergeTags } from './check.js';
+import { checkCampaign } from './check.js';
 
 const idParams = z.object({ id: z.uuid() });
 
@@ -459,21 +455,6 @@ async function deliveryProgress(
     pausedAt: iso(campaign.pausedAt),
     pauseReason: campaign.pauseReason,
   };
-}
-
-async function testEmailsThisHour(tx: Transaction, organisationId: string): Promise<number> {
-  const [row] = await tx
-    .select({
-      n: sql<number>`coalesce(sum(cardinality(${campaignTestSends.userIds})), 0)`.mapWith(Number),
-    })
-    .from(campaignTestSends)
-    .where(
-      and(
-        eq(campaignTestSends.organisationId, organisationId),
-        sql`${campaignTestSends.createdAt} > now() - interval '1 hour'`,
-      ),
-    );
-  return row?.n ?? 0;
 }
 
 export async function campaignRoutes(app: FastifyInstance): Promise<void> {
@@ -911,11 +892,9 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
     const auth = await requireAuth(request);
     const { id } = parseInput(idParams, request.params);
     const { userIds } = parseInput(campaignTestSchema, request.body);
-    const prepared = await inActiveOrganisation(
-      app.db,
-      auth,
-      'campaigns:write',
-      async ({ tx, organisationId }) => {
+    const result = await sendTestEmail(app, request, auth, userIds, {
+      permission: 'campaigns:write',
+      load: async (tx, organisationId) => {
         const [row] = await tx
           .select({ subject: campaigns.subject, document: emailDesigns.document })
           .from(campaigns)
@@ -928,90 +907,19 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
           )
           .where(anyCampaign(organisationId, id));
         if (!row) throw notFound('Campaign not found.');
-        const members = await tx
-          .select({ userId: memberships.userId })
-          .from(memberships)
-          .where(
-            and(
-              eq(memberships.organisationId, organisationId),
-              inArray(memberships.userId, userIds),
-            ),
-          );
-        if (members.length !== userIds.length) {
-          throw new AppError(
-            400,
-            'VALIDATION_FAILED',
-            'Test emails go to members of this organisation.',
-            {
-              userIds: ['Choose members of this organisation'],
-            },
-          );
-        }
-        if (
-          (await testEmailsThisHour(tx, organisationId)) + userIds.length >
-          CAMPAIGN_LIMITS.testEmailsPerHour
-        ) {
-          throw testLimit();
-        }
-        return { ...row, mergeTags: await organisationMergeTags(tx, organisationId) };
+        return row;
       },
-    );
-
-    // Rendered outside any transaction, one render per user at a time.
-    const rendered = await renderAsUser(app, auth.user.id, request.log, () =>
-      app.renderer.render(prepared.document, {
-        mergeTags: prepared.mergeTags,
-        title: prepared.subject || undefined,
-        socialIconBaseUrl: socialIconBaseUrl(app.config),
-      }),
-    );
-
-    const result = await inActiveOrganisation(
-      app.db,
-      auth,
-      'campaigns:write',
-      async ({ tx, organisationId }): Promise<CampaignTestSent> => {
-        // Deleted while rendering: 404, not a foreign key error (AUD-141).
+      lock: async (tx, organisationId) => {
         const [still] = await tx
           .select({ id: campaigns.id })
           .from(campaigns)
           .where(anyCampaign(organisationId, id))
           .for('share');
         if (!still) throw notFound('Campaign not found.');
-        // The hourly limit again, under a lock, now that the send is certain.
-        await lockForLimit(tx, organisationId, 'campaign_tests');
-        const used = await testEmailsThisHour(tx, organisationId);
-        if (used + userIds.length > CAMPAIGN_LIMITS.testEmailsPerHour) throw testLimit();
-        const [row] = await tx
-          .insert(campaignTestSends)
-          .values({
-            organisationId,
-            campaignId: id,
-            requestedByUserId: auth.user.id,
-            userIds,
-            subject: prepared.subject,
-            html: rendered.html,
-            text: rendered.text,
-            merge: rendered.merge,
-          })
-          .returning({ id: campaignTestSends.id });
-        const job: CampaignTestEmailJob = { organisationId, testSendId: row!.id };
-        await app.jobs.send(QUEUES.campaignTestEmail.name, job, { db: transactionExecutor(tx) });
-        await recordAudit(tx, {
-          organisationId,
-          actorUserId: auth.user.id,
-          action: 'campaign.test_sent',
-          targetType: 'campaign',
-          targetId: id,
-          metadata: { recipients: userIds.length },
-          ipAddress: clientMeta(request).ipAddress,
-        });
-        return {
-          sent: userIds.length,
-          remaining: CAMPAIGN_LIMITS.testEmailsPerHour - used - userIds.length,
-        };
       },
-    );
+      owner: { campaignId: id },
+      audit: { action: 'campaign.test_sent', targetType: 'campaign', targetId: id },
+    });
     reply.code(202);
     return result;
   });
@@ -1504,12 +1412,4 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
       },
     );
   });
-}
-
-function testLimit(): AppError {
-  return new AppError(
-    429,
-    'TEST_LIMIT',
-    `Your organisation can send ${CAMPAIGN_LIMITS.testEmailsPerHour} test emails an hour. Try again later.`,
-  );
 }

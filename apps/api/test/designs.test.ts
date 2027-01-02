@@ -9,6 +9,8 @@ import {
 } from '@mailora/shared';
 import { sql } from 'drizzle-orm';
 import { withTenant } from '../src/db/tenant.js';
+import { handleCampaignTestEmail } from '../src/jobs/campaigns.js';
+import { QUEUES, type CampaignTestEmailJob } from '../src/jobs/queue.js';
 import {
   MemoryMailer,
   ORIGIN,
@@ -309,5 +311,100 @@ describe('email designs', () => {
       headers: { origin: ORIGIN },
     });
     expect(res.statusCode).toBe(401);
+  });
+});
+
+describe('test emails from the builder', () => {
+  const testJobs = async () =>
+    (
+      await ctx.owner.query<{ data: CampaignTestEmailJob }>(
+        `select data from pgboss.job where name = $1`,
+        [QUEUES.campaignTestEmail.name],
+      )
+    ).rows.map((r) => r.data);
+
+  it.each(['design', 'template'])('sends a saved %s to members, named after it', async (kind) => {
+    const t = await tenant();
+    const id = await create(t, { name: 'Spring news', kind });
+    const res = await t.api('POST', `/api/designs/${id}/test`, { userIds: [t.userId] });
+    expect(res.statusCode, res.body).toBe(202);
+    expect(res.json()).toEqual({ sent: 1, remaining: 29 });
+    const mailer = new MemoryMailer();
+    const [job] = await testJobs();
+    expect(
+      await handleCampaignTestEmail({ db: ctx.database.db, mailer, appOrigin: ORIGIN }, job!),
+    ).toEqual({ sent: 1, failed: 0 });
+    const email = mailer.last(t.email);
+    expect(email.subject).toBe('[Test] Spring news');
+    expect(email.html).toContain('Alice Org');
+    const audit = await ctx.owner.query(
+      `select metadata from audit_logs where target_id = $1 and action = 'design.test_sent'`,
+      [id],
+    );
+    expect(audit.rows).toEqual([{ metadata: { recipients: 1 } }]);
+  });
+
+  it('refuses other people, other organisations and roles that cannot edit', async () => {
+    const t = await tenant();
+    const id = await create(t);
+    const other = await tenant('Bob');
+    const stranger = await t.api('POST', `/api/designs/${id}/test`, { userIds: [other.userId] });
+    expect(stranger.statusCode).toBe(400);
+    const foreign = await other.api('POST', `/api/designs/${id}/test`, {
+      userIds: [other.userId],
+    });
+    expect(foreign.statusCode).toBe(404);
+    for (const [role, status] of [
+      ['analyst', 403],
+      ['designer', 202],
+    ] as const) {
+      await ctx.owner.query(`update memberships set role = $1 where user_id = $2`, [
+        role,
+        t.userId,
+      ]);
+      const res = await t.api('POST', `/api/designs/${id}/test`, { userIds: [t.userId] });
+      expect(res.statusCode, role).toBe(status);
+    }
+    expect(await testJobs()).toHaveLength(1);
+  });
+
+  it("shares the hourly limit with campaigns, and leaves a campaign's email to its campaign", async () => {
+    const t = await tenant();
+    const id = await create(t);
+    const made = await t.api('POST', '/api/campaigns', {
+      name: 'Launch',
+      source: { type: 'design', id },
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const campaignId = made.json<{ id: string }>().id;
+    const { designId } = (await t.api('GET', `/api/campaigns/${campaignId}`)).json<{
+      designId: string;
+    }>();
+    const owned = await t.api('POST', `/api/designs/${designId}/test`, { userIds: [t.userId] });
+    expect(owned.statusCode).toBe(409);
+    expect(owned.json().error.code).toBe('CAMPAIGN_EMAIL');
+
+    await ctx.owner.query(
+      `insert into campaign_test_sends (organisation_id, campaign_id, user_ids, subject)
+       select $1, $2, array[$3::uuid], 's' from generate_series(1, 30)`,
+      [t.orgId, campaignId, t.userId],
+    );
+    const limited = await t.api('POST', `/api/designs/${id}/test`, { userIds: [t.userId] });
+    expect(limited.statusCode).toBe(429);
+    expect(limited.json().error.code).toBe('TEST_LIMIT');
+  });
+
+  it('drops a waiting test when its design is deleted', async () => {
+    const t = await tenant();
+    const id = await create(t);
+    await t.api('POST', `/api/designs/${id}/test`, { userIds: [t.userId] });
+    const del = await t.api('DELETE', `/api/designs/${id}`);
+    expect(del.statusCode, del.body).toBe(204);
+    const mailer = new MemoryMailer();
+    const [job] = await testJobs();
+    expect(
+      await handleCampaignTestEmail({ db: ctx.database.db, mailer, appOrigin: ORIGIN }, job!),
+    ).toEqual({ skipped: 'already sent or removed' });
+    expect(mailer.sent).toHaveLength(0);
   });
 });

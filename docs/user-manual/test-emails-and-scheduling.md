@@ -7,6 +7,11 @@ Always send yourself a test before sending a campaign.
 1. On the campaign page, under **Send a test**, tick up to five members of your organisation.
 2. Choose **Send test**.
 
+You can also send one while designing: choose **Send test** at the top of the
+[email builder](./email-builder.md) (on a phone, under **More actions**, **⋯**). It works for saved
+emails, templates and a campaign's email, and saves your latest changes first. A saved email or
+template has no subject line yet, so the test uses its name.
+
 Tests have "[Test]" before the subject. Merge tags are filled in with each team member's own name,
 and the unsubscribe link opens a page that explains it is a test, so nobody is unsubscribed. Up to 30
 tests can be sent an hour; the card says how many remain.

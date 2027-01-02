@@ -102,6 +102,9 @@ show HTML).
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
 | ![Preview on a phone](../screenshots/builder/builder-preview-mobile.png) | ![A received email on a phone](../screenshots/email/newsletter-mobile.png) |
 
+**Send test** emails the design to members of your organisation, so you can see it in a real inbox
+([test emails](./test-emails-and-scheduling.md#send-a-test)).
+
 The same email in an inbox on a computer:
 
 ![The received email on a computer](../screenshots/email/newsletter-desktop.png)

@@ -13,6 +13,7 @@ import type {
 } from '@mailora/shared';
 import { api } from '../../lib/api';
 import { useSession } from '../auth/session';
+import { retryWhileRendering } from '../designs/api';
 
 function useOrgKey() {
   return useSession().activeOrganisation?.id;
@@ -117,10 +118,21 @@ export const useScheduleCampaign = (id: string) =>
     }),
   );
 
-export const useSendTest = (id: string) =>
+/** What a test is made from: a campaign's email, or a saved design or template. */
+export type TestSource = { type: 'campaign' | 'design'; id: string };
+
+export const useSendTest = (source: TestSource, beforeSend?: () => Promise<unknown>) =>
   useMutation({
-    mutationFn: (userIds: string[]) =>
-      api<CampaignTestSent>(`/api/campaigns/${id}/test`, { method: 'POST', body: { userIds } }),
+    mutationFn: async (userIds: string[]) => {
+      await beforeSend?.();
+      // The builder's preview may be rendering at the same moment.
+      return retryWhileRendering(() =>
+        api<CampaignTestSent>(
+          `/api/${source.type === 'campaign' ? 'campaigns' : 'designs'}/${source.id}/test`,
+          { method: 'POST', body: { userIds } },
+        ),
+      );
+    },
   });
 
 /** The delivery log, a page at a time (keyset paging by recipient id). */

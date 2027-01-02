@@ -36,7 +36,6 @@ import { ApiError } from '../../lib/api';
 import { useCan, useSession } from '../auth/session';
 import { useAudiences } from '../contacts/api';
 import { useDesignDocument } from '../designs/api';
-import { useMembers } from '../organisations/team-api';
 import { useSegments } from '../segments/api';
 import {
   useCampaign,
@@ -44,10 +43,10 @@ import {
   useCampaignCheck,
   useDuplicateCampaign,
   useScheduleCampaign,
-  useSendTest,
   useUpdateCampaign,
 } from './api';
 import { STATUS_TONES, formatWhen } from './CampaignsPage';
+import { SendTestForm } from './SendTest';
 import { AbResultsCard, AbTestFields, abSettings } from './AbTest';
 import { DeliveryCard } from './DeliveryCard';
 import { TransactionalApiCard, TransactionalStartCard } from './Transactional';
@@ -923,50 +922,10 @@ function ChecksCard({ check }: { check: ReturnType<typeof useCampaignCheck> }) {
 }
 
 function TestCard({ campaignId }: { campaignId: string }) {
-  const session = useSession();
-  const members = useMembers(session.activeOrganisation?.id);
-  const [selected, setSelected] = useState<string[]>([session.user.id]);
-  const send = useSendTest(campaignId);
-  const list = members.data?.members ?? [];
-  const full = selected.length >= CAMPAIGN_LIMITS.testRecipients;
   return (
     <Card className="flex flex-col gap-3 p-5">
       <h2 className="text-base font-semibold text-ink-900">Send a test</h2>
-      <p className="text-xs text-ink-500">
-        Tests go to members of your organisation, with their own name in merge tags, from Mailora's
-        address.
-      </p>
-      <fieldset className="flex max-h-48 flex-col gap-2 overflow-auto">
-        <legend className="sr-only">Send the test to</legend>
-        {list.map((m) => (
-          <Checkbox
-            key={m.userId}
-            label={`${m.name} (${m.email})`}
-            checked={selected.includes(m.userId)}
-            disabled={full && !selected.includes(m.userId)}
-            onChange={() =>
-              setSelected((s) =>
-                s.includes(m.userId) ? s.filter((x) => x !== m.userId) : [...s, m.userId],
-              )
-            }
-          />
-        ))}
-      </fieldset>
-      <Button
-        variant="secondary"
-        disabled={selected.length === 0}
-        loading={send.isPending}
-        onClick={() => send.mutate(selected)}
-      >
-        Send test
-      </Button>
-      {send.isSuccess && (
-        <Alert tone="success">
-          Test on its way to {send.data.sent} {send.data.sent === 1 ? 'person' : 'people'}.{' '}
-          {send.data.remaining} more tests can be sent this hour.
-        </Alert>
-      )}
-      {send.isError && <Alert tone="danger">{send.error.message}</Alert>}
+      <SendTestForm source={{ type: 'campaign', id: campaignId }} />
     </Card>
   );
 }

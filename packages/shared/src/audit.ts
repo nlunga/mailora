@@ -107,6 +107,7 @@ const LABELS: Record<string, string> = {
   'design.duplicated': 'Design duplicated',
   'design.renamed': 'Design renamed',
   'design.restored': 'Design version restored',
+  'design.test_sent': 'Design test email sent',
   'design.version_deleted': 'Design version deleted',
   'design.version_named': 'Design version named',
   'form.created': 'Form created',

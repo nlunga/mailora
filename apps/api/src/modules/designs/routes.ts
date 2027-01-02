@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { and, count, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
+  campaignTestSchema,
   isCampaignChangeable,
   DESIGN_LIMITS,
   copyName,
@@ -23,6 +24,7 @@ import { AppError, notFound, parseInput } from '../../lib/errors.js';
 import { clientMeta, requireAuth } from '../../lib/http.js';
 import { inActiveOrganisation } from '../../lib/organisation-scope.js';
 import { lockForLimit } from '../contacts/service.js';
+import { sendTestEmail } from '../email/test-sends.js';
 import { withDefaultBrandKit } from '../brand/routes.js';
 import { designVersionRoutes } from './versions.js';
 import { parseDesign, requireDesignEditable, revisionConflict, snapshotIfDue } from './service.js';
@@ -348,6 +350,52 @@ export async function designRoutes(app: FastifyInstance): Promise<void> {
     );
     reply.code(201);
     return { id: newId };
+  });
+
+  /**
+   * Send a test of a saved design or template to members of the organisation,
+   * as it was last saved. It has no subject of its own, so its name is used.
+   * A campaign's email is tested through its campaign, which has the subject
+   * and its own permission.
+   */
+  app.post('/api/designs/:id/test', async (request, reply) => {
+    const auth = await requireAuth(request);
+    const { id } = parseInput(idParams, request.params);
+    const { userIds } = parseInput(campaignTestSchema, request.body);
+    const result = await sendTestEmail(app, request, auth, userIds, {
+      permission: 'templates:write',
+      load: async (tx, organisationId) => {
+        const [row] = await tx
+          .select({
+            kind: emailDesigns.kind,
+            subject: emailDesigns.name,
+            document: emailDesigns.document,
+          })
+          .from(emailDesigns)
+          .where(and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.id, id)));
+        if (!row) throw notFound('Email design not found.');
+        if (row.kind === 'campaign') {
+          throw new AppError(
+            409,
+            'CAMPAIGN_EMAIL',
+            'This email belongs to a campaign. Send the test from the campaign instead.',
+          );
+        }
+        return { subject: row.subject, document: row.document };
+      },
+      lock: async (tx, organisationId) => {
+        const [still] = await tx
+          .select({ id: emailDesigns.id })
+          .from(emailDesigns)
+          .where(and(eq(emailDesigns.organisationId, organisationId), eq(emailDesigns.id, id)))
+          .for('share');
+        if (!still) throw notFound('Email design not found.');
+      },
+      owner: { designId: id },
+      audit: { action: 'design.test_sent', targetType: 'email_design', targetId: id },
+    });
+    reply.code(202);
+    return result;
   });
 
   app.delete('/api/designs/:id', async (request, reply) => {

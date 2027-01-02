@@ -32,6 +32,7 @@ import { cn } from '../../../lib/cn';
 import { useMenuKeyboard } from '../../../lib/use-menu-keyboard';
 import { timeAgo } from '../../../lib/time';
 import { useCan, useSession } from '../../auth/session';
+import { SendTestDialog } from '../../campaigns/SendTest';
 import { useCustomFields } from '../../contacts/api';
 import { Dialog } from '../../../components/ui/Dialog';
 import { TextField } from '../../../components/ui/TextField';
@@ -129,6 +130,9 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
     (!isCampaign || (automationId ? canWriteAutomations : canWriteCampaigns));
   const campaignLocked = isCampaign && !design.campaign?.editable;
   const readOnly = !canWrite || campaignLocked;
+  // A test changes nothing, so an email that is only locked can still be tested.
+  const canTest = useCan(isCampaign ? 'campaigns:write' : 'templates:write');
+  const [sendingTest, setSendingTest] = useState(false);
   const session = useSession();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -454,8 +458,17 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
               </Button>
               {!readOnly && (
                 <MoreMenu
-                  items={
-                    isTemplate
+                  items={[
+                    ...(canTest
+                      ? [
+                          {
+                            label: 'Send test',
+                            hint: 'To members of your organisation',
+                            onSelect: () => setSendingTest(true),
+                          },
+                        ]
+                      : []),
+                    ...(isTemplate
                       ? [
                           {
                             label: 'Template details',
@@ -477,9 +490,22 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
                             hint: 'Keep a copy as a starting point',
                             onSelect: () => setSavingAsTemplate(true),
                           },
-                        ]
-                  }
+                        ]),
+                  ]}
                 />
+              )}
+              {/* On narrow screens it is in the More actions menu only. */}
+              {canTest && (
+                <span className="hidden lg:inline-flex">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={restoring}
+                    onClick={() => setSendingTest(true)}
+                  >
+                    Send test
+                  </Button>
+                </span>
               )}
               <ExportMenu doc={state.doc} name={validName} />
               {!readOnly && (
@@ -625,6 +651,18 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
             )}
           </div>
         </div>
+        {sendingTest && (
+          <SendTestDialog
+            source={
+              design.campaign
+                ? { type: 'campaign', id: design.campaign.id }
+                : { type: 'design', id: design.id }
+            }
+            // The server sends the saved email, so save the latest changes first.
+            beforeSend={autosave.settle}
+            onClose={() => setSendingTest(false)}
+          />
+        )}
         {savingAsTemplate && (
           <SaveAsTemplateDialog
             defaultName={validName}

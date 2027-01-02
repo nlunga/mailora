@@ -1273,14 +1273,16 @@ export const campaignContents = pgTable(
 /**
  * Test emails (ADR-0009): rendered once in the API, personalised and sent by
  * the worker to members of the organisation (by user id; no addresses are
- * stored). The rendered content is cleared once sent.
+ * stored). The rendered content is cleared once sent. Each belongs to a
+ * campaign, or to a saved design or template tested from the builder.
  */
 export const campaignTestSends = pgTable(
   'campaign_test_sends',
   {
     id: uuid('id').primaryKey().defaultRandom(),
     organisationId: uuid('organisation_id').notNull(),
-    campaignId: uuid('campaign_id').notNull(),
+    campaignId: uuid('campaign_id'),
+    designId: uuid('design_id'),
     requestedByUserId: uuid('requested_by_user_id').references(() => users.id, {
       onDelete: 'set null',
     }),
@@ -1307,6 +1309,12 @@ export const campaignTestSends = pgTable(
       columns: [t.organisationId, t.campaignId],
       foreignColumns: [campaigns.organisationId, campaigns.id],
     }).onDelete('cascade'),
+    foreignKey({
+      name: 'campaign_test_sends_design_fk',
+      columns: [t.organisationId, t.designId],
+      foreignColumns: [emailDesigns.organisationId, emailDesigns.id],
+    }).onDelete('cascade'),
+    check('campaign_test_sends_owner', sql`num_nonnulls(${t.campaignId}, ${t.designId}) = 1`),
     check(
       'campaign_test_sends_status',
       sql`${t.status} in ('queued', 'sending', 'sent', 'failed')`,

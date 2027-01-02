@@ -1,0 +1,4 @@
+ALTER TABLE "campaign_test_sends" ALTER COLUMN "campaign_id" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "campaign_test_sends" ADD COLUMN "design_id" uuid;--> statement-breakpoint
+ALTER TABLE "campaign_test_sends" ADD CONSTRAINT "campaign_test_sends_design_fk" FOREIGN KEY ("organisation_id","design_id") REFERENCES "public"."email_designs"("organisation_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "campaign_test_sends" ADD CONSTRAINT "campaign_test_sends_owner" CHECK (num_nonnulls("campaign_test_sends"."campaign_id", "campaign_test_sends"."design_id") = 1);
