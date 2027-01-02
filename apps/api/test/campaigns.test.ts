@@ -431,9 +431,9 @@ describe('test emails', () => {
     ).toEqual({ skipped: 'already sent or removed' });
 
     await ctx.owner.query(
-      `insert into campaign_test_sends (organisation_id, campaign_id, user_ids, subject)
-       select $1, $2, array[$3::uuid], 's' from generate_series(1, 29)`,
-      [t.orgId, id, t.userId],
+      `insert into test_send_usage (organisation_id, recipients)
+       select $1, 1 from generate_series(1, 29)`,
+      [t.orgId],
     );
     const limited = await t.api('POST', `/api/campaigns/${id}/test`, { userIds: [t.userId] });
     expect(limited.statusCode).toBe(429);

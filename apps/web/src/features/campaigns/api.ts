@@ -121,6 +121,7 @@ export const useScheduleCampaign = (id: string) =>
 /** What a test is made from: a campaign's email, or a saved design or template. */
 export type TestSource = { type: 'campaign' | 'design'; id: string };
 
+/** `beforeSend` runs first, e.g. to save the latest changes; if it rejects, nothing is sent. */
 export const useSendTest = (source: TestSource, beforeSend?: () => Promise<unknown>) =>
   useMutation({
     mutationFn: async (userIds: string[]) => {

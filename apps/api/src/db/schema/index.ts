@@ -1323,6 +1323,29 @@ export const campaignTestSends = pgTable(
   ],
 );
 
+/**
+ * How many test emails an organisation asked for, for the hourly limit
+ * (AUD-614). Kept apart from the test sends, which are deleted with their
+ * campaign or design: deleting one must not give its tests back. The app role
+ * can only read and add rows; the hourly cleanup deletes them after a day.
+ */
+export const testSendUsage = pgTable(
+  'test_send_usage',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    organisationId: uuid('organisation_id')
+      .notNull()
+      .references(() => organisations.id, { onDelete: 'cascade' }),
+    recipients: integer('recipients').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('test_send_usage_org_created_idx').on(t.organisationId, t.createdAt),
+    index('test_send_usage_created_idx').on(t.createdAt),
+    check('test_send_usage_recipients', sql`${t.recipients} between 1 and 5`),
+  ],
+);
+
 // ---- Sending domains (slice 14, ADR-0011) ----------------------------------------
 
 /**

@@ -120,6 +120,39 @@ describe('sending a test from the builder', () => {
     );
   });
 
+  it('still shows a send in progress after closing and reopening the dialog', async () => {
+    const sent = open('designer', design());
+    const real = globalThis.fetch;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (String(input).endsWith('/test')) await held;
+      return real(input, init);
+    });
+    fireEvent.click(await openDialog());
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    const again = await openDialog();
+    expect(again).toBeDisabled();
+    fireEvent.click(again);
+    release();
+    expect(await screen.findByText(/29 more tests can be sent this hour/)).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('is in the menu, alone, for an email that is locked', async () => {
+    open(
+      'campaign_manager',
+      design({
+        kind: 'campaign',
+        campaign: { ...campaignEmail.campaign!, status: 'scheduled', editable: false },
+      }),
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions' }));
+    expect(screen.getAllByRole('menuitem')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('menuitem', { name: /Send test/ }));
+    expect(await screen.findByRole('dialog', { name: 'Send a test' })).toBeInTheDocument();
+  });
+
   it('is not offered to members who could not send it', async () => {
     open('designer', campaignEmail);
     await screen.findByText('View only');

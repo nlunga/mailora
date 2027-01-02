@@ -247,6 +247,8 @@ describe('schema guards', () => {
       platform_settings: ['SELECT'],
       platform_errors: ['INSERT'],
       billing_invoices: ['INSERT', 'SELECT'],
+      // Added to, never changed: the app cannot hand back used tests (AUD-614).
+      test_send_usage: ['INSERT', 'SELECT'],
       organisations: ['DELETE', 'INSERT', 'SELECT'],
       users: ['DELETE', 'INSERT'],
     };

@@ -2104,3 +2104,25 @@ them sound.
   person chooses during a run.
 
 The fixes were verified by tests and mutation checks, but not re-reviewed.
+
+## 2027-01-02: Test emails from the builder (migrations 0057 and 0058)
+
+### Independent review
+
+Changes required: one P2 and three P4s, recorded as AUD-614 to AUD-617. The reviewer probed
+recipients, permissions, tenant isolation, concurrent requests, changes made during the render and
+merge tags in the subject, and found them sound.
+
+- **AUD-614 (P2), fixed:** usage is counted from a record that outlives what was tested. The
+  campaign route had the same gap before this change.
+- **AUD-615 and AUD-616 (P4), fixed; AUD-617 (P4), partly fixed** (a result that arrives while the
+  dialog is closed is not shown on reopening). The menu item's guard during a restore has no test of its own.
+- **Test gaps, closed:** concurrent requests across both routes, a design deleted or a role changed
+  during the render, and merge tags in a design's name.
+
+### Re-review of the fixes
+
+Approved with follow-ups, by the same reviewer: repeated create, test and delete through both routes,
+with the purge running, stopped at 30. Left open: the rest of AUD-617. Accepted: tests sent through
+the previous release while an update or rollback is in progress are not counted (at most one extra
+hour's allowance).

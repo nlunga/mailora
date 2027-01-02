@@ -118,7 +118,8 @@ organisation, so test sends cannot be used to mail arbitrary addresses.
   by the app role) from the hourly cleanup job.
 - Limit: 30 test emails per organisation per hour, counted under the organisation's limit lock.
 - Added 2027-01-02: `POST /api/designs/:id/test` sends a saved design or template in the same way,
-  under the same rules and limit, with `templates:write` and the design's name as the subject.
+  under the same rules and limit, with `templates:write` and the design's name as the subject. The limit is counted from `test_send_usage`, because test
+  sends are deleted with their campaign or design (AUD-614).
 
 ### 8. Limits
 

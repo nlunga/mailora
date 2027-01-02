@@ -91,6 +91,7 @@ erDiagram
   campaigns ||--o| campaign_stats : "rolled up"
   campaigns ||--o{ campaign_test_sends : ""
   email_designs ||--o{ campaign_test_sends : ""
+  organisations ||--o{ test_send_usage : ""
   sending_domains }o--|| organisations : "DKIM keys"
 ```
 

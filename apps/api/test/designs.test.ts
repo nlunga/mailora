@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DESIGN_LIMITS,
   starterDocument,
@@ -10,6 +10,7 @@ import {
 import { sql } from 'drizzle-orm';
 import { withTenant } from '../src/db/tenant.js';
 import { handleCampaignTestEmail } from '../src/jobs/campaigns.js';
+import { purgeOldCampaignTestSends } from '../src/jobs/session-cleanup.js';
 import { QUEUES, type CampaignTestEmailJob } from '../src/jobs/queue.js';
 import {
   MemoryMailer,
@@ -385,13 +386,135 @@ describe('test emails from the builder', () => {
     expect(owned.json().error.code).toBe('CAMPAIGN_EMAIL');
 
     await ctx.owner.query(
-      `insert into campaign_test_sends (organisation_id, campaign_id, user_ids, subject)
-       select $1, $2, array[$3::uuid], 's' from generate_series(1, 30)`,
-      [t.orgId, campaignId, t.userId],
+      `insert into test_send_usage (organisation_id, recipients)
+       select $1, 5 from generate_series(1, 5)`,
+      [t.orgId],
+    );
+    const viaCampaign = await t.api('POST', `/api/campaigns/${campaignId}/test`, {
+      userIds: [t.userId],
+    });
+    expect(viaCampaign.json()).toEqual({ sent: 1, remaining: 4 });
+    const viaDesign = await t.api('POST', `/api/designs/${id}/test`, { userIds: [t.userId] });
+    expect(viaDesign.json()).toEqual({ sent: 1, remaining: 3 });
+    await ctx.owner.query(
+      `insert into test_send_usage (organisation_id, recipients) values ($1, 3)`,
+      [t.orgId],
     );
     const limited = await t.api('POST', `/api/designs/${id}/test`, { userIds: [t.userId] });
     expect(limited.statusCode).toBe(429);
     expect(limited.json().error.code).toBe('TEST_LIMIT');
+  });
+
+  it.each(['designs', 'campaigns'])(
+    'does not give tests back when what was tested is deleted (%s, AUD-614)',
+    async (route) => {
+      const t = await tenant();
+      const source = await create(t);
+      const remaining: number[] = [];
+      for (let i = 0; i < 2; i++) {
+        const made = await t.api('POST', `/api/${route}`, {
+          name: 'Throwaway',
+          ...(route === 'campaigns' && { source: { type: 'design', id: source } }),
+        });
+        const { id } = made.json<{ id: string }>();
+        const res = await t.api('POST', `/api/${route}/${id}/test`, { userIds: [t.userId] });
+        expect(res.statusCode, res.body).toBe(202);
+        remaining.push(res.json<{ remaining: number }>().remaining);
+        expect((await t.api('DELETE', `/api/${route}/${id}`)).statusCode).toBe(204);
+      }
+      expect(remaining).toEqual([29, 28]);
+      // An hour later they no longer count; after a day the record is deleted.
+      await ctx.owner.query(
+        `update test_send_usage set created_at = now() - interval '61 minutes'`,
+      );
+      const later = await t.api('POST', `/api/designs/${source}/test`, { userIds: [t.userId] });
+      expect(later.json()).toEqual({ sent: 1, remaining: 29 });
+      await ctx.owner.query(
+        `update test_send_usage set created_at = now() - interval '25 hours'
+          where created_at < now() - interval '1 hour'`,
+      );
+      await purgeOldCampaignTestSends(ctx.app.db);
+      const left = await ctx.owner.query(`select recipients from test_send_usage`);
+      expect(left.rows).toEqual([{ recipients: 1 }]);
+    },
+  );
+
+  it('keeps to the limit when both routes are used at the same moment', async () => {
+    const t = await tenant();
+    const id = await create(t);
+    const campaignId = (
+      await t.api('POST', '/api/campaigns', { name: 'Launch', source: { type: 'design', id } })
+    ).json<{ id: string }>().id;
+    await ctx.owner.query(
+      `insert into test_send_usage (organisation_id, recipients)
+       select $1, 1 from generate_series(1, 28)`,
+      [t.orgId],
+    );
+    // Different people: one render per person at a time.
+    const people = [t];
+    for (const name of ['Bob', 'Cy', 'Di', 'Ed', 'Flo']) {
+      const p = await tenant(name);
+      await ctx.owner.query(
+        `insert into memberships (organisation_id, user_id, role) values ($1, $2, 'admin')`,
+        [t.orgId, p.userId],
+      );
+      await ctx.owner.query(`update sessions set active_organisation_id = $1 where user_id = $2`, [
+        t.orgId,
+        p.userId,
+      ]);
+      people.push(p);
+    }
+    const results = await Promise.all(
+      people.map((p, i) =>
+        p.api('POST', i % 2 ? `/api/designs/${id}/test` : `/api/campaigns/${campaignId}/test`, {
+          userIds: [p.userId],
+        }),
+      ),
+    );
+    expect(results.map((r) => r.statusCode).sort()).toEqual([202, 202, 429, 429, 429, 429]);
+    expect(await testJobs()).toHaveLength(2);
+  });
+
+  it.each([
+    [
+      'the design is deleted',
+      404,
+      (_: Tenant, id: string) => [`delete from email_designs where id = $1`, id],
+    ],
+    [
+      'the sender loses the right to edit',
+      403,
+      (t: Tenant) => [`update memberships set role = 'analyst' where user_id = $1`, t.userId],
+    ],
+  ] as const)('sends nothing when %s during the render', async (_what, status, change) => {
+    const t = await tenant();
+    const id = await create(t);
+    const render = ctx.app.renderer.render.bind(ctx.app.renderer);
+    const spy = vi.spyOn(ctx.app.renderer, 'render').mockImplementation(async (...args) => {
+      const result = await render(...args);
+      const [query, param] = change(t, id);
+      await ctx.owner.query(query!, [param]);
+      return result;
+    });
+    try {
+      const res = await t.api('POST', `/api/designs/${id}/test`, { userIds: [t.userId] });
+      expect(res.statusCode, res.body).toBe(status);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await testJobs()).toHaveLength(0);
+    const used = await ctx.owner.query(`select 1 from test_send_usage`);
+    expect(used.rows).toHaveLength(0);
+  });
+
+  it("fills merge tags in a design's name with the recipient's own details", async () => {
+    const t = await tenant();
+    const id = await create(t, { name: 'For {{contact.first_name|you}} at {{contact.email}}' });
+    await t.api('POST', `/api/designs/${id}/test`, { userIds: [t.userId] });
+    const mailer = new MemoryMailer();
+    const [job] = await testJobs();
+    await handleCampaignTestEmail({ db: ctx.database.db, mailer, appOrigin: ORIGIN }, job!);
+    expect(mailer.last(t.email).subject).toBe(`[Test] For Alice at ${t.email}`);
   });
 
   it('drops a waiting test when its design is deleted', async () => {

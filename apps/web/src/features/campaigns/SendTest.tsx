@@ -10,20 +10,17 @@ import { Checkbox } from '../../components/ui/Checkbox';
 import { Dialog } from '../../components/ui/Dialog';
 import { useSession } from '../auth/session';
 import { useMembers } from '../organisations/team-api';
-import { useSendTest, type TestSource } from './api';
+import type { useSendTest } from './api';
 
 export function SendTestForm({
-  source,
-  beforeSend,
+  send,
 }: {
-  source: TestSource;
-  /** Runs first, e.g. to save the latest changes; a rejection stops the send and is shown. */
-  beforeSend?: () => Promise<unknown>;
+  /** Held by the caller, so a send in progress still shows if this is closed and reopened. */
+  send: ReturnType<typeof useSendTest>;
 }) {
   const session = useSession();
   const members = useMembers(session.activeOrganisation?.id);
   const [selected, setSelected] = useState<string[]>([session.user.id]);
-  const send = useSendTest(source, beforeSend);
   const list = members.data?.members ?? [];
   const full = selected.length >= CAMPAIGN_LIMITS.testRecipients;
   return (
@@ -68,18 +65,16 @@ export function SendTestForm({
 }
 
 export function SendTestDialog({
-  source,
-  beforeSend,
+  send,
   onClose,
 }: {
-  source: TestSource;
-  beforeSend: () => Promise<unknown>;
+  send: ReturnType<typeof useSendTest>;
   onClose: () => void;
 }) {
   return (
     <Dialog title="Send a test" onClose={onClose}>
       <div className="flex flex-col gap-3">
-        <SendTestForm source={source} beforeSend={beforeSend} />
+        <SendTestForm send={send} />
       </div>
     </Dialog>
   );

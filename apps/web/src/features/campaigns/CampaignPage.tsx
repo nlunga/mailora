@@ -44,6 +44,7 @@ import {
   useDuplicateCampaign,
   useScheduleCampaign,
   useUpdateCampaign,
+  useSendTest,
 } from './api';
 import { STATUS_TONES, formatWhen } from './CampaignsPage';
 import { SendTestForm } from './SendTest';
@@ -922,10 +923,11 @@ function ChecksCard({ check }: { check: ReturnType<typeof useCampaignCheck> }) {
 }
 
 function TestCard({ campaignId }: { campaignId: string }) {
+  const send = useSendTest({ type: 'campaign', id: campaignId });
   return (
     <Card className="flex flex-col gap-3 p-5">
       <h2 className="text-base font-semibold text-ink-900">Send a test</h2>
-      <SendTestForm source={{ type: 'campaign', id: campaignId }} />
+      <SendTestForm send={send} />
     </Card>
   );
 }

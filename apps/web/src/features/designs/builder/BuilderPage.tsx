@@ -32,6 +32,7 @@ import { cn } from '../../../lib/cn';
 import { useMenuKeyboard } from '../../../lib/use-menu-keyboard';
 import { timeAgo } from '../../../lib/time';
 import { useCan, useSession } from '../../auth/session';
+import { useSendTest } from '../../campaigns/api';
 import { SendTestDialog } from '../../campaigns/SendTest';
 import { useCustomFields } from '../../contacts/api';
 import { Dialog } from '../../../components/ui/Dialog';
@@ -201,6 +202,21 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
     save: useCallback((input) => saveDesign(design.id, input), [design.id]),
     enabled: !readOnly,
   });
+
+  // Held here, not in the dialog: closing the dialog mid-send must not hide the
+  // send, or reopening it would invite sending twice.
+  const testSend = useSendTest(
+    design.campaign
+      ? { type: 'campaign', id: design.campaign.id }
+      : { type: 'design', id: design.id },
+    // The server sends the saved email, so save the latest changes first.
+    autosave.settle,
+  );
+  const openSendTest = () => {
+    // The last result is old news; a send still in progress is not.
+    if (!testSend.isPending) testSend.reset();
+    setSendingTest(true);
+  };
 
   const selectIssue = useCallback((issue: EmailIssue) => {
     const selection: Selection = issue.blockId
@@ -456,53 +472,54 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
               >
                 History
               </Button>
-              {!readOnly && (
-                <MoreMenu
-                  items={[
-                    ...(canTest
-                      ? [
-                          {
-                            label: 'Send test',
-                            hint: 'To members of your organisation',
-                            onSelect: () => setSendingTest(true),
-                          },
-                        ]
-                      : []),
-                    ...(isTemplate
-                      ? [
-                          {
-                            label: 'Template details',
-                            hint: 'Category and description',
-                            onSelect: () => {
-                              setMode('edit');
-                              setPanel('details');
-                              setMobilePanel('inspector');
+              {(!readOnly || canTest) && (
+                // View only: just the test, which has its own button on wide screens.
+                <span className={cn(readOnly && 'lg:hidden')}>
+                  <MoreMenu
+                    items={[
+                      ...(canTest
+                        ? [
+                            {
+                              label: 'Send test',
+                              hint: 'To members of your organisation',
+                              disabled: restoring,
+                              onSelect: openSendTest,
                             },
-                          },
-                          {
-                            label: 'Create an email from this template',
-                            onSelect: () => void emailFromTemplate(),
-                          },
-                        ]
-                      : [
-                          {
-                            label: 'Save as template',
-                            hint: 'Keep a copy as a starting point',
-                            onSelect: () => setSavingAsTemplate(true),
-                          },
-                        ]),
-                  ]}
-                />
+                          ]
+                        : []),
+                      ...(readOnly
+                        ? []
+                        : isTemplate
+                          ? [
+                              {
+                                label: 'Template details',
+                                hint: 'Category and description',
+                                onSelect: () => {
+                                  setMode('edit');
+                                  setPanel('details');
+                                  setMobilePanel('inspector');
+                                },
+                              },
+                              {
+                                label: 'Create an email from this template',
+                                onSelect: () => void emailFromTemplate(),
+                              },
+                            ]
+                          : [
+                              {
+                                label: 'Save as template',
+                                hint: 'Keep a copy as a starting point',
+                                onSelect: () => setSavingAsTemplate(true),
+                              },
+                            ]),
+                    ]}
+                  />
+                </span>
               )}
               {/* On narrow screens it is in the More actions menu only. */}
               {canTest && (
                 <span className="hidden lg:inline-flex">
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    disabled={restoring}
-                    onClick={() => setSendingTest(true)}
-                  >
+                  <Button variant="secondary" size="sm" disabled={restoring} onClick={openSendTest}>
                     Send test
                   </Button>
                 </span>
@@ -651,18 +668,7 @@ function Builder({ design, initialDoc }: { design: DesignDetail; initialDoc: Ema
             )}
           </div>
         </div>
-        {sendingTest && (
-          <SendTestDialog
-            source={
-              design.campaign
-                ? { type: 'campaign', id: design.campaign.id }
-                : { type: 'design', id: design.id }
-            }
-            // The server sends the saved email, so save the latest changes first.
-            beforeSend={autosave.settle}
-            onClose={() => setSendingTest(false)}
-          />
-        )}
+        {sendingTest && <SendTestDialog send={testSend} onClose={() => setSendingTest(false)} />}
         {savingAsTemplate && (
           <SaveAsTemplateDialog
             defaultName={validName}
@@ -822,7 +828,7 @@ function SaveAsTemplateDialog({
 function MoreMenu({
   items,
 }: {
-  items: Array<{ label: string; hint?: string; onSelect: () => void }>;
+  items: Array<{ label: string; hint?: string; disabled?: boolean; onSelect: () => void }>;
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -859,7 +865,8 @@ function MoreMenu({
               key={item.label}
               type="button"
               role="menuitem"
-              className="block w-full rounded px-3 py-2 text-left text-sm text-ink-800 hover:bg-ink-50"
+              className="block w-full rounded px-3 py-2 text-left text-sm text-ink-800 hover:bg-ink-50 disabled:text-ink-400"
+              disabled={item.disabled}
               onClick={() => {
                 setOpen(false);
                 item.onSelect();

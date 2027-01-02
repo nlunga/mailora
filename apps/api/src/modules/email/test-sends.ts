@@ -14,7 +14,7 @@ import {
 } from '@mailora/shared';
 import { socialIconBaseUrl } from '../../config.js';
 import type { Transaction } from '../../db/client.js';
-import { campaignTestSends, memberships } from '../../db/schema/index.js';
+import { campaignTestSends, memberships, testSendUsage } from '../../db/schema/index.js';
 import { QUEUES, type CampaignTestEmailJob } from '../../jobs/queue.js';
 import { transactionExecutor } from '../../jobs/tx-executor.js';
 import { recordAudit } from '../../lib/audit.js';
@@ -95,6 +95,7 @@ export async function sendTestEmail(
       await lockForLimit(tx, organisationId, 'campaign_tests');
       const used = await testEmailsThisHour(tx, organisationId);
       if (used + userIds.length > CAMPAIGN_LIMITS.testEmailsPerHour) throw testLimit();
+      await tx.insert(testSendUsage).values({ organisationId, recipients: userIds.length });
       const [row] = await tx
         .insert(campaignTestSends)
         .values({
@@ -125,16 +126,17 @@ export async function sendTestEmail(
   );
 }
 
+/** From the usage record, which outlives the tests' campaign or design (AUD-614). */
 async function testEmailsThisHour(tx: Transaction, organisationId: string): Promise<number> {
   const [row] = await tx
     .select({
-      n: sql<number>`coalesce(sum(cardinality(${campaignTestSends.userIds})), 0)`.mapWith(Number),
+      n: sql<number>`coalesce(sum(${testSendUsage.recipients}), 0)`.mapWith(Number),
     })
-    .from(campaignTestSends)
+    .from(testSendUsage)
     .where(
       and(
-        eq(campaignTestSends.organisationId, organisationId),
-        sql`${campaignTestSends.createdAt} > now() - interval '1 hour'`,
+        eq(testSendUsage.organisationId, organisationId),
+        sql`${testSendUsage.createdAt} > now() - interval '1 hour'`,
       ),
     );
   return row?.n ?? 0;
