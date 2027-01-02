@@ -61,6 +61,24 @@ What staging cannot show:
   them. Paystack cannot reach a private machine with its webhooks.
 - **Let's Encrypt**, delivery to real inboxes and customers' tracking domains need a public server.
 
+### Real email from staging
+
+To see an email in a real inbox, a platform administrator can turn on **Real email** in the admin
+portal for up to 24 hours. Every email then goes to the test inbox **and** to its real recipient. Add
+your provider's details to `deploy/local/mailora.env` first, then run the script again:
+
+```bash
+STAGING_LIVE_EMAIL=true
+STAGING_LIVE_SMTP_HOST=smtp.example.com
+STAGING_LIVE_SMTP_PORT=587
+STAGING_LIVE_SMTP_USER=...
+STAGING_LIVE_SMTP_PASSWORD=...
+STAGING_LIVE_MAIL_FROM="Mailora staging <no-reply@example.com>"
+```
+
+These lines send nothing by themselves
+([Platform administration](../user-manual/platform-administration.md#real-email-from-a-staging-server)).
+
 ## Production
 
 Have ready:

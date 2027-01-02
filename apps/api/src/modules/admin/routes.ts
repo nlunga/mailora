@@ -12,6 +12,7 @@ import { z } from 'zod';
 import {
   adminCodeSchema,
   assignPlanSchema,
+  liveEmailOnSchema,
   organisationStatusSchema,
   reasonSchema,
   updatePlanSchema,
@@ -24,6 +25,8 @@ import {
   type AdminPlan,
   type AdminSessionState,
   type AdminUserRow,
+  type LiveEmailStatus,
+  type LiveEmailWindow,
   type OrganisationStatusResult,
   updateSettingSchema,
 } from '@mailora/shared';
@@ -92,6 +95,20 @@ function decodeCursor(cursor: string | undefined): { createdAt: string; id: stri
 }
 
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
+
+/** The answer to an authenticator code the database did not accept. */
+function codeRefused(outcome: string | undefined): AppError {
+  if (outcome === 'throttled') {
+    return new AppError(429, 'RATE_LIMITED', 'Too many wrong codes. Try again in 15 minutes.');
+  }
+  return new AppError(
+    401,
+    'INVALID_CODE',
+    outcome === 'used'
+      ? 'That code was already used. Wait for the next one.'
+      : 'That code is not right. Check the time on your phone.',
+  );
+}
 
 /** Campaigns that suspension paused carry on where they stopped. */
 async function resumeSuspendedCampaigns(app: FastifyInstance, organisationId: string) {
@@ -221,26 +238,10 @@ async function registerAdminRoutes(app: FastifyInstance, billing: BillingDeps): 
               ${hashToken(token)}, ${code}, ${meta.ipAddress ?? ''},
               ${meta.userAgent})`,
       );
-      switch (result?.outcome) {
-        case 'ok':
-          // The cookie outlives idle expiry; the database enforces both limits.
-          setAdminCookie(reply, token, new Date(Date.now() + 8 * 3600_000));
-          return { isAdmin: true, active: true, expiresAt: iso(result.session_expires_at) };
-        case 'throttled':
-          throw new AppError(429, 'RATE_LIMITED', 'Too many wrong codes. Try again in 15 minutes.');
-        case 'used':
-          throw new AppError(
-            401,
-            'INVALID_CODE',
-            'That code was already used. Wait for the next one.',
-          );
-        default:
-          throw new AppError(
-            401,
-            'INVALID_CODE',
-            'That code is not right. Check the time on your phone.',
-          );
-      }
+      if (result?.outcome !== 'ok') throw codeRefused(result?.outcome);
+      // The cookie outlives idle expiry; the database enforces both limits.
+      setAdminCookie(reply, token, new Date(Date.now() + 8 * 3600_000));
+      return { isAdmin: true, active: true, expiresAt: iso(result.session_expires_at) };
     },
   );
 
@@ -521,6 +522,59 @@ async function registerAdminRoutes(app: FastifyInstance, billing: BillingDeps): 
     );
     app.platformSettings.invalidate();
     reply.code(204);
+  });
+
+  // ---- Real email from a staging server (ADR-0038) ----
+  const liveEmailStatus = async (
+    token: string,
+    call: Awaited<ReturnType<typeof requireAdmin>>['call'],
+  ): Promise<LiveEmailStatus> => {
+    const { STAGING_LIVE_EMAIL: available, STAGING_LIVE_SMTP_HOST: relay } = app.config;
+    if (!available) return { available, relay: null, active: false, window: null };
+    const [row] = await call<{ s: { active: boolean; window: LiveEmailWindow | null } }>(
+      sql`select app_admin_live_email(${token}) as s`,
+    );
+    return { available, relay: relay ?? null, active: row!.s.active, window: row!.s.window };
+  };
+
+  app.get('/api/admin/live-email', adminLimit, async (request) => {
+    const { token, call } = await requireAdmin(request);
+    return liveEmailStatus(token, call);
+  });
+
+  app.post(
+    '/api/admin/live-email',
+    {
+      config: { rateLimit: { max: app.config.AUTH_RATE_LIMIT_PER_MINUTE, timeWindow: '1 minute' } },
+    },
+    async (request) => {
+      const { token, call } = await requireAdmin(request);
+      const input = parseInput(liveEmailOnSchema, request.body);
+      if (!app.config.STAGING_LIVE_EMAIL) {
+        throw new AppError(404, 'NOT_FOUND', 'Not found.');
+      }
+      if (!app.config.STAGING_LIVE_SMTP_HOST) {
+        throw new AppError(
+          409,
+          'LIVE_EMAIL_NOT_SET_UP',
+          'This server has no email provider for real email yet.',
+        );
+      }
+      // The database checks the code and the length of the period itself.
+      const [row] = await call<{ outcome: string }>(
+        sql`select app_admin_live_email_open(${token}, ${input.code}, ${input.minutes}::integer,
+              ${input.reason}) as outcome`,
+      );
+      if (row?.outcome !== 'ok') throw codeRefused(row?.outcome);
+      return liveEmailStatus(token, call);
+    },
+  );
+
+  // Turning off asks for nothing: it must never be hard.
+  app.delete('/api/admin/live-email', adminLimit, async (request) => {
+    const { token, call } = await requireAdmin(request);
+    await call(sql`select app_admin_live_email_close(${token})`);
+    return liveEmailStatus(token, call);
   });
 
   app.get('/api/admin/audit', adminLimit, async (request): Promise<{ data: AdminAuditEntry[] }> => {

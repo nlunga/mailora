@@ -1695,6 +1695,31 @@ The fixes were verified by tests and mutation checks, but not re-reviewed.
 
 Not done yet.
 
+## 2027-01-02: Real email from a staging server (ADR-0038, migration 0056)
+
+### Self-review
+
+- **Found sound:** the code check follows the portal sign-in's rules and shares its count of wrong
+  codes; the app role has no privilege on the table; the 24-hour limit is a table constraint; the
+  database is asked before every message, and no copy goes out if it cannot answer.
+- **AUD-609 (P2), fixed:** a hung relay could collect copies and send them after real email was off.
+- **AUD-610 (P3), fixed:** the worker refuses the live relay as the usual SMTP server.
+- **AUD-611 (P4), fixed:** wording of unconfirmed copies; order of the manual's page.
+- **Found while testing, not part of this change:** AUD-612 and AUD-613 (P3), both in tests, fixed.
+- **Mutation checks of the fixes:** 3 of 3 caught.
+- **Not tested:** a real provider.
+
+### Checks executed
+
+On a server with 2 cores and 2 GB, the suites in parts: shared 149, email 36, web 315, API 1,016
+(2 opt-in skips); lint, type checks, build, both documentation builds, no schema drift, `npm audit`
+with nothing high; `npm run e2e` 68 passed, 6 skipped by design. Tests that timed out while parts ran
+side by side passed when run alone; one, which parses 1.5 million lines, needed a longer limit.
+
+### Independent review
+
+Not done yet. The change can send email to real people and should have one before release.
+
 ## 2026-12-28: Interface redesign, custom tracking domains (ADR-0037, migration 0055), AUD-092 and AUD-193
 
 ### Self-review

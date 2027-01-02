@@ -21,7 +21,13 @@ import {
 } from './delivery/ses-configuration-sets.js';
 import { secretBoxFromConfig } from './lib/secret-box.js';
 import { createExportStore } from './lib/storage/exports.js';
-import { deliveryProviderConfig, loadWorkerConfig, mailTransportConfig } from './jobs/config.js';
+import {
+  deliveryProviderConfig,
+  liveEmailRelayConfig,
+  loadWorkerConfig,
+  mailTransportConfig,
+} from './jobs/config.js';
+import { withLiveCopies } from './delivery/live-email.js';
 import { createMailer } from './mail/mailer.js';
 import { startWorker } from './jobs/worker.js';
 import { serializeError } from './lib/log-serializers.js';
@@ -79,10 +85,22 @@ if (config.SES_REGION && sesSets.some(Boolean)) {
   }
 }
 
-const mailer = createMailer(mailTransportConfig(config), logger);
 // Campaign delivery: the provider and a render worker that starts on first
 // use and is released when idle (ADR-0006).
-const provider = await createDeliveryProvider(deliveryProviderConfig(config));
+const usual = {
+  mailer: createMailer(mailTransportConfig(config), logger),
+  provider: await createDeliveryProvider(deliveryProviderConfig(config)),
+};
+// Staging only: while an administrator has real email on, each message the
+// catcher took also goes to the real recipient (ADR-0038).
+const liveRelay = liveEmailRelayConfig(config);
+const { mailer, provider } = liveRelay
+  ? withLiveCopies(database.db, usual, {
+      provider: await createDeliveryProvider(liveRelay.smtp),
+      mailer: createMailer({ ...liveRelay.smtp, from: liveRelay.from }, logger),
+      log: logger,
+    })
+  : usual;
 const renderer = createRenderPool({ maxHeapMb: config.EMAIL_RENDER_MAX_HEAP_MB });
 logger.info(
   { provider: provider.name, ratePerSecond: config.DELIVERY_RATE_PER_SECOND },

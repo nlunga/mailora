@@ -11,6 +11,7 @@ import type {
   AdminSessionState,
   AdminSettings,
   AdminUserRow,
+  LiveEmailStatus,
   OrganisationStatusResult,
   PlanKey,
   PlatformStatus,
@@ -319,6 +320,25 @@ export function useUpdateSetting<K extends keyof AdminSettings>(key: K) {
     [['settings']],
   );
 }
+
+/** Real email from a staging server (ADR-0038). */
+export const useLiveEmail = () =>
+  useAdminQuery<LiveEmailStatus>(['live-email'], '/api/admin/live-email', {
+    refetchInterval: 30_000,
+  });
+
+export const useLiveEmailOn = () =>
+  useAdminMutation(
+    (body: { minutes: number; reason: string; confirm: string; code: string }) =>
+      adminApi<LiveEmailStatus>('/api/admin/live-email', { method: 'POST', body }),
+    [['live-email']],
+  );
+
+export const useLiveEmailOff = () =>
+  useAdminMutation(
+    () => adminApi<LiveEmailStatus>('/api/admin/live-email', { method: 'DELETE' }),
+    [['live-email']],
+  );
 
 export function useAudit(organisationId: string | undefined, platformOnly: boolean) {
   const queryClient = useQueryClient();

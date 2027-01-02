@@ -201,6 +201,41 @@ export interface AdminSettings {
   signups: { enabled: boolean };
 }
 
+/** How long a staging server may send real email, in minutes (ADR-0038). */
+export const LIVE_EMAIL_MINUTES = [15, 60, 240, 1440] as const;
+/** Typed in full to turn real email on. */
+export const LIVE_EMAIL_PHRASE = 'SEND REAL EMAIL';
+
+export const liveEmailOnSchema = adminCodeSchema.extend({
+  minutes: z
+    .number()
+    .refine((v) => (LIVE_EMAIL_MINUTES as readonly number[]).includes(v), 'Choose how long.'),
+  confirm: z.string().refine((v) => v === LIVE_EMAIL_PHRASE, `Type ${LIVE_EMAIL_PHRASE}.`),
+  reason,
+});
+
+export interface LiveEmailWindow {
+  openedAt: string;
+  expiresAt: string;
+  /** Set when an administrator turned it off before it expired. */
+  closedAt: string | null;
+  openedBy: string | null;
+  reason: string;
+  sent: number;
+  failed: number;
+  lastFailure: string | null;
+}
+
+export interface LiveEmailStatus {
+  /** This is a staging server (`STAGING_LIVE_EMAIL=true`). */
+  available: boolean;
+  /** The SMTP server for real copies, or null when none is set up. */
+  relay: string | null;
+  active: boolean;
+  /** The window that is open, or else the last one. */
+  window: LiveEmailWindow | null;
+}
+
 export interface AdminPage<T> {
   data: T[];
   nextCursor: string | null;
@@ -223,4 +258,6 @@ export const ADMIN_ACTION_LABELS: Record<string, string> = {
   'admin.plan_updated': 'Changed a plan',
   'admin.setting_changed': 'Changed a setting',
   'admin.domain_released': 'Released a sending domain',
+  'admin.live_email_on': 'Turned real email on (staging)',
+  'admin.live_email_off': 'Turned real email off (staging)',
 };

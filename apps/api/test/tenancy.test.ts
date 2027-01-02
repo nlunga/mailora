@@ -225,6 +225,8 @@ describe('schema guards', () => {
     const expected: Record<string, string[]> = {
       admin_sessions: [],
       platform_admins: [],
+      // Real email from a staging server (ADR-0038): functions only.
+      live_email_windows: [],
       // Two-factor secrets and recovery-code hashes: functions only (slice 22b).
       user_mfa: [],
       // Kept by triggers (AUD-337): read only.

@@ -193,7 +193,9 @@ describe('CampaignPage', () => {
   });
 
   it('is read-only once scheduled, and for members who cannot edit campaigns', async () => {
-    open('campaign_manager', detail({ status: 'scheduled', scheduledAt: '2027-01-01T09:00:00Z' }));
+    // Always ahead: a fixed date passed on 2027-01-01 and failed this test (AUD-612).
+    const inAnHour = new Date(Date.now() + 3_600_000).toISOString();
+    open('campaign_manager', detail({ status: 'scheduled', scheduledAt: inAnHour }));
     expect(await screen.findByText(/Unschedule it to make changes/)).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Subject' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: /Send campaign/ })).not.toBeInTheDocument();

@@ -101,6 +101,19 @@ Verification, password reset, invitations and admin alerts.
 | `SMTP_SECURE`                | `false` | `true` for implicit TLS on 465; otherwise STARTTLS is required in production             |
 | `SMTP_USER`, `SMTP_PASSWORD` | —       | Provider credentials                                                                     |
 
+### Real email from a staging server (API and worker, ADR-0038)
+
+Never on the live site. These alone send nothing: an administrator turns real email on in the
+portal, for 24 hours at most.
+
+| Variable                              | Default | Meaning                                                                                |
+| ------------------------------------- | ------- | -------------------------------------------------------------------------------------- |
+| `STAGING_LIVE_EMAIL`                  | `false` | `true` marks a staging server and shows the control; refused with a live Paystack key  |
+| `STAGING_LIVE_SMTP_HOST`, `_PORT`     | —, 587  | The provider's SMTP server for real copies; without it the control cannot be turned on |
+| `STAGING_LIVE_SMTP_SECURE`            | `false` | `true` for implicit TLS on 465; otherwise STARTTLS is required                         |
+| `STAGING_LIVE_SMTP_USER`, `_PASSWORD` | —       | Provider credentials                                                                   |
+| `STAGING_LIVE_MAIL_FROM`              | —       | Sender of real sign-up and password emails; required with a host                       |
+
 ### Campaign delivery (worker; the API reads the provider and rate)
 
 | Variable                                                       | Default   | Meaning                                                                                                                            |

@@ -100,6 +100,7 @@ export const router = createBrowserRouter([
           { path: 'users', element: page(() => import('./features/admin/UsersPage')) },
           { path: 'plans', element: page(() => import('./features/admin/PlansPage')) },
           { path: 'settings', element: page(() => import('./features/admin/SettingsPage')) },
+          { path: 'live-email', element: page(() => import('./features/admin/LiveEmailPage')) },
           { path: 'audit', element: page(() => import('./features/admin/AuditPage')) },
         ],
       },

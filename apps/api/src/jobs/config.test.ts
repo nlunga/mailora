@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { deliveryProviderConfig, loadWorkerConfig, mailTransportConfig } from './config.js';
+import {
+  deliveryProviderConfig,
+  liveEmailRelayConfig,
+  loadWorkerConfig,
+  mailTransportConfig,
+} from './config.js';
+import { loadConfig } from '../config.js';
 import { bounceMailboxUrl, headerValues, readText } from './bounce-mailbox.js';
 
 const base = {
@@ -358,4 +364,54 @@ describe('bounce mailbox reading (ADR-0031)', () => {
     }
     expect((await readText(endless(), 4096)).length).toBe(4096);
   });
+});
+
+describe('real email from a staging server (ADR-0038)', () => {
+  const staging = {
+    ...base,
+    ...delivery,
+    NODE_ENV: 'production',
+    SMTP_HOST: 'mailpit',
+    PAYSTACK_SECRET_KEY: 'sk_test_0123456789abcdef0123',
+    PAYSTACK_ALLOW_TEST_KEY: 'true',
+    STAGING_LIVE_EMAIL: 'true',
+    STAGING_LIVE_SMTP_HOST: 'smtp.relay.example',
+    STAGING_LIVE_MAIL_FROM: 'Mailora <no-reply@staging.example.com>',
+  };
+
+  it('has no relay unless the server is marked as staging and names one', () => {
+    expect(
+      liveEmailRelayConfig(loadWorkerConfig({ ...staging, STAGING_LIVE_EMAIL: 'false' })),
+    ).toBeNull();
+    expect(
+      liveEmailRelayConfig(loadWorkerConfig({ ...staging, STAGING_LIVE_SMTP_HOST: '' })),
+    ).toBeNull();
+    expect(liveEmailRelayConfig(loadWorkerConfig(staging))).toMatchObject({
+      from: 'Mailora <no-reply@staging.example.com>',
+      smtp: { host: 'smtp.relay.example', port: 587, requireTLS: true },
+    });
+  });
+
+  it.each([
+    [
+      'a live Paystack key',
+      { PAYSTACK_SECRET_KEY: 'sk_live_0123456789abcdef0123' },
+      /live Paystack/,
+    ],
+    ['no sender', { STAGING_LIVE_MAIL_FROM: '' }, /STAGING_LIVE_MAIL_FROM/],
+    ['a localhost sender', { STAGING_LIVE_MAIL_FROM: 'M <a@localhost>' }, /STAGING_LIVE_MAIL_FROM/],
+    ['SES delivery', { DELIVERY_PROVIDER: 'ses', SES_REGION: 'eu-west-1' }, /DELIVERY_PROVIDER/],
+  ])('refuses to start with %s, in the API and the worker', (_name, over, message) => {
+    expect(() => loadWorkerConfig({ ...staging, ...over })).toThrow(message);
+    expect(() => loadConfig({ ...staging, ...over })).toThrow(message);
+  });
+
+  it.each(['SMTP_HOST', 'DELIVERY_SMTP_HOST'])(
+    'refuses the live relay as the usual server (%s)',
+    (name) => {
+      expect(() => loadWorkerConfig({ ...staging, [name]: 'SMTP.relay.example' })).toThrow(
+        new RegExp(`\\b${name} must be the mail catcher`),
+      );
+    },
+  );
 });

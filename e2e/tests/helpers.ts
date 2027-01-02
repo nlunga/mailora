@@ -23,8 +23,10 @@ export async function registerViaUi(
 
 /** Open the main navigation on small screens; no-op on desktop. */
 export async function openNav(page: Page): Promise<void> {
-  const toggle = page.getByRole('button', { name: 'Open navigation' });
-  if (await toggle.isVisible()) await toggle.click();
+  // By width, not by looking for the button: before the page has rendered it is
+  // not there yet, and the menu would silently stay closed (AUD-613).
+  if (page.viewportSize()!.width >= 1024) return;
+  await page.getByRole('button', { name: 'Open navigation' }).click();
 }
 
 /** The organisation switcher currently on screen (sidebar or mobile drawer). */

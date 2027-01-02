@@ -7,7 +7,8 @@ import { Logo } from '../../components/ui/Logo';
 import { TextField } from '../../components/ui/TextField';
 import { cn } from '../../lib/cn';
 import { useSession } from '../auth/session';
-import { useAdminSession, useEnterAdmin, useLeaveAdmin } from './api';
+import { useAdminSession, useEnterAdmin, useLeaveAdmin, useLiveEmail } from './api';
+import { LiveEmailBanner } from './LiveEmailBanner';
 
 const NAV = [
   { to: '/admin', label: 'Overview', end: true },
@@ -70,10 +71,7 @@ function CodeForm() {
  * enforces all of this; the web app only decides what to show.
  */
 export function AdminLayout() {
-  const me = useSession();
   const session = useAdminSession();
-  const leave = useLeaveAdmin();
-  const navigate = useNavigate();
 
   if (session.isPending) return <FullPageLoading />;
   if (session.isError) {
@@ -90,6 +88,18 @@ export function AdminLayout() {
     return <FullPageMessage title="Page not found">That page doesn&apos;t exist.</FullPageMessage>;
   }
   if (!session.data.active) return <CodeForm />;
+  return <Portal />;
+}
+
+function Portal() {
+  const me = useSession();
+  const leave = useLeaveAdmin();
+  const navigate = useNavigate();
+  const liveEmail = useLiveEmail().data;
+  // Only a staging server has this page.
+  const nav = liveEmail?.available
+    ? [...NAV, { to: '/admin/live-email', label: 'Real email', end: false }]
+    : NAV;
 
   return (
     <div className="min-h-screen bg-ink-50 lg:pl-56">
@@ -100,7 +110,7 @@ export function AdminLayout() {
             <p className="text-xs text-ink-500">Platform administration</p>
           </div>
           <nav aria-label="Administration" className="flex flex-wrap gap-0.5 lg:flex-col">
-            {NAV.map((item) => (
+            {nav.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
@@ -136,6 +146,7 @@ export function AdminLayout() {
           You are in the platform admin portal. Everything you open or change here is recorded in
           the audit log.
         </Alert>
+        {liveEmail?.active && liveEmail.window && <LiveEmailBanner window={liveEmail.window} />}
         <Outlet />
       </main>
     </div>

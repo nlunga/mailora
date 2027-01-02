@@ -393,6 +393,13 @@
       "when": 1798452025712,
       "tag": "0055_tracking_domains",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1798557630099,
+      "tag": "0056_live_email",
+      "breakpoints": true
     }
   ]
 }

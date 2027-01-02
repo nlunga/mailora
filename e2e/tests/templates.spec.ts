@@ -48,7 +48,8 @@ test('brand kit, built-in template and saving an email as a template', async ({
   await expect(cards.first()).toContainText('Event invitation');
   await page.getByRole('button', { name: 'Preview Event invitation' }).click();
   const preview = page.getByRole('dialog', { name: 'Preview: Event invitation' });
-  await expect(preview.locator('iframe[title="Email preview"]')).toBeVisible();
+  // The first render starts the renderer, which takes a while on a small server.
+  await expect(preview.locator('iframe[title="Email preview"]')).toBeVisible({ timeout: 15_000 });
   await expect(
     preview.frameLocator('iframe[title="Email preview"]').getByText('An evening with Acme Ltd'),
   ).toBeVisible();

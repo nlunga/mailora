@@ -351,6 +351,11 @@ When adding a column to `users`, also add it to the column grant in `scripts/set
 - pgcrypto (`CREATE EXTENSION IF NOT EXISTS pgcrypto`) for `hmac`.
 - `SECURITY DEFINER` functions: `admin_session_check`, `admin_audit`, `admin_audit_user` and `admin_hotp` (internal, not executable by the app; the session check needs the transaction settings `mailora.admin_session`, and reads `mailora.admin_activity` and `mailora.client_ip`); `app_admin_session_open` (checks the code: `ok`, `invalid`, `used`, `throttled`), `_touch`, `_close`, `app_admin_is_admin`; reads `app_admin_overview`, `_organisations`, `_organisation`, `_users`, `_audit`, `_errors`, `_sending`; changes `app_admin_set_organisation_status`, `_assign_plan`, `_set_user_lock`, `_end_user_sessions`, `_update_plan`, `_update_setting`, `_release_domain`; for the worker `app_platform_admin_recipients`, `app_platform_error_count`, `app_platform_sending_health`, `app_purge_platform`. `app_due_automation_runs` and `app_due_webhook_deliveries` now join active organisations only.
 
+### Real email from a staging server (migration 0056, ADR-0038)
+
+- `live_email_windows`: `opened_by`, `reason`, `opened_at`, `expires_at` (a check allows 24 hours at most), `closed_at`, `closed_by`, `sent_count`, `failed_count`, `last_failure` (a short code). No privilege for `mailora_app`; RLS enabled with no policy.
+- `SECURITY DEFINER` functions: `admin_code_check` (internal: an authenticator code outside sign-in, by the rules of `app_admin_session_open`), `app_admin_live_email_open` (`ok`, `invalid`, `used`, `throttled`), `_close`, `app_admin_live_email` (status), and for the worker `app_live_email_window` (the open window or null, by the database's clock) and `app_live_email_result` (counts a copy).
+
 ## RLS policies
 
 Defined in `apps/api/drizzle/0001_row_level_security.sql`. Context comes from

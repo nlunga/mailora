@@ -241,6 +241,58 @@ export function billingProblems(config: {
   return problems;
 }
 
+/**
+ * Real copies of a staging server's email (ADR-0038); the API and the worker
+ * read the same variables. Nothing is sent by these alone: an administrator
+ * opens a limited period in the portal.
+ */
+export const liveEmailEnvShape = {
+  /** Marks a staging server, whose usual SMTP server is a mail catcher. */
+  STAGING_LIVE_EMAIL: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  STAGING_LIVE_SMTP_HOST: optionalText(253),
+  STAGING_LIVE_SMTP_PORT: z.preprocess(
+    emptyAsUnset,
+    z.coerce.number().int().min(1).max(65535).default(587),
+  ),
+  /** true = implicit TLS (port 465); otherwise STARTTLS. */
+  STAGING_LIVE_SMTP_SECURE: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+  STAGING_LIVE_SMTP_USER: optionalText(500),
+  STAGING_LIVE_SMTP_PASSWORD: optionalText(2000),
+  /** Sender of sign-up and password emails' real copies: an address the relay accepts. */
+  STAGING_LIVE_MAIL_FROM: optionalText(320),
+};
+
+/** Mistakes in those settings, refused everywhere. */
+export function liveEmailProblems(config: {
+  STAGING_LIVE_EMAIL: boolean;
+  STAGING_LIVE_SMTP_HOST?: string | undefined;
+  STAGING_LIVE_MAIL_FROM?: string | undefined;
+  PAYSTACK_SECRET_KEY?: string | undefined;
+  DELIVERY_PROVIDER: 'smtp' | 'ses';
+}): string[] {
+  if (!config.STAGING_LIVE_EMAIL) return [];
+  const problems: string[] = [];
+  if (config.PAYSTACK_SECRET_KEY?.startsWith('sk_live_')) {
+    problems.push('STAGING_LIVE_EMAIL is for staging: not with a live Paystack key');
+  }
+  if (config.DELIVERY_PROVIDER !== 'smtp') {
+    problems.push('STAGING_LIVE_EMAIL needs DELIVERY_PROVIDER=smtp (the mail catcher)');
+  }
+  if (
+    config.STAGING_LIVE_SMTP_HOST &&
+    !/@[^@\s>]+\.[^@\s>]+>?$/.test(config.STAGING_LIVE_MAIL_FROM ?? '')
+  ) {
+    problems.push('STAGING_LIVE_MAIL_FROM must be an address at your own domain');
+  }
+  return problems;
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   HOST: z.string().default('127.0.0.1'),
@@ -308,6 +360,7 @@ const envSchema = z.object({
   /** The file system the resource monitor reports on (ADR-0017). */
   MONITOR_DISK_PATH: z.string().min(1).default('/'),
   ...billingEnvShape,
+  ...liveEmailEnvShape,
   ...imageStorageEnvShape,
 });
 
@@ -325,7 +378,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       'Invalid environment configuration:\n  SESSION_ABSOLUTE_TTL_DAYS must be >= SESSION_TTL_DAYS',
     );
   }
-  const storageProblems = imageStorageProblems(parsed.data);
+  const storageProblems = [...imageStorageProblems(parsed.data), ...liveEmailProblems(parsed.data)];
   if (storageProblems.length > 0) {
     throw new Error(`Invalid environment configuration:\n  ${storageProblems.join('\n  ')}`);
   }

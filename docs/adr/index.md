@@ -43,3 +43,4 @@ a later decision that changes one says so.
 | [0035](./0035-dkim-key-rotation)                        | DKIM key rotation per sending domain: a second selector published beside the current one, switched to once found (SES given the new key first) |
 | [0036](./0036-platform-email-through-ses-api)           | Platform email through the Amazon SES API (`MAIL_TRANSPORT=ses`), with its own optional configuration set                                      |
 | [0037](./0037-custom-tracking-domains)                  | Custom tracking domains: a CNAME per sending domain, used for tracked links once it answers over HTTPS                                         |
+| [0038](./0038-real-email-from-staging)                  | A staging server's email also sent to real recipients: turned on by an administrator with a fresh code, 24 hours at most                       |

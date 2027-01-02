@@ -41,7 +41,7 @@ permission on every organisation route; the web app only hides what a role canno
 
 ## Application API
 
-The 241 routes the web app and the super-admin portal use (session cookie, origin
+The 244 routes the web app and the super-admin portal use (session cookie, origin
 check on changes), plus the public endpoints marked "no session". Paths are as registered;
 `:name` is a path parameter.
 
@@ -396,6 +396,9 @@ check on changes), plus the public endpoints marked "no session". Paths are as r
 | ------ | ---- |
 | GET | `/api/admin/audit` |
 | GET | `/api/admin/errors` |
+| GET | `/api/admin/live-email` |
+| POST | `/api/admin/live-email` |
+| DELETE | `/api/admin/live-email` |
 | GET | `/api/admin/monitoring` |
 | GET | `/api/admin/organisations` |
 | GET | `/api/admin/organisations/:id` |

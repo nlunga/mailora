@@ -74,6 +74,13 @@ const ADMIN_ERRORS: Record<string, () => AppError> = {
     new AppError(409, 'MFA_NOT_ENABLED', 'Two-factor sign-in is not on for this user.'),
   CANNOT_END_OWN_SESSIONS: () =>
     new AppError(409, 'CANNOT_END_OWN_SESSIONS', 'Sign yourself out from your own account menu.'),
+  LIVE_EMAIL_ON: () =>
+    new AppError(
+      409,
+      'LIVE_EMAIL_ON',
+      'Real email is already on. Turn it off first to choose another period.',
+    ),
+  INVALID_MINUTES: () => new AppError(400, 'VALIDATION_FAILED', 'Choose how long.'),
   FREE_PLAN_IS_FREE: () => new AppError(400, 'VALIDATION_FAILED', 'The Free plan has no price.'),
   DOMAIN_VERIFIED: () =>
     new AppError(

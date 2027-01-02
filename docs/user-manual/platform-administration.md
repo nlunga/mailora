@@ -17,6 +17,7 @@ command line (see [Single VPS deployment](../deployment/single-vps.md)). They si
   in the app**;
 - **Settings**: whether **New accounts can sign up**, an **Announcement** shown to everyone, and
   **Maintenance mode**;
+- **Real email** (staging servers only): see below;
 - **Audit log**: every administrator action. Changes ask for a **Reason for the change**, which is
   recorded with them.
 
@@ -35,3 +36,17 @@ command line (see [Single VPS deployment](../deployment/single-vps.md)). They si
 | Plans                                                | The administrators' audit log                                    |
 | ---------------------------------------------------- | ---------------------------------------------------------------- |
 | ![Editing the plans](../screenshots/admin/plans.png) | ![The administrators' audit log](../screenshots/admin/audit.png) |
+
+## Real email from a staging server
+
+A staging server keeps every email in its test inbox. **Real email** also sends each one to the
+person it is addressed to, for a limited time. It covers every organisation on the server, and
+sign-up and password emails too, so check the contact lists first.
+
+To turn it on, choose how long (15 minutes to 24 hours), give a reason, type `SEND REAL EMAIL` and
+enter a **new** code from your authenticator app: the one you opened the portal with does not work
+again. A red banner stays on every page of the portal while it is on. It turns off by itself when
+the time is up, or at once with **Turn off now**. It cannot be extended: turn it off, then on again.
+
+The server first needs an email provider for it: see
+[Set up a server](../deployment/server-setup.md#real-email-from-staging).

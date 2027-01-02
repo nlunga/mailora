@@ -2416,6 +2416,36 @@ export const platformSettings = pgTable('platform_settings', {
   updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'set null' }),
 });
 
+/**
+ * Periods in which a staging server also sends its email to the real
+ * recipients (ADR-0038). Opened with a fresh code, 24 hours at most, never
+ * extended. The app role has no privilege here: it asks through functions.
+ */
+export const liveEmailWindows = pgTable(
+  'live_email_windows',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    openedBy: uuid('opened_by').references(() => users.id, { onDelete: 'set null' }),
+    reason: text('reason').notNull(),
+    openedAt: timestamp('opened_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    closedBy: uuid('closed_by').references(() => users.id, { onDelete: 'set null' }),
+    /** Real copies the relay accepted, and those it did not. */
+    sentCount: integer('sent_count').notNull().default(0),
+    failedCount: integer('failed_count').notNull().default(0),
+    /** The newest failure's short code: never an address. */
+    lastFailure: text('last_failure'),
+  },
+  (t) => [
+    index('live_email_windows_expires_idx').on(t.expiresAt),
+    check(
+      'live_email_windows_length',
+      sql`${t.expiresAt} > ${t.openedAt} and ${t.expiresAt} <= ${t.openedAt} + interval '24 hours'`,
+    ),
+  ],
+);
+
 /** Each worker process reports in every 30 seconds. */
 export const workerHeartbeats = pgTable('worker_heartbeats', {
   id: text('id').primaryKey(),

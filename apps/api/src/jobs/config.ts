@@ -6,6 +6,8 @@ import {
   billingEnvShape,
   imageStorageEnvShape,
   imageStorageProblems,
+  liveEmailEnvShape,
+  liveEmailProblems,
   billingProblems,
   productionSecretProblems,
   sendingDomainPolicySchema,
@@ -147,6 +149,7 @@ const workerEnvSchema = z.object({
   SENDING_DOMAIN_POLICY: sendingDomainPolicySchema,
   SENDING_SPF_INCLUDE: spfIncludeSchema,
   ...billingEnvShape,
+  ...liveEmailEnvShape,
   // ---- Image storage (ADR-0022): same settings as the API's ----
   ...imageStorageEnvShape,
 });
@@ -159,7 +162,22 @@ export function loadWorkerConfig(env: NodeJS.ProcessEnv = process.env): WorkerCo
     const problems = parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`);
     throw new Error(`Invalid worker configuration:\n  ${problems.join('\n  ')}`);
   }
-  const storageProblems = imageStorageProblems(parsed.data);
+  const storageProblems = [...imageStorageProblems(parsed.data), ...liveEmailProblems(parsed.data)];
+  if (parsed.data.STAGING_LIVE_EMAIL && parsed.data.MAIL_TRANSPORT === 'ses') {
+    storageProblems.push('STAGING_LIVE_EMAIL needs MAIL_TRANSPORT=smtp (the mail catcher)');
+  }
+  // The usual server must be the catcher: with the relay there, email would be
+  // real all the time, whatever the portal says, and go out twice (AUD-610).
+  const relay = parsed.data.STAGING_LIVE_SMTP_HOST?.toLowerCase();
+  if (parsed.data.STAGING_LIVE_EMAIL && relay) {
+    for (const name of ['SMTP_HOST', 'DELIVERY_SMTP_HOST'] as const) {
+      if (parsed.data[name]?.toLowerCase() === relay) {
+        storageProblems.push(
+          `${name} must be the mail catcher, not the same server as STAGING_LIVE_SMTP_HOST`,
+        );
+      }
+    }
+  }
   if (storageProblems.length > 0) {
     throw new Error(`Invalid worker configuration:\n  ${storageProblems.join('\n  ')}`);
   }
@@ -250,6 +268,27 @@ export function mailTransportConfig(config: WorkerConfig): MailTransportConfig {
     requireTLS: config.NODE_ENV === 'production' && !config.SMTP_SECURE,
     user: config.SMTP_USER,
     password: config.SMTP_PASSWORD,
+  };
+}
+
+/** The relay for a staging server's real copies (ADR-0038), or null when there is none. */
+export function liveEmailRelayConfig(
+  config: WorkerConfig,
+): { from: string; smtp: Extract<DeliveryProviderConfig, { kind: 'smtp' }> } | null {
+  if (!config.STAGING_LIVE_EMAIL || !config.STAGING_LIVE_SMTP_HOST) return null;
+  return {
+    from: config.STAGING_LIVE_MAIL_FROM!,
+    smtp: {
+      kind: 'smtp',
+      host: config.STAGING_LIVE_SMTP_HOST,
+      port: config.STAGING_LIVE_SMTP_PORT,
+      secure: config.STAGING_LIVE_SMTP_SECURE,
+      // Real addresses and sign-in links: never in plain text, except in tests.
+      requireTLS: config.NODE_ENV === 'production' && !config.STAGING_LIVE_SMTP_SECURE,
+      user: config.STAGING_LIVE_SMTP_USER,
+      password: config.STAGING_LIVE_SMTP_PASSWORD,
+      maxConnections: Math.min(config.DELIVERY_CONCURRENCY, 5),
+    },
   };
 }
 

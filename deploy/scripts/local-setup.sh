@@ -67,6 +67,7 @@ BILLING_PROVIDER=paystack
 PAYSTACK_SECRET_KEY=sk_test_$(openssl rand -hex 12)
 PAYSTACK_ALLOW_TEST_KEY=true
 MONITOR_DISK_PATH=/
+STAGING_LIVE_EMAIL=true
 ENV
 fi
 echo "deploy/local is ready. From deploy/:"

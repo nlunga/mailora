@@ -108,7 +108,8 @@ describe('country lookup (ADR-0033)', () => {
         `${(i >>> 16) & 255}.${(i >>> 8) & 255}.${i & 255}.0,${(i >>> 16) & 255}.${(i >>> 8) & 255}.${i & 255}.255,ZA`,
     ).join('\n');
     expect(() => parseCountryCsv(many)).toThrow(/too many ranges/);
-  });
+    // 1.5 million lines: over the usual 5 seconds on a small server.
+  }, 30_000);
 
   describe('from a file', () => {
     const dir = mkdtempSync(join(tmpdir(), 'mailora-geoip-'));
